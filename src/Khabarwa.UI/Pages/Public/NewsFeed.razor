@@ -12,14 +12,14 @@
 @inject NavigationManager Navigation
 @implements IDisposable
 <PageTitle>@heading | खबरवा</PageTitle>
-<h1 class="border-l-4 border-red-700 pl-3 text-2xl font-bold">@heading</h1>
-@if(loading){<div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="खबरें लोड हो रही हैं">@for(var i=0;i<6;i++){<div class="h-48 animate-pulse rounded bg-slate-100"></div>}</div>}
-else if(failed){<p role="alert" class="mt-5">खबरें लोड नहीं हो सकीं। <button @onclick="LoadAsync" class="text-red-700 underline">फिर कोशिश करें</button></p>}
+<div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-4"><div class="min-w-0"><a href="/" class="text-xs font-semibold text-red-700">← होम</a><h1 class="mt-2 break-words border-l-4 border-red-700 pl-3 text-2xl font-bold sm:text-3xl">@heading</h1></div>@if(!loading&&!failed&&data is not null){<span class="text-xs text-slate-500">@data.Total खबरें</span>}</div>
+@if(loading){<div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="खबरें लोड हो रही हैं">@for(var i=0;i<6;i++){<NewsCardSkeleton/>}</div>}
+else if(failed){<div role="alert" class="mt-5 rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-800"><p>खबरें लोड नहीं हो सकीं।</p><button type="button" @onclick="LoadAsync" class="kw-secondary-button mt-3">फिर कोशिश करें</button></div>}
 else if(data is not null)
 {
-    @if(data.Items.Count==0){<p class="mt-5 text-slate-600">कोई खबर नहीं मिली।</p>}
+    @if(data.Items.Count==0){<div class="kw-media-empty mt-5"><UiIcon Name="news"/><p class="font-semibold">कोई खबर नहीं मिली।</p><a href="latest" class="text-sm font-semibold text-red-700 hover:underline">ताज़ा खबरें देखें</a></div>}
     <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@foreach(var item in data.Items){<PublicNewsCard @key="item.Slug" Item="@item" />}</div>
-    <div class="mt-6 flex items-center justify-between text-sm"><span>@data.Total खबरें</span><div class="flex gap-3"><button disabled="@(page<=1)" @onclick="PreviousAsync" class="rounded border px-3 py-2 disabled:opacity-40">पिछला</button><button disabled="@(page*data.PageSize>=data.Total)" @onclick="NextAsync" class="rounded border px-3 py-2 disabled:opacity-40">अगला</button></div></div>
+    <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-sm"><span>@data.Total खबरें</span><div class="flex gap-3"><button disabled="@(page<=1)" @onclick="PreviousAsync" class="rounded border px-3 py-2 disabled:opacity-40">पिछला</button><button disabled="@(page*data.PageSize>=data.Total)" @onclick="NextAsync" class="rounded border px-3 py-2 disabled:opacity-40">अगला</button></div></div>
 }
 @code {
     [Parameter]public string? Category{get;set;}
@@ -30,6 +30,7 @@ else if(data is not null)
     [SupplyParameterFromQuery(Name="page")]public int? RequestedPage{get;set;}
     [SupplyParameterFromQuery(Name="q")]public string? Query{get;set;}
     private readonly CancellationTokenSource stop=new();
+    private CancellationTokenSource? request;
     private PublicNewsPage? data;
     private bool loading=true,failed;
     private string heading="ताज़ा खबरें",path="api/v1/news/latest";
@@ -51,6 +52,6 @@ else if(data is not null)
     }
     private void PreviousAsync()=>Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("page",Math.Max(1,page-1)));
     private void NextAsync()=>Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("page",page+1));
-    private async Task LoadAsync(){loading=true;failed=false;try{data=await Api.GetNewsFeedAsync(path,page,stop.Token);failed=data is null;}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){failed=true;}finally{loading=false;}}
-    public void Dispose(){stop.Cancel();stop.Dispose();}
+    private async Task LoadAsync(){request?.Cancel();request?.Dispose();request=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);var ct=request.Token;loading=true;failed=false;data=null;try{var result=await Api.GetNewsFeedAsync(path,page,ct);if(!ct.IsCancellationRequested){data=result;failed=result is null;}}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){if(!ct.IsCancellationRequested)failed=true;}finally{if(!ct.IsCancellationRequested)loading=false;}}
+    public void Dispose(){stop.Cancel();request?.Dispose();stop.Dispose();}
 }

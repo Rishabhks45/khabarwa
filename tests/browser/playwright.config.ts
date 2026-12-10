@@ -6,6 +6,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5101',
     browserName: 'chromium',
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
     launchOptions: process.env.KHABARWA_CHROMIUM_PATH
       ? { executablePath: process.env.KHABARWA_CHROMIUM_PATH }
       : undefined,

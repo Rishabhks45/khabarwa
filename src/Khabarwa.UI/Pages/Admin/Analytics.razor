@@ -8,7 +8,7 @@
 <PageTitle>Analytics &amp; Reports | Khabarwa</PageTitle>
 <div class="flex flex-wrap items-center justify-between gap-3">
     <div><h1 class="text-2xl font-bold">Analytics &amp; reports</h1><p class="mt-1 text-sm text-slate-600">Readership and editorial performance · IST calendar days</p></div>
-    <div class="flex gap-2"><CustomSelect TValue="int" Label="Reporting period" @bind-Value="days" @bind-Value:after="LoadAsync" Options="@(new SelectChoice<int>[]{new(7,"Last 7 days"),new(30,"Last 30 days"),new(90,"Last 90 days")})" Disabled="@busy" Class="min-w-40" /><button disabled="@busy" @onclick="LoadAsync" class="rounded-lg border bg-white px-3 py-2 text-sm">Refresh</button></div>
+    <div class="flex flex-wrap gap-2"><CustomSelect TValue="int" Label="Reporting period" @bind-Value="days" @bind-Value:after="LoadAsync" Options="@(new SelectChoice<int>[]{new(7,"Last 7 days"),new(30,"Last 30 days"),new(90,"Last 90 days")})" Disabled="@busy" AllowClear="false" Class="min-w-40" /><button disabled="@busy" @onclick="LoadAsync" class="rounded-lg border bg-white px-3 py-2 text-sm">Refresh</button></div>
 </div>
 @if(error is not null){<p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p>}
 @if(busy)
@@ -48,8 +48,8 @@ else if(report is { } data)
     </div>
     <section class="mt-5 rounded-xl border bg-white p-5">
         <h2 class="font-semibold">Top 20 articles</h2>
-        <div class="mt-3 overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100 text-xs text-slate-600"><tr><th class="p-3">Headline</th><th class="p-3">Current status</th><th class="p-3 text-right">Views</th></tr></thead><tbody>
-        @foreach(var row in data.TopArticles){<tr @key="row.Id" class="border-t"><td class="p-3"><a class="font-medium text-red-700 hover:underline" href="@($"editorial/news/{row.Id}/workflow")">@row.Title</a></td><td class="p-3">@row.Status</td><td class="p-3 text-right tabular-nums">@row.Views.ToString("N0")</td></tr>}
+        <div class="mt-3 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs text-slate-600"><tr><th class="p-3">Headline</th><th class="p-3">Current status</th><th class="p-3 text-right">Views</th></tr></thead><tbody>
+        @foreach(var row in data.TopArticles){<tr @key="row.Id" class="border-t"><td class="p-3"><a class="font-medium text-red-700 hover:underline" href="@($"editorial/news/{row.Id}/workflow")">@row.Title</a></td><td class="p-3"><StatusPill Value="@row.Status"/></td><td class="p-3 text-right tabular-nums">@row.Views.ToString("N0")</td></tr>}
         @if(data.TopArticles.Count==0){<tr><td colspan="3" class="p-5 text-center text-slate-500">No viewed articles.</td></tr>}
         </tbody></table></div>
     </section>

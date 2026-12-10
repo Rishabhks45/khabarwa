@@ -40,5 +40,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: tests/browser
       - run: npm test --prefix tests/browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-ui-evidence
+          path: tests/browser/test-results
+          if-no-files-found: ignore
+          retention-days: 7
       - run: dotnet publish src/Khabarwa.UI -c Release --no-restore -o artifacts/ui
       - run: test -s artifacts/ui/wwwroot/css/site.css

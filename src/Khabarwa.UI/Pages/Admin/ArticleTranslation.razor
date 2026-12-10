@@ -23,10 +23,10 @@
         <section class="min-w-0 rounded-xl border bg-white p-5" lang="en">
             <h2 class="font-semibold">English version</h2>
             <p class="mt-2 text-xs text-slate-500">@(value.Current?"Current translation":value.English is null?"No translation yet":"Original changed — review again")</p>
-            <label class="mt-4 block text-sm">English headline<input @bind="title" maxlength="300" disabled="@busy" class="mt-1 block w-full rounded border p-2"/></label>
-            <label class="mt-3 block text-sm">English summary<textarea @bind="summary" maxlength="1200" rows="4" disabled="@busy" class="mt-1 block w-full rounded border p-2"></textarea></label>
-            <label class="mt-3 block text-sm">English article<textarea @bind="content" maxlength="50000" rows="14" disabled="@busy" class="mt-1 block w-full rounded border p-2"></textarea></label>
-            <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I reviewed the translation against the original.</label>
+            <label class="mt-4 block text-sm">English headline<input @bind="title" @bind:event="oninput" maxlength="300" disabled="@busy" class="kw-auth-input mt-1"/></label>
+            <label class="mt-3 block text-sm">English summary<textarea @bind="summary" @bind:event="oninput" maxlength="1200" rows="4" disabled="@busy" class="kw-auth-input mt-1"></textarea></label>
+            <label class="mt-3 block text-sm">English article<textarea @bind="content" @bind:event="oninput" maxlength="50000" rows="14" disabled="@busy" class="kw-auth-input mt-1"></textarea></label>
+            <p class="mt-2 text-right text-xs text-slate-500">@content.Length.ToString("N0") / 50,000 characters</p><label class="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I reviewed the translation against the original.</label>
             <button disabled="@(busy||!confirmed)" @onclick="SaveAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Save translation</button>
             <button disabled="@busy" @onclick="LoadAsync" class="ml-2 rounded border px-3 py-2 text-sm">Reload</button>
         </section>

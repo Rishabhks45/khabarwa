@@ -431,3 +431,32 @@ test('theme preference persists across public, login and system changes', async 
   await publicPicker.selectOption('light');
   await expect(root).toHaveAttribute('data-theme','light');
 });
+
+
+for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:1440,height:900}]){
+  test(`public responsive audit at ${viewport.width}px in light and dark themes`,async({page},info)=>{
+    test.setTimeout(60000);
+    await page.setViewportSize(viewport);
+    const news={slug:'audit-news',title:'बिहार की स्थानीय खबरों का परीक्षण',summary:'समाचार सारांश',category:'राजनीति',categorySlug:'politics',district:'पटना',districtSlug:'patna',featuredMediaId:null,imageAlt:null,publishedAt:new Date().toISOString(),isBreakingNews:false,isFeatured:true};
+    await page.route('**/api/v1/masters/**',r=>r.fulfill({json:[]}));
+    await page.route('**/api/v1/site/settings',r=>r.fulfill({json:{profile:{brandName:'खबरवा',tagline:'अपनी मिट्टी, अपनी खबर।',publisherName:'',contactEmail:'',grievanceEmail:'',grievanceOfficer:'',officeAddress:'',facebookUrl:'',instagramUrl:'',version:0},publishedPolicyKeys:[]}}));
+    await page.route('**/api/v1/homepage',r=>r.fulfill({json:{featured:[news],breaking:[],latest:[news]}}));
+    await page.route('**/api/v1/news/latest**',r=>r.fulfill({json:{items:[news],total:1,page:1,pageSize:20}}));
+    await page.route('**/api/v1/advertisements/active',r=>r.fulfill({json:[]}));
+    for(const theme of ['light','dark']){
+      await page.goto('/latest');
+      const picker=page.getByRole('combobox',{name:'रंग थीम'});
+      await expect(picker).toBeEnabled();await picker.selectOption(theme);
+      await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
+      await expect(page.getByRole('heading',{name:news.title,exact:true})).toBeVisible();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+      const card=page.locator('main article').first();
+      await expect(card).toHaveCSS('background-color',theme==='dark'?'rgb(23, 32, 51)':'rgb(255, 255, 255)');
+      await page.screenshot({path:info.outputPath(`feed-${viewport.width}-${theme}.png`),fullPage:true,animations:'disabled'});
+      await page.goto('/local-news');await expect(page.getByRole('heading',{name:'अपने इलाके की खबरें'})).toBeVisible();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+      await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
+      await page.screenshot({path:info.outputPath(`local-${viewport.width}-${theme}.png`),fullPage:true,animations:'disabled'});
+    }
+  });
+}
