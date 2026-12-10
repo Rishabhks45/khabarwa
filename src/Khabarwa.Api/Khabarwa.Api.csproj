@@ -8,4 +8,30 @@
     <ProjectReference Include="../Khabarwa.Application/Khabarwa.Application.csproj" />
     <ProjectReference Include="../Khabarwa.Infrastructure/Khabarwa.Infrastructure.csproj" />
   </ItemGroup>
+  <!-- A single API publish produces the complete same-origin deployment.
+       The frontend stays a standalone WASM project; no runtime reference is added. -->
+  <ItemGroup>
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+  <Target Name="IncludePublishedKhabarwaUi" AfterTargets="ComputeFilesToPublish"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(PublishKhabarwaUi)' != 'false'">
+    <PropertyGroup>
+      <_UiProject>$(MSBuildProjectDirectory)/../Khabarwa.UI/Khabarwa.UI.csproj</_UiProject>
+      <_UiPublishDir>$(MSBuildProjectDirectory)/obj/khabarwa-ui-publish/$(Configuration)</_UiPublishDir>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_UiPublishDir)" />
+    <Exec Command="dotnet publish &quot;$(_UiProject)&quot; -c &quot;$(Configuration)&quot; -o &quot;$(_UiPublishDir)&quot; --nologo"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <Error Condition="!Exists('$(_UiPublishDir)/wwwroot/index.html') Or !Exists('$(_UiPublishDir)/wwwroot/css/site.css') Or !Exists('$(_UiPublishDir)/wwwroot/_framework/blazor.webassembly.js')"
+           Text="Combined deployment is incomplete: WASM publish did not produce the required frontend files." />
+    <ItemGroup>
+      <_KhabarwaUiPublishFiles Include="$(_UiPublishDir)/wwwroot/**/*"
+                              Exclude="$(_UiPublishDir)/wwwroot/appsettings.Development.json" />
+      <ResolvedFileToPublish Include="@(_KhabarwaUiPublishFiles)">
+        <RelativePath>wwwroot/%(_KhabarwaUiPublishFiles.RecursiveDir)%(_KhabarwaUiPublishFiles.Filename)%(_KhabarwaUiPublishFiles.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

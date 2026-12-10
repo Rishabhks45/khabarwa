@@ -64,13 +64,9 @@ jobs:
           path: tests/browser/test-results
           if-no-files-found: ignore
           retention-days: 7
-      - run: dotnet publish src/Khabarwa.UI -c Release --no-restore -o artifacts/ui
-      - run: test -s artifacts/ui/wwwroot/css/site.css
-      - name: Publish combined API and WASM deployment
+      - name: Publish combined API and WASM deployment through API project
         run: |
           dotnet publish src/Khabarwa.Api -c Release --no-restore -o artifacts/deploy
-          mkdir -p artifacts/deploy/wwwroot
-          cp -a artifacts/ui/wwwroot/. artifacts/deploy/wwwroot/
           test -s artifacts/deploy/Khabarwa.Api.dll
           test -s artifacts/deploy/wwwroot/index.html
           test -s artifacts/deploy/wwwroot/css/site.css
