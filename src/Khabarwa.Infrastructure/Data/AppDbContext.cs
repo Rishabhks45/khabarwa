@@ -16,6 +16,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Locality> Localities => Set<Locality>();
     public DbSet<NewsCategory> NewsCategories => Set<NewsCategory>();
 
+    public DbSet<NewsArticle> NewsArticles => Set<NewsArticle>();
+    public DbSet<NewsArticleSource> NewsArticleSources => Set<NewsArticleSource>();
+    public DbSet<NewsRevision> NewsRevisions => Set<NewsRevision>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -88,6 +92,44 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x => x.NameHindi).HasMaxLength(120).IsRequired();
             entity.Property(x => x.Slug).HasMaxLength(120).IsRequired();
             entity.HasIndex(x => x.Slug).IsUnique();
+        });
+        model.Entity<NewsArticle>(entity =>
+        {
+            entity.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            entity.Property(x => x.Slug).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.Summary).HasMaxLength(1200).IsRequired();
+            entity.Property(x => x.Content).IsRequired();
+            entity.Property(x => x.SeoTitle).HasMaxLength(160).IsRequired();
+            entity.Property(x => x.SeoDescription).HasMaxLength(320).IsRequired();
+            entity.Property(x => x.SocialCaption).HasMaxLength(2200).IsRequired();
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32);
+            entity.Property(x => x.Origin).HasConversion<string>().HasMaxLength(32);
+            entity.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.Version).IsConcurrencyToken();
+            entity.HasIndex(x => x.AuthorId);
+            entity.HasIndex(x => x.CategoryId);
+            entity.HasIndex(x => x.DistrictId);
+            entity.HasIndex(x => x.Slug).IsUnique();
+            entity.HasIndex(x => x.Fingerprint).IsUnique();
+            entity.HasIndex(x => new { x.Status, x.UpdatedAt });
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<NewsCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<District>().WithMany().HasForeignKey(x => x.DistrictId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<NewsArticleSource>(entity =>
+        {
+            entity.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.Url).HasMaxLength(2048).IsRequired();
+            entity.HasIndex(x => new { x.ArticleId, x.Url }).IsUnique();
+            entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<NewsRevision>(entity =>
+        {
+            entity.Property(x => x.SnapshotJson).IsRequired();
+            entity.HasIndex(x => new { x.ArticleId, x.Version }).IsUnique();
+            entity.HasIndex(x => x.EditorId);
+            entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.EditorId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

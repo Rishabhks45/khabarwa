@@ -72,3 +72,6 @@ The responsive sidebar has desktop collapse and mobile overlay navigation, role-
 
 ### Editorial UI increment
 The reusable native dialog supports a 500px responsive right drawer, used by region and category forms. Staff can edit their own display name; email and role remain read-only. The profile API reads current database values instead of stale JWT display-name claims.
+
+### News CMS foundation
+Manual articles can be created as drafts and edited by their author or SuperAdmin. The API supports paging, filtering, detail, source URLs and versioned revisions. Content is stored as plain text; safe rich-text formatting, media, tags, multi-region assignment and approval/publishing are later increments. One category and optional district per article are supported initially. Slugs and normalized title/category/district fingerprints are unique. Only drafts and rejected articles are editable through this endpoint. No public article endpoint or publication operation is exposed yet.
