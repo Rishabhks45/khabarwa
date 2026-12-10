@@ -182,3 +182,6 @@ Public, authentication and editorial layouts expose Light, Dark and System prefe
 
 ### UI audit increment
 Refined feed skeletons, error/empty states, cancel-on-navigation requests, local-region retry and bilingual search, workflow status and reading preview, revisions and translation fields, analytics tables, and mobile/contrast CSS. Added public feed/local-news viewport tests at 360, 768 and 1440 pixels in both palettes. CI retains screenshots, failure screenshots and traces in browser-ui-evidence. These tests use mocked API responses, not live production content. Full page-by-page visual and accessibility verification still requires reviewing the generated evidence and testing remaining admin routes.
+
+### Admin audit expansion
+Added read-only fixture-based Chromium coverage of 14 admin and account routes at 360, 768 and 1440 px in both themes, including root and workspace overflow assertions, rendered-data checks and category drawer bounds. Short-viewport modal bodies can scroll independently of their header/footer. Region filters and master/staff fields use shared controls. Screenshot artifacts are retained by CI. This is automated fixture-based coverage, not a manual visual sign-off or live provider/production test. The full accessibility standard is not certified.

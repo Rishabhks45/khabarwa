@@ -31,7 +31,7 @@
     }
     <div class="mt-4 flex flex-wrap gap-2">
         <input aria-label="Search regions" placeholder="Search name or slug" @bind="search" @bind:event="oninput" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-        <CustomSelect TValue="string" Label="Region status" @bind-Value="status" Options="@(new SelectChoice<string>[]{new("all","All statuses"),new("active","Active"),new("inactive","Inactive")})" Class="min-w-36" />
+        <CustomSelect TValue="string" Label="Region status" @bind-Value="status" Options="@(new SelectChoice<string>[]{new("all","All statuses"),new("active","Active"),new("inactive","Inactive")})" Class="min-w-36" AllowClear="false"/>
     </div>
 </div>
 @if (message is not null) { <p role="status" class="mt-4 rounded-lg border border-slate-200 bg-white p-3 text-sm">@message</p> }

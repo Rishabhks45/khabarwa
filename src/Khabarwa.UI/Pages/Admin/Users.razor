@@ -22,15 +22,15 @@
             <DataAnnotationsValidator />
             @if (mode == "create")
             {
-                <label class="block text-sm">Email<InputText type="email" @bind-Value="form.Email" class="mt-1 block w-full rounded-lg border p-2" /></label>
+                <label class="block text-sm">Email<InputText type="email" @bind-Value="form.Email" class="kw-auth-input mt-1" /></label>
             }
             @if (mode != "reset")
             {
-                <label class="block text-sm">Display name<InputText @bind-Value="form.DisplayName" class="mt-1 block w-full rounded-lg border p-2" /></label>
+                <label class="block text-sm">Display name<InputText @bind-Value="form.DisplayName" class="kw-auth-input mt-1" /></label>
             }
             @if (mode != "edit")
             {
-                <label class="block text-sm">@(mode == "create" ? "Initial password" : "New password")<InputText type="password" autocomplete="new-password" @bind-Value="form.Password" class="mt-1 block w-full rounded-lg border p-2" /></label>
+                <label class="block text-sm">@(mode == "create" ? "Initial password" : "New password")<InputText type="password" autocomplete="new-password" @bind-Value="form.Password" class="kw-auth-input mt-1" /></label>
                 <p class="text-xs text-slate-500">At least 14 characters. Share securely outside the portal.</p>
             }
             @if (mode == "edit")

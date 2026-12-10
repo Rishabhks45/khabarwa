@@ -460,3 +460,54 @@ for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:144
     }
   });
 }
+
+
+// Read-only fixtures: no real credentials or provider requests are sent.
+for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:1440,height:900}]){
+  test(`admin layout audit at ${viewport.width}px in both themes`,async({page},info)=>{
+    test.setTimeout(180000);
+    await page.setViewportSize(viewport);
+    const user={id:'a12b34c5-1234-4321-9876-123456789abc',email:'admin@example.test',displayName:'Audit Admin',role:'SuperAdmin'};
+    const session={accessToken:'audit-access',refreshToken:'audit-refresh',accessTokenExpiresAt:new Date(Date.now()+3600000).toISOString(),user};
+    const id='00000000-0000-4000-9000-000000000010',now=new Date().toISOString();
+    const profile={brandName:'खबरवा',tagline:'अपनी मिट्टी, अपनी खबर।',publisherName:'Audit publisher',contactEmail:'contact@example.test',grievanceEmail:'',grievanceOfficer:'',officeAddress:'',facebookUrl:'',instagramUrl:'',version:1};
+    const category={id,name:'Politics',nameHindi:'राजनीति',slug:'politics',isActive:true,sortOrder:1};
+    const paged=(items:any[])=>({items,total:items.length,page:1,pageSize:20});
+    const account={id,platform:'Facebook',externalId:'123456789012345',name:'Audit Facebook page',isActive:true,createdAt:now};
+    const placement={key:'home-top',label:'Homepage top',mode:'House',enabled:false,title:'Audit sponsor',description:'Sponsor description',destinationUrl:'https://example.test/sponsor',adUnitId:'',startsAt:null,endsAt:null,updatedAt:null,version:1};
+    const fixtures:[string,any][]=[
+      ['**/api/v1/auth/login',session],['**/api/v1/auth/refresh',session],['**/api/v1/auth/me',user],
+      ['**/api/v1/editorial/overview',{states:1,divisions:9,districts:38,categories:14,activeStaff:1,inactiveStaff:0}],
+      ['**/api/v1/admin/analytics?days=*',{from:'2026-12-05',through:'2026-12-11',views:42,viewedArticles:1,publishedArticles:1,aiSubmissions:0,ingestionSuccesses:0,ingestionFailures:0,socialPublications:0,daily:[{day:'2026-12-11',views:42}],categories:[],districts:[],topArticles:[],adSenseConfigured:false,adSenseEnabled:false,adSenseRevenue:null}],
+      ['**/api/v1/masters/**',[]],['**/api/v1/admin/news?*',paged([])],['**/api/v1/admin/users?*',paged([{...user,role:'BackOfficeUser',isActive:true}])],
+      ['**/api/v1/admin/masters/categories',[category]],['**/api/v1/admin/masters/regions/**',[{id,parentId:null,name:'Bihar',nameHindi:'बिहार',slug:'bihar',isActive:true}]],
+      ['**/api/v1/editorial/media?*',paged([])],['**/api/v1/admin/social/accounts',[account]],['**/api/v1/admin/social/posts?*',paged([])],
+      ['**/api/v1/admin/advertisements/settings',{adSenseConfigured:false,adSenseEnabled:false,publisherId:null}],['**/api/v1/admin/advertisements/placements',[placement]],
+      ['**/api/v1/admin/integration/overview',{activeKeys:0,ingestedArticles:0,pendingApproval:0,published:0,accepted24Hours:0,rejected24Hours:0}],['**/api/v1/admin/integration/keys',[]],['**/api/v1/admin/integration/logs?*',paged([])],
+      ['**/api/v1/admin/settings/profile',profile],['**/api/v1/admin/settings/policies',[{key:'privacy-policy',title:'Privacy policy',body:'Audit fixture',isPublished:false,version:1,updatedAt:now}]]
+    ];
+    for(const [pattern,json] of fixtures)await page.route(pattern,r=>r.fulfill({json}));
+    await page.goto('/login');await page.getByLabel('Email address').fill(user.email);await page.getByLabel('Password',{exact:true}).fill('test-password');await page.getByRole('button',{name:'Sign in'}).click();
+    await expect(page.getByRole('heading',{name:'Admin dashboard',exact:true})).toBeVisible();
+    const routes=[
+      ['/admin/dashboard','Admin dashboard','Article views'],['/editorial/news','News articles','No news articles found.'],['/admin/news-approval','Approval queue','No articles in this stage.'],['/editorial/media','Media library','No images found'],['/admin/users','Staff users','Audit Admin'],['/admin/regions','Regions','Bihar'],['/admin/categories','News categories','Politics'],['/admin/social/accounts','Social accounts','Audit Facebook page'],['/admin/social/posts','Social publishing','No social posts prepared.'],['/admin/advertisements','Advertisements','Homepage top'],['/admin/analytics','Analytics & reports','Daily article views'],['/admin/integration','News integration','No integration keys issued.'],['/admin/settings','Website settings','Brand preview'],['/account/profile','My profile','Personal information']
+    ];
+    for(const theme of ['light','dark']){
+      const picker=page.getByRole('combobox',{name:'Color theme'});await expect(picker).toBeEnabled();await picker.selectOption(theme);
+      for(const [path,heading,marker] of routes){
+        await page.goto(path);const main=page.locator('#editorial-content');
+        await expect(main.getByRole('heading',{name:heading,exact:true})).toBeVisible();
+        await expect(main.getByText(marker,{exact:true}).first()).toBeVisible();
+        await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+        expect(await main.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+        await page.screenshot({path:info.outputPath(`admin-${viewport.width}-${theme}-${path.replaceAll('/','-')}.png`),animations:'disabled'});
+      }
+      await page.goto('/admin/categories');await page.getByRole('button',{name:'Add category'}).click();
+      const drawer=page.getByRole('dialog',{name:'Add category'});await expect(drawer).toBeVisible();await expect(drawer.getByRole('button',{name:'Save',exact:true})).toBeVisible();
+      expect(await drawer.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;})).toBe(true);
+      await page.screenshot({path:info.outputPath(`category-drawer-${viewport.width}-${theme}.png`),animations:'disabled'});
+      await drawer.getByRole('button',{name:'Close dialog'}).click();await expect(drawer).not.toBeVisible();
+    }
+  });
+}
