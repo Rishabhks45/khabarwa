@@ -255,5 +255,25 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         {
             b.HasOne("Khabarwa.Domain.Entities.User", null).WithMany().HasForeignKey("OwnerId").OnDelete(DeleteBehavior.Restrict).IsRequired();
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.NewsApprovalHistory", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("ArticleId").HasColumnType("uuid");
+            b.Property<Guid>("ActorId").HasColumnType("uuid");
+            b.Property<string>("FromStatus").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
+            b.Property<string>("ToStatus").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
+            b.Property<int>("Version").HasColumnType("integer");
+            b.Property<string>("Note").IsRequired().HasMaxLength(2000).HasColumnType("character varying(2000)");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("ArticleId", "Version").IsUnique();
+            b.HasIndex("ActorId");
+            b.ToTable("NewsApprovalHistory");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.NewsApprovalHistory", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.NewsArticle", null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            b.HasOne("Khabarwa.Domain.Entities.User", null).WithMany().HasForeignKey("ActorId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
     }
 }

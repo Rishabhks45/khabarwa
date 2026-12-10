@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<IEditorialOverviewService, EditorialOverviewService>();
         services.AddScoped<INewsArticleService, NewsArticleService>();
         services.AddScoped<IMediaService, MediaService>();
+        services.AddScoped<INewsWorkflowService, NewsWorkflowService>();
         return services;
     }
 }

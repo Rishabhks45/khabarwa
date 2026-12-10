@@ -26,7 +26,7 @@
         <article @key="item.Id" class="rounded-xl border bg-white p-4"><p class="break-all font-medium">@item.OriginalName</p><p class="mt-1 text-sm text-slate-600">@item.AltText</p><p class="text-xs text-slate-500">@item.Width × @item.Height · @item.SizeBytes bytes</p><button disabled="@busy" @onclick="() => PreviewAsync(item)" class="mt-2 text-sm font-medium text-red-700">Preview</button></article>
     }
 </div>
-@if (data is not null) { <div class="mt-4 flex gap-3 text-sm"><button disabled="@(busy || page <= 1)" @onclick="PreviousAsync">Previous</button><span>@data.Total images · Page @page</span><button disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="NextAsync">Next</button></div> }
+@if (data is not null) { <div class="mt-4 flex gap-3 text-sm"><button disabled="@(busy || page <= 1)" @onclick="PreviousAsync">Previous</button><span>@data.Total images · Page @(page)</span><button disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="NextAsync">Next</button></div> }
 <UiDialog Open="@showPreview" OpenChanged="ClosePreview" Title="Image preview">
     @if (preview is not null) { <img src="@preview" alt="@previewAlt" class="max-h-[60vh] w-full object-contain" /> }
 </UiDialog>

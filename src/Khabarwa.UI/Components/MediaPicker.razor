@@ -18,7 +18,7 @@
     }
     @if (data is not null)
     {
-        <div class="mt-2 flex justify-between text-xs"><button type="button" disabled="@(busy || page <= 1)" @onclick="PreviousAsync">Previous</button><span>Page @page</span><button type="button" disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="NextAsync">Next</button></div>
+        <div class="mt-2 flex justify-between text-xs"><button type="button" disabled="@(busy || page <= 1)" @onclick="PreviousAsync">Previous</button><span>Page @(page)</span><button type="button" disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="NextAsync">Next</button></div>
     }
 }
 @if (error is not null) { <p role="alert" class="mt-2 text-xs text-red-700">@error</p> }

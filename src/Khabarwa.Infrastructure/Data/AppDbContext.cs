@@ -24,6 +24,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
 
+    public DbSet<NewsApprovalHistory> NewsApprovalHistory => Set<NewsApprovalHistory>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -155,6 +157,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x => x.Content).IsRequired();
             entity.HasIndex(x => new { x.OwnerId, x.CreatedAt });
             entity.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<NewsApprovalHistory>(entity =>
+        {
+            entity.Property(x => x.FromStatus).HasConversion<string>().HasMaxLength(32);
+            entity.Property(x => x.ToStatus).HasConversion<string>().HasMaxLength(32);
+            entity.Property(x => x.Note).HasMaxLength(2000).IsRequired();
+            entity.HasIndex(x => new { x.ArticleId, x.Version }).IsUnique();
+            entity.HasIndex(x => x.ActorId);
+            entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
