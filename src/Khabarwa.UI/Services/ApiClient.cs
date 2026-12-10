@@ -8,6 +8,7 @@ using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Advertising;
 using Khabarwa.Application.Contracts.Analytics;
+using Khabarwa.Application.Contracts.Settings;
 using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
@@ -18,6 +19,15 @@ public sealed class ApiClient(HttpClient httpClient)
 {
     public async Task<List<PublicAdvertisement>> GetActiveAdvertisementsAsync(CancellationToken ct) =>
         await httpClient.GetFromJsonAsync("api/v1/advertisements/active",ApiJsonContext.Default.ListPublicAdvertisement,ct) ?? [];
+    public Task<PublicSiteSettings?> GetSiteSettingsAsync(CancellationToken ct)=>
+        httpClient.GetFromJsonAsync("api/v1/site/settings",ApiJsonContext.Default.PublicSiteSettings,ct);
+    public async Task<PolicyItem?> GetSitePolicyAsync(string key,CancellationToken ct)
+    {
+        using var response=await httpClient.GetAsync("api/v1/site/policies/"+Uri.EscapeDataString(key),ct);
+        if(response.StatusCode==HttpStatusCode.NotFound)return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.PolicyItem,ct);
+    }
     public Task<PublicHome?> GetHomeAsync(CancellationToken ct) =>
         httpClient.GetFromJsonAsync("api/v1/homepage", ApiJsonContext.Default.PublicHome, ct);
     public async Task<PublicArticle?> GetPublicArticleAsync(string slug,CancellationToken ct)
@@ -118,4 +128,9 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(AdvertisementSettings))]
 [JsonSerializable(typeof(SaveAdvertisementRequest))]
 [JsonSerializable(typeof(AnalyticsReport))]
+[JsonSerializable(typeof(SiteProfile))]
+[JsonSerializable(typeof(PublicSiteSettings))]
+[JsonSerializable(typeof(PolicyItem))]
+[JsonSerializable(typeof(List<PolicyItem>))]
+[JsonSerializable(typeof(SavePolicyRequest))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

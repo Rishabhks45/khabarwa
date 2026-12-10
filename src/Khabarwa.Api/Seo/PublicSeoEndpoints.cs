@@ -112,6 +112,30 @@ public static class PublicSeoEndpoints
             var page=renderer.Info("संपादकीय प्रक्रिया","editorial-policy",["खबरवा में बाहरी इंटीग्रेशन से प्राप्त समाचार अपने आप प्रकाशित नहीं होते। वे संपादकीय समीक्षा और स्वीकृति के लिए भेजे जाते हैं।","प्रकाशन से पहले समाचार के स्रोत, शीर्षक और विवरण की जाँच करना संपादकीय प्रक्रिया का हिस्सा है। किसी समाचार को अस्वीकृत या संग्रहित किया जा सकता है।","पाठक प्रकाशित समाचार के साथ उपलब्ध स्रोतों को देख सकते हैं।"],[]);
             return await Html(ctx,page.Head,page.Body);
         }).AllowAnonymous();
+        foreach(var key in new[]{"privacy-policy","terms","corrections-policy","grievance-policy"})
+        {
+            var policyKey=key;
+            app.MapGet("/"+policyKey,async (HttpContext ctx,ISiteSettingsService settings)=>
+            {
+                var policy=await settings.PublicPolicyAsync(policyKey,ctx.RequestAborted);
+                if(policy is null)return await Missing(ctx);
+                var page=renderer.Info(policy.Title,policyKey,policy.Body.Replace("\r","").Split('\n',StringSplitOptions.RemoveEmptyEntries),[("संपर्क","contact")]);
+                return await Html(ctx,page.Head,page.Body);
+            }).AllowAnonymous();
+        }
+        app.MapGet("/contact",async (HttpContext ctx,ISiteSettingsService settings)=>
+        {
+            var profile=await settings.ProfileAsync(ctx.RequestAborted);
+            var lines=new List<string>();
+            if(profile.PublisherName.Length>0)lines.Add("प्रकाशक: "+profile.PublisherName);
+            if(profile.ContactEmail.Length>0)lines.Add("ईमेल: "+profile.ContactEmail);
+            if(profile.OfficeAddress.Length>0)lines.Add("कार्यालय: "+profile.OfficeAddress);
+            if(profile.GrievanceOfficer.Length>0)lines.Add("शिकायत अधिकारी: "+profile.GrievanceOfficer);
+            if(profile.GrievanceEmail.Length>0)lines.Add("शिकायत ईमेल: "+profile.GrievanceEmail);
+            if(lines.Count==0)lines.Add("संपर्क विवरण अभी प्रकाशित नहीं हैं।");
+            var page=renderer.Info("संपर्क","contact",lines,[]);
+            return await Html(ctx,page.Head,page.Body);
+        }).AllowAnonymous();
         app.MapGet("/local-news",async (HttpContext ctx,IMasterDataService masters)=>
         {
             var districts=await masters.RegionsAsync(RegionLevel.District,null,false,ctx.RequestAborted);

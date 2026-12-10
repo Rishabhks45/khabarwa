@@ -406,5 +406,33 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasKey("Key");
             b.ToTable("AdvertisementPlacements");
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.SiteSettings", b =>
+        {
+            b.Property<int>("Id").HasColumnType("integer");
+            b.Property<string>("BrandName").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("Tagline").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+            b.Property<string>("PublisherName").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+            b.Property<string>("ContactEmail").IsRequired().HasMaxLength(254).HasColumnType("character varying(254)");
+            b.Property<string>("GrievanceEmail").IsRequired().HasMaxLength(254).HasColumnType("character varying(254)");
+            b.Property<string>("GrievanceOfficer").IsRequired().HasMaxLength(160).HasColumnType("character varying(160)");
+            b.Property<string>("OfficeAddress").IsRequired().HasMaxLength(1000).HasColumnType("character varying(1000)");
+            b.Property<string>("FacebookUrl").IsRequired().HasMaxLength(2048).HasColumnType("character varying(2048)");
+            b.Property<string>("InstagramUrl").IsRequired().HasMaxLength(2048).HasColumnType("character varying(2048)");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
+            b.Property<int>("Version").IsConcurrencyToken().HasColumnType("integer");
+            b.HasKey("Id");
+            b.ToTable("SiteSettings");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.SitePolicy", b =>
+        {
+            b.Property<string>("Key").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+            b.Property<string>("Title").IsRequired().HasMaxLength(160).HasColumnType("character varying(160)");
+            b.Property<string>("Body").IsRequired().HasMaxLength(30000).HasColumnType("character varying(30000)");
+            b.Property<bool>("IsPublished").HasColumnType("boolean");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
+            b.Property<int>("Version").IsConcurrencyToken().HasColumnType("integer");
+            b.HasKey("Key");
+            b.ToTable("SitePolicies");
+        });
     }
 }

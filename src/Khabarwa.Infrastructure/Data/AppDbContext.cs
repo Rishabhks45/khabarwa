@@ -38,6 +38,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AdvertisementPlacement> AdvertisementPlacements => Set<AdvertisementPlacement>();
 
+    public DbSet<SiteSettings> SiteSettings => Set<SiteSettings>();
+    public DbSet<SitePolicy> SitePolicies => Set<SitePolicy>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -250,6 +253,30 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x=>x.Description).HasMaxLength(300).IsRequired();
             entity.Property(x=>x.DestinationUrl).HasMaxLength(2048).IsRequired();
             entity.Property(x=>x.AdUnitId).HasMaxLength(32).IsRequired();
+            entity.Property(x=>x.Version).IsConcurrencyToken();
+        });
+        model.Entity<SiteSettings>(entity =>
+        {
+            entity.HasKey(x=>x.Id);
+            entity.Property(x=>x.Id).ValueGeneratedNever();
+            entity.Property(x=>x.BrandName).HasMaxLength(120).IsRequired();
+            entity.Property(x=>x.Tagline).HasMaxLength(200).IsRequired();
+            entity.Property(x=>x.PublisherName).HasMaxLength(200).IsRequired();
+            entity.Property(x=>x.ContactEmail).HasMaxLength(254).IsRequired();
+            entity.Property(x=>x.GrievanceEmail).HasMaxLength(254).IsRequired();
+            entity.Property(x=>x.GrievanceOfficer).HasMaxLength(160).IsRequired();
+            entity.Property(x=>x.OfficeAddress).HasMaxLength(1000).IsRequired();
+            entity.Property(x=>x.FacebookUrl).HasMaxLength(2048).IsRequired();
+            entity.Property(x=>x.InstagramUrl).HasMaxLength(2048).IsRequired();
+            entity.Property(x=>x.Version).IsConcurrencyToken();
+        });
+        model.Entity<SitePolicy>(entity =>
+        {
+            entity.HasKey(x=>x.Key);
+            entity.Property(x=>x.Key).ValueGeneratedNever();
+            entity.Property(x=>x.Key).HasMaxLength(64).IsRequired();
+            entity.Property(x=>x.Title).HasMaxLength(160).IsRequired();
+            entity.Property(x=>x.Body).HasMaxLength(30000).IsRequired();
             entity.Property(x=>x.Version).IsConcurrencyToken();
         });
     }

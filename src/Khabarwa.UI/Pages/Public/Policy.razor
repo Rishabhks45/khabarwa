@@ -1,0 +1,21 @@
+@page "/privacy-policy"
+@page "/terms"
+@page "/corrections-policy"
+@page "/grievance-policy"
+@using Khabarwa.Application.Contracts.Settings
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@implements IDisposable
+<PageTitle>@(policy?.Title??"नीति") | खबरवा</PageTitle>
+@if(loading){<div role="status" class="h-40 animate-pulse rounded bg-slate-100"></div>}
+else if(error){<p role="alert">नीति लोड नहीं हो सकी। <button class="underline" @onclick="LoadAsync">फिर कोशिश करें</button></p>}
+else if(policy is null){<h1 class="text-2xl font-bold">नीति उपलब्ध नहीं है।</h1>}
+else{<section class="mx-auto max-w-3xl space-y-5 py-6"><h1 class="border-l-4 border-red-700 pl-4 text-3xl font-bold">@policy.Title</h1><p class="whitespace-pre-wrap break-words leading-8 text-slate-700">@policy.Body</p><a href="contact" class="text-red-700 underline">संपर्क</a></section>}
+@code{
+    private readonly CancellationTokenSource stop=new();
+    private PolicyItem? policy;
+    private bool loading=true,error;
+    protected override Task OnParametersSetAsync()=>LoadAsync();
+    private async Task LoadAsync(){loading=true;error=false;policy=null;try{policy=await Api.GetSitePolicyAsync(Navigation.ToBaseRelativePath(Navigation.Uri).Split('?','#')[0].Trim('/'),stop.Token);}catch(Exception ex)when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){error=true;}finally{loading=false;}}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

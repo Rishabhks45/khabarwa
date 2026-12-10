@@ -1,0 +1,26 @@
+@page "/contact"
+@using Khabarwa.Application.Contracts.Settings
+@inject ApiClient Api
+@implements IDisposable
+<PageTitle>संपर्क | खबरवा</PageTitle>
+<section class="mx-auto max-w-3xl space-y-4 py-6">
+    <h1 class="border-l-4 border-red-700 pl-4 text-3xl font-bold">संपर्क</h1>
+    @if(loading){<div role="status" class="h-32 animate-pulse rounded bg-slate-100"></div>}
+    else if(error){<p role="alert">संपर्क विवरण लोड नहीं हो सके।</p>}
+    else if(profile is { } item)
+    {
+        @if(item.PublisherName.Length>0){<p>प्रकाशक: @item.PublisherName</p>}
+        @if(item.ContactEmail.Length>0){<p>ईमेल: <a class="underline" href="@("mailto:"+item.ContactEmail)">@item.ContactEmail</a></p>}
+        @if(item.OfficeAddress.Length>0){<p class="whitespace-pre-wrap">कार्यालय: @item.OfficeAddress</p>}
+        @if(item.GrievanceOfficer.Length>0){<p>शिकायत अधिकारी: @item.GrievanceOfficer</p>}
+        @if(item.GrievanceEmail.Length>0){<p>शिकायत ईमेल: <a class="underline" href="@("mailto:"+item.GrievanceEmail)">@item.GrievanceEmail</a></p>}
+        @if(new[]{item.PublisherName,item.ContactEmail,item.OfficeAddress,item.GrievanceOfficer,item.GrievanceEmail}.All(string.IsNullOrWhiteSpace)){<p>संपर्क विवरण अभी प्रकाशित नहीं हैं।</p>}
+    }
+</section>
+@code{
+    private readonly CancellationTokenSource stop=new();
+    private SiteProfile? profile;
+    private bool loading=true,error;
+    protected override async Task OnInitializedAsync(){try{profile=(await Api.GetSiteSettingsAsync(stop.Token))?.Profile;}catch(Exception ex)when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){error=true;}finally{loading=false;}}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

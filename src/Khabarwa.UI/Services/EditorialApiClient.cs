@@ -7,6 +7,7 @@ using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Advertising;
 using Khabarwa.Application.Contracts.Analytics;
+using Khabarwa.Application.Contracts.Settings;
 using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
@@ -242,6 +243,11 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
 
     public Task<AnalyticsReport> GetAnalyticsAsync(int days,CancellationToken ct) =>
         ReadAsync($"api/v1/admin/analytics?days={days}",ApiJsonContext.Default.AnalyticsReport,ct);
+
+    public Task<SiteProfile> GetSiteProfileAsync(CancellationToken ct)=>ReadAsync("api/v1/admin/settings/profile",ApiJsonContext.Default.SiteProfile,ct);
+    public Task<List<PolicyItem>> ListSitePoliciesAsync(CancellationToken ct)=>ReadAsync("api/v1/admin/settings/policies",ApiJsonContext.Default.ListPolicyItem,ct);
+    public Task SaveSiteProfileAsync(SiteProfile value,CancellationToken ct)=>SendAsync(HttpMethod.Put,"api/v1/admin/settings/profile",value,ApiJsonContext.Default.SiteProfile,ct);
+    public Task SaveSitePolicyAsync(string key,SavePolicyRequest value,CancellationToken ct)=>SendAsync(HttpMethod.Put,"api/v1/admin/settings/policies/"+Uri.EscapeDataString(key),value,ApiJsonContext.Default.SavePolicyRequest,ct);
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {
