@@ -15,6 +15,10 @@ public sealed class NewsArticle
     public string Slug { get; set; } = "";
     public string Summary { get; set; } = "";
     public string Content { get; set; } = "";
+    public string? EnglishTitle { get; set; }
+    public string? EnglishSummary { get; set; }
+    public string? EnglishContent { get; set; }
+    public int? EnglishSourceVersion { get; set; }
     public string SeoTitle { get; set; } = "";
     public string SeoDescription { get; set; } = "";
     public string SocialCaption { get; set; } = "";

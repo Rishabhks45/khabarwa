@@ -249,6 +249,9 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
     public Task SaveSiteProfileAsync(SiteProfile value,CancellationToken ct)=>SendAsync(HttpMethod.Put,"api/v1/admin/settings/profile",value,ApiJsonContext.Default.SiteProfile,ct);
     public Task SaveSitePolicyAsync(string key,SavePolicyRequest value,CancellationToken ct)=>SendAsync(HttpMethod.Put,"api/v1/admin/settings/policies/"+Uri.EscapeDataString(key),value,ApiJsonContext.Default.SavePolicyRequest,ct);
 
+    public Task<TranslationEditor> GetTranslationAsync(Guid id,CancellationToken ct)=>ReadAsync($"api/v1/admin/news/{id}/translation",ApiJsonContext.Default.TranslationEditor,ct);
+    public Task SaveTranslationAsync(Guid id,SaveTranslationRequest value,CancellationToken ct)=>SendAsync(HttpMethod.Put,$"api/v1/admin/news/{id}/translation",value,ApiJsonContext.Default.SaveTranslationRequest,ct);
+
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {
         var token = await auth.GetAccessTokenAsync(ct) ?? throw new InvalidOperationException("Sign in is required.");

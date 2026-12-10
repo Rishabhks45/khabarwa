@@ -131,6 +131,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x => x.Slug).HasMaxLength(200).IsRequired();
             entity.Property(x => x.Summary).HasMaxLength(1200).IsRequired();
             entity.Property(x => x.Content).IsRequired();
+            entity.Property(x => x.EnglishTitle).HasMaxLength(300);
+            entity.Property(x => x.EnglishSummary).HasMaxLength(1200);
             entity.Property(x => x.SeoTitle).HasMaxLength(160).IsRequired();
             entity.Property(x => x.SeoDescription).HasMaxLength(320).IsRequired();
             entity.Property(x => x.SocialCaption).HasMaxLength(2200).IsRequired();

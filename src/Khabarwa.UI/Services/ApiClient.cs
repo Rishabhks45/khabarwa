@@ -133,4 +133,6 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(PolicyItem))]
 [JsonSerializable(typeof(List<PolicyItem>))]
 [JsonSerializable(typeof(SavePolicyRequest))]
+[JsonSerializable(typeof(TranslationEditor))]
+[JsonSerializable(typeof(SaveTranslationRequest))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

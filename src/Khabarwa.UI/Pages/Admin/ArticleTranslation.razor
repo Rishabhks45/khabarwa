@@ -1,0 +1,46 @@
+@page "/admin/news/{Id:guid}/translation"
+@layout EditorialLayout
+@attribute [Authorize(Roles="SuperAdmin")]
+@using Khabarwa.Application.Contracts.News
+@inject EditorialApiClient Api
+@inject ToastService Toasts
+@implements IDisposable
+<PageTitle>English translation | Khabarwa</PageTitle>
+<a href="@($"editorial/news/{Id}/workflow")" class="text-sm text-red-700">Back to article workflow</a>
+<h1 class="mt-2 text-2xl font-bold">English translation</h1>
+<p class="mt-1 text-sm text-slate-600">Review the original Hindi text and save the accurate English version. Saving publishes this translation for readers.</p>
+@if(error is not null){<p role="alert" class="mt-4 rounded bg-red-50 p-3 text-sm text-red-800">@error</p>}
+@if(busy&&editor is null){<div class="mt-5 h-40 animate-pulse rounded-xl bg-slate-200" role="status" aria-label="Loading translation"></div>}
+@if(editor is { } value)
+{
+    <div class="mt-5 grid gap-4 xl:grid-cols-2">
+        <section class="min-w-0 rounded-xl border bg-white p-5" lang="hi">
+            <h2 class="font-semibold">मूल हिंदी समाचार</h2>
+            <h3 class="mt-4 text-xl font-bold break-words">@value.OriginalTitle</h3>
+            <p class="mt-2 break-words text-slate-600">@value.OriginalSummary</p>
+            <p class="mt-4 max-h-[560px] overflow-auto whitespace-pre-wrap break-words text-sm">@value.OriginalContent</p>
+        </section>
+        <section class="min-w-0 rounded-xl border bg-white p-5" lang="en">
+            <h2 class="font-semibold">English version</h2>
+            <p class="mt-2 text-xs text-slate-500">@(value.Current?"Current translation":value.English is null?"No translation yet":"Original changed — review again")</p>
+            <label class="mt-4 block text-sm">English headline<input @bind="title" maxlength="300" disabled="@busy" class="mt-1 block w-full rounded border p-2"/></label>
+            <label class="mt-3 block text-sm">English summary<textarea @bind="summary" maxlength="1200" rows="4" disabled="@busy" class="mt-1 block w-full rounded border p-2"></textarea></label>
+            <label class="mt-3 block text-sm">English article<textarea @bind="content" maxlength="50000" rows="14" disabled="@busy" class="mt-1 block w-full rounded border p-2"></textarea></label>
+            <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I reviewed the translation against the original.</label>
+            <button disabled="@(busy||!confirmed)" @onclick="SaveAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Save translation</button>
+            <button disabled="@busy" @onclick="LoadAsync" class="ml-2 rounded border px-3 py-2 text-sm">Reload</button>
+        </section>
+    </div>
+}
+@code{
+    [Parameter]public Guid Id{get;set;}
+    private readonly CancellationTokenSource stop=new();
+    private TranslationEditor? editor;
+    private string title="",summary="",content="";
+    private string? error;
+    private bool busy=true,confirmed;
+    protected override Task OnParametersSetAsync()=>LoadAsync();
+    private async Task LoadAsync(){busy=true;error=null;confirmed=false;try{editor=await Api.GetTranslationAsync(Id,stop.Token);title=editor.English?.Title??"";summary=editor.English?.Summary??"";content=editor.English?.Content??"";}catch(Exception ex)when(ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException){editor=null;error="Could not load a published article."; }finally{busy=false;}}
+    private async Task SaveAsync(){if(busy||!confirmed||editor is null)return;if(new[]{title,summary,content}.Any(string.IsNullOrWhiteSpace)){error="All English fields are required.";return;}busy=true;error=null;try{await Api.SaveTranslationAsync(Id,new(title,summary,content,editor.Version),stop.Token);Toasts.Success("English translation saved.");await LoadAsync();}catch(HttpRequestException ex)when(ex.StatusCode==System.Net.HttpStatusCode.Conflict){error="Article changed. Reload and review again.";confirmed=false;}catch(Exception ex)when(ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException){error="Could not save translation.";}finally{busy=false;}}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

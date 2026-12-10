@@ -160,6 +160,10 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<string>("Slug").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
             b.Property<string>("Summary").IsRequired().HasMaxLength(1200).HasColumnType("character varying(1200)");
             b.Property<string>("Content").IsRequired().HasColumnType("text");
+            b.Property<string>("EnglishTitle").HasMaxLength(300).HasColumnType("character varying(300)");
+            b.Property<string>("EnglishSummary").HasMaxLength(1200).HasColumnType("character varying(1200)");
+            b.Property<string>("EnglishContent").HasColumnType("text");
+            b.Property<int?>("EnglishSourceVersion").HasColumnType("integer");
             b.Property<string>("SeoTitle").IsRequired().HasMaxLength(160).HasColumnType("character varying(160)");
             b.Property<string>("SeoDescription").IsRequired().HasMaxLength(320).HasColumnType("character varying(320)");
             b.Property<string>("SocialCaption").IsRequired().HasMaxLength(2200).HasColumnType("character varying(2200)");

@@ -7,7 +7,7 @@ public sealed record PublicNewsPage(IReadOnlyList<PublicNewsItem> Items, int Tot
 public sealed record PublicHome(IReadOnlyList<PublicNewsItem> Featured, IReadOnlyList<PublicNewsItem> Breaking, IReadOnlyList<PublicNewsItem> Latest, IReadOnlyList<PublicNewsItem>? Trending = null);
 public sealed record PublicArticle(PublicNewsItem News, string Content, string SeoTitle, string SeoDescription,
     DateTimeOffset? EventAt, DateTimeOffset UpdatedAt, string? ImageCredit, IReadOnlyList<string> Tags,
-    IReadOnlyList<ArticleSourceInput> Sources, IReadOnlyList<PublicNewsItem> Related, IReadOnlyList<PublicCorrection>? Corrections = null);
+    IReadOnlyList<ArticleSourceInput> Sources, IReadOnlyList<PublicNewsItem> Related, IReadOnlyList<PublicCorrection>? Corrections = null, ArticleTranslation? English = null);
 public sealed record PublicCorrection(string Notice,DateTimeOffset CreatedAt);
 
 public sealed record SitemapArticle(string Slug,string Title,DateTimeOffset PublishedAt,DateTimeOffset UpdatedAt);

@@ -47,6 +47,7 @@ public static class DependencyInjection
         services.AddScoped<IAnalyticsService,AnalyticsService>();
         services.AddScoped<ISiteSettingsService,SiteSettingsService>();
         services.AddScoped<IGrievanceService,GrievanceService>();
+        services.AddScoped<IArticleTranslationService,ArticleTranslationService>();
         return services;
     }
 }

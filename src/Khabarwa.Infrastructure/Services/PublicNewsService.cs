@@ -139,8 +139,11 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
             .OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(6)).ToListAsync(ct);
         var corrections=await db.ArticleCorrections.AsNoTracking().Where(x=>x.ArticleId==article.Id)
             .OrderByDescending(x=>x.CreatedAt).ThenBy(x=>x.Id).Select(x=>new PublicCorrection(x.Notice,x.CreatedAt)).ToListAsync(ct);
+        var english=article.EnglishSourceVersion==article.Version && !string.IsNullOrWhiteSpace(article.EnglishTitle)
+            && !string.IsNullOrWhiteSpace(article.EnglishSummary) && !string.IsNullOrWhiteSpace(article.EnglishContent)
+            ?new ArticleTranslation(article.EnglishTitle,article.EnglishSummary,article.EnglishContent):null;
         return new PublicArticle(card,article.Content,article.SeoTitle,article.SeoDescription,article.EventAt,article.UpdatedAt,
-            credit,article.Tags,sources,related,corrections);
+            credit,article.Tags,sources,related,corrections,english);
     }
     public async Task<MediaContent?> SocialImageAsync(Guid id,CancellationToken ct)
     {
