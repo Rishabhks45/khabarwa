@@ -224,3 +224,50 @@ test('superadmin reviews and publishes only after approval', async ({ page }) =>
   await page.getByRole('button', { name: 'Confirm Publish' }).click();
   await expect(page.getByText('Approved → Published', { exact: true })).toBeVisible();
 });
+
+test('superadmin saves sponsor placement and public homepage renders only active ads', async ({ page }) => {
+  const user = { id: 'a12b34c5-1234-4321-9876-123456789abc', email: 'admin@example.test', displayName: 'Admin', role: 'SuperAdmin' };
+  const session = { accessToken: 'test-admin-access', refreshToken: 'test-admin-refresh', accessTokenExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), user };
+  const news = { slug: 'ad-test-news', title: 'बिहार समाचार', summary: 'सारांश', category: 'राजनीति', categorySlug: 'politics', district: null, districtSlug: null, featuredMediaId: null, imageAlt: null, publishedAt: new Date().toISOString(), isBreakingNews: false, isFeatured: true };
+  const row = { key: 'home-top', label: 'Homepage top', mode: 'House', enabled: false, title: '', description: '', destinationUrl: '', adUnitId: '', startsAt: null, endsAt: null, updatedAt: null, version: 0 };
+  let saved = row;
+  let googleRequests = 0;
+  await page.route('https://pagead2.googlesyndication.com/**', route => { googleRequests++; return route.abort(); });
+  await page.route('**/api/v1/auth/login', route => route.fulfill({ json: session }));
+  await page.route('**/api/v1/admin/advertisements/settings', route => route.fulfill({ json: { adSenseConfigured: true, adSenseEnabled: true, publisherId: 'pub-1234567890123456' } }));
+  await page.route('**/api/v1/admin/advertisements/placements', route => route.fulfill({ json: [saved] }));
+  await page.route('**/api/v1/admin/advertisements/placements/home-top', route => {
+    expect(route.request().method()).toBe('PUT');
+    const value = route.request().postDataJSON();
+    expect(value.version).toBe(0);
+    expect(value.enabled).toBe(true);
+    saved = { ...saved, ...value, version: 1, updatedAt: new Date().toISOString() };
+    return route.fulfill({ json: saved });
+  });
+  await page.route('**/api/v1/masters/**', route => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/homepage', route => route.fulfill({ json: { featured: [news], breaking: [], latest: [news] } }));
+  await page.route('**/api/v1/advertisements/active', route => route.fulfill({ json: [
+    ...(saved.enabled ? [{ key: saved.key, mode: saved.mode, title: saved.title, description: saved.description, destinationUrl: saved.destinationUrl, adClient: null, adUnitId: null }] : []),
+    { key: 'home-between-sections', mode: 'AdSense', title: '', description: '', destinationUrl: '', adClient: 'ca-pub-1234567890123456', adUnitId: '1234567890' }
+  ] }));
+  await page.goto('/login');
+  await page.getByLabel('Email address').fill(user.email);
+  await page.getByLabel('Password', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Advertisements', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit placement' }).click();
+  await page.getByLabel('Enable placement').check();
+  await page.getByLabel('Sponsor title').fill('Local sponsor');
+  await page.getByLabel('Description', { exact: true }).fill('Sponsored details');
+  await page.getByLabel('HTTPS destination').fill('https://example.test/sponsor');
+  await page.getByRole('button', { name: 'Save placement' }).click();
+  await expect(page.getByText('Local sponsor', { exact: true })).toBeVisible();
+  await page.goto('/');
+  const sponsor = page.getByRole('link', { name: 'Local sponsor' });
+  await expect(sponsor).toHaveAttribute('href', 'https://example.test/sponsor');
+  await expect(sponsor).toHaveAttribute('rel', 'sponsored noopener noreferrer');
+  await expect(page.getByText('प्रायोजित विज्ञापन', { exact: true })).toBeVisible();
+  // A second configured placement must not send an ad request without a CMP.
+  await expect(page.locator('script[src*="adsbygoogle.js"]')).toHaveCount(0);
+  expect(googleRequests).toBe(0);
+});

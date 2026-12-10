@@ -8,7 +8,7 @@
     <h1 class="text-3xl font-bold">खबरवा — बिहार की खबरें</h1>
     <span class="text-sm text-slate-500">अपनी मिट्टी, अपनी खबर।</span>
 </div>
-<AdSlot Placement="home-top" />
+
 @if(loading)
 {
     <div class="mt-5 grid gap-4 lg:grid-cols-3" role="status" aria-label="खबरें लोड हो रही हैं"><div class="h-72 animate-pulse rounded-xl bg-slate-100 lg:col-span-2"></div><div class="h-72 animate-pulse rounded-xl bg-slate-100"></div></div>
@@ -20,6 +20,7 @@ else if(failed)
 }
 else if(data is not null)
 {
+    @if(data.Latest.Count>0){<AdSlot Placement="home-top" />}
     @if(data.Breaking.Count>0)
     {
         <div class="mt-5 flex items-center overflow-hidden rounded-lg border border-red-200"><a href="breaking" class="shrink-0 bg-red-700 px-3 py-3 text-sm font-bold text-white">ब्रेकिंग</a><div class="flex gap-6 overflow-x-auto whitespace-nowrap px-4 text-sm font-medium">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")">@item.Title</a>}</div></div>
@@ -44,7 +45,7 @@ else if(data is not null)
             </div>
         </section>
     }
-    <AdSlot Placement="home-between-sections" />
+    @if(data.Latest.Count>0){<AdSlot Placement="home-between-sections" />}
     <section class="mt-8"><div class="flex items-center justify-between gap-3 border-b border-slate-200 pb-3"><h2 class="border-l-4 border-red-700 pl-3 text-xl font-bold">ताज़ा खबरें</h2><a href="latest" class="text-sm font-semibold text-red-700">सभी देखें</a></div>
         @if(data.Latest.Count==0){<p class="mt-5 rounded-lg border border-slate-200 p-6 text-slate-600">अभी कोई खबर प्रकाशित नहीं हुई है।</p>}
         else {<div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@foreach(var item in data.Latest){<PublicNewsCard @key="item.Slug" Item="@item" />}</div>}

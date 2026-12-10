@@ -1,8 +1,47 @@
-@inject IConfiguration Configuration
-@if(bool.TryParse(Configuration[$"Advertising:Slots:{Placement}"],out var enabled) && enabled)
+@using Khabarwa.Application.Contracts.Advertising
+@using Microsoft.JSInterop
+@inject ApiClient Api
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@if(ad is { Mode:"House" } house && SafeUrl(house.DestinationUrl))
 {
-    <aside aria-label="विज्ञापन" class="my-5 flex min-h-24 items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">विज्ञापन स्थान</aside>
+    <aside aria-label="विज्ञापन" class="my-5 min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-4">
+        <p class="text-xs font-medium text-slate-500">प्रायोजित विज्ञापन</p>
+        <a href="@house.DestinationUrl" target="_blank" rel="sponsored noopener noreferrer" class="mt-2 block break-words font-semibold text-slate-900 hover:underline">@house.Title</a>
+        @if(!string.IsNullOrWhiteSpace(house.Description)){<p class="mt-1 break-words text-sm text-slate-600">@house.Description</p>}
+    </aside>
+}
+else if(ad is { Mode:"AdSense" } google)
+{
+    <div @ref="host" class="w-full min-w-0"></div>
 }
 @code {
     [Parameter,EditorRequired]public string Placement{get;set;}="";
+    private readonly CancellationTokenSource stop=new();
+    private PublicAdvertisement? ad;
+    private ElementReference host;
+    private IJSObjectReference? module;
+    private bool attempted,disposed;
+    private string? loadedPlacement;
+    private static bool SafeUrl(string value)=>Uri.TryCreate(value,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.UserInfo=="";
+    protected override async Task OnParametersSetAsync()
+    {
+        if(loadedPlacement==Placement)return;
+        loadedPlacement=Placement;ad=null;attempted=false;
+        try{var result=await Api.GetActiveAdvertisementsAsync(stop.Token);if(!disposed)ad=result.FirstOrDefault(x=>x.Key==Placement);}
+        catch(Exception ex)when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if(disposed||attempted||ad is not {Mode:"AdSense",AdClient:not null,AdUnitId:not null})return;
+        attempted=true;
+        try{module??=await JS.InvokeAsync<IJSObjectReference>("import",stop.Token,"./js/advertising.js");if(!disposed)await module.InvokeVoidAsync("mount",stop.Token,host,ad.AdClient,ad.AdUnitId);}
+        catch(Exception ex)when(ex is JSException or OperationCanceledException){}
+    }
+    public async ValueTask DisposeAsync()
+    {
+        disposed=true;stop.Cancel();stop.Dispose();
+        if(module is not null){try{await module.InvokeVoidAsync("unmount",host);await module.DisposeAsync();}catch(JSException){}}
+    }
 }

@@ -6,6 +6,7 @@ using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Advertising;
 using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
@@ -14,6 +15,8 @@ namespace Khabarwa.UI.Services;
 
 public sealed class ApiClient(HttpClient httpClient)
 {
+    public async Task<List<PublicAdvertisement>> GetActiveAdvertisementsAsync(CancellationToken ct) =>
+        await httpClient.GetFromJsonAsync("api/v1/advertisements/active",ApiJsonContext.Default.ListPublicAdvertisement,ct) ?? [];
     public Task<PublicHome?> GetHomeAsync(CancellationToken ct) =>
         httpClient.GetFromJsonAsync("api/v1/homepage", ApiJsonContext.Default.PublicHome, ct);
     public async Task<PublicArticle?> GetPublicArticleAsync(string slug,CancellationToken ct)
@@ -108,4 +111,9 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(SocialPostRequest))]
 [JsonSerializable(typeof(SocialPostItem))]
 [JsonSerializable(typeof(SocialPostPage))]
+[JsonSerializable(typeof(List<PublicAdvertisement>))]
+[JsonSerializable(typeof(List<AdvertisementPlacementItem>))]
+[JsonSerializable(typeof(AdvertisementPlacementItem))]
+[JsonSerializable(typeof(AdvertisementSettings))]
+[JsonSerializable(typeof(SaveAdvertisementRequest))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

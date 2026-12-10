@@ -1,0 +1,113 @@
+@page "/admin/advertisements"
+@layout EditorialLayout
+@attribute [Authorize(Roles="SuperAdmin")]
+@using Khabarwa.Application.Contracts.Advertising
+@inject EditorialApiClient Api
+@inject ToastService Toasts
+@implements IDisposable
+
+<PageTitle>Advertisements | Khabarwa</PageTitle>
+<div class="flex flex-wrap items-center justify-between gap-3">
+    <div><h1 class="text-2xl font-bold">Advertisements</h1><p class="mt-1 text-sm text-slate-600">Manage sponsored content and AdSense placements.</p></div>
+    <button disabled="@busy" @onclick="LoadAsync" class="rounded-lg border bg-white px-4 py-2 text-sm">Refresh</button>
+</div>
+@if(error is not null){<p role="alert" class="mt-4 rounded bg-red-50 p-3 text-sm text-red-800">@error</p>}
+<div class="mt-5 grid gap-3 sm:grid-cols-3">
+    <div class="rounded-xl border bg-white p-4"><p class="text-sm text-slate-500">Configured placements</p><p class="mt-2 text-2xl font-bold">@rows.Count(x=>x.Version>0)</p></div>
+    <div class="rounded-xl border bg-white p-4"><p class="text-sm text-slate-500">Enabled placements</p><p class="mt-2 text-2xl font-bold">@rows.Count(x=>x.Enabled)</p></div>
+    <div class="rounded-xl border bg-white p-4"><p class="text-sm text-slate-500">AdSense configuration</p><p class="mt-2 font-semibold">@(settings is null?"Unknown":settings.AdSenseEnabled?"Enabled on server":settings.AdSenseConfigured?"Configured, disabled":"Not configured")</p></div>
+</div>
+<section class="mt-5 rounded-xl border bg-white p-4 text-sm">
+    <h2 class="font-semibold">Google AdSense</h2>
+    <p class="mt-2 text-slate-600">Publisher: @(settings?.PublisherId??"Not configured")</p>
+    <p class="mt-1 text-slate-600">Publisher ID and master enable flag are server configuration. Live Google requests remain blocked until the deployment consent provider permits them.</p>
+    <a href="/ads.txt" target="_blank" rel="noopener" class="mt-2 inline-block text-red-700 underline">View ads.txt (production hosting)</a>
+</section>
+@if(busy&&rows.Count==0){<div role="status" aria-label="Loading placements" class="mt-5 h-32 animate-pulse rounded-xl bg-slate-200"></div>}
+<div class="mt-5 grid gap-4 lg:grid-cols-2">
+    @foreach(var row in rows)
+    {
+        <article @key="row.Key" class="rounded-xl border border-slate-200 bg-white p-5">
+            <div class="flex items-start justify-between gap-2"><div><h2 class="font-semibold">@row.Label</h2><p class="mt-1 text-xs text-slate-500">@row.Key</p></div><span class="rounded bg-slate-100 px-2 py-1 text-xs font-medium">@Status(row)</span></div>
+            <p class="mt-3 text-sm text-slate-600">Mode: @row.Mode</p>
+            <p class="mt-1 text-xs text-slate-500">Starts: @Format(row.StartsAt) · Ends: @Format(row.EndsAt)</p>
+            @if(row.Mode=="House"&&!string.IsNullOrWhiteSpace(row.Title)){<div class="mt-3 rounded border bg-slate-50 p-3"><p class="text-xs text-slate-500">Sponsored preview</p><p class="mt-1 break-words font-semibold">@row.Title</p><p class="break-words text-sm text-slate-600">@row.Description</p></div>}
+            else if(row.Mode=="AdSense"){<p class="mt-3 text-sm text-slate-600">Ad unit: @row.AdUnitId</p>}
+            <button disabled="@busy" @onclick="()=>Edit(row)" class="mt-4 rounded border px-4 py-2 text-sm font-medium text-red-700">Edit placement</button>
+        </article>
+    }
+</div>
+<UiDialog Open="@(selected is not null)" OpenChanged="Close" Title="Edit advertisement" Drawer="true" Busy="@busy">
+    @if(selected is { } item)
+    {
+        <p class="font-semibold">@item.Label</p>
+        <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="enabled"/> Enable placement</label>
+        <label class="mt-3 block text-sm">Advertisement type<select aria-label="Advertisement type" @bind="mode" class="mt-1 block w-full rounded border p-2"><option value="House">Direct sponsor</option><option value="AdSense">Google AdSense</option></select></label>
+        @if(mode=="House")
+        {
+            <label class="mt-3 block text-sm">Sponsor title<input @bind="title" @bind:event="oninput" maxlength="160" class="mt-1 block w-full rounded border p-2"/></label>
+            <label class="mt-3 block text-sm">Description<textarea @bind="description" @bind:event="oninput" maxlength="300" rows="3" class="mt-1 block w-full rounded border p-2"></textarea></label>
+            <label class="mt-3 block text-sm">HTTPS destination<input @bind="destination" maxlength="2048" class="mt-1 block w-full rounded border p-2"/></label>
+            <div class="mt-4 rounded border bg-slate-50 p-3"><p class="text-xs text-slate-500">प्रायोजित विज्ञापन · Preview only</p><p class="mt-2 break-words font-semibold">@title</p><p class="mt-1 break-words text-sm text-slate-600">@description</p></div>
+        }
+        else
+        {
+            <label class="mt-3 block text-sm">Ad unit ID<input @bind="unit" inputmode="numeric" maxlength="32" class="mt-1 block w-full rounded border p-2"/></label>
+            <p class="mt-2 text-xs text-slate-500">Preview is a placeholder; no Google ad request is made in admin.</p>
+            <div class="mt-3 flex min-h-24 items-center justify-center rounded border border-dashed text-sm text-slate-500">Responsive ad unit</div>
+        }
+        <label class="mt-3 block text-sm">Start (IST, optional)<input type="datetime-local" step="60" @bind="starts" class="mt-1 block w-full rounded border p-2"/></label>
+        <label class="mt-3 block text-sm">End (IST, optional)<input type="datetime-local" step="60" @bind="ends" class="mt-1 block w-full rounded border p-2"/></label>
+        @if(dialogError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@dialogError</p>}
+        <button disabled="@busy" @onclick="SaveAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white">Save placement</button>
+    }
+</UiDialog>
+@code {
+    private readonly CancellationTokenSource stop=new();
+    private List<AdvertisementPlacementItem> rows=[];
+    private AdvertisementSettings? settings;
+    private AdvertisementPlacementItem? selected;
+    private string mode="House",title="",description="",destination="",unit="";
+    private DateTime? starts,ends;
+    private bool enabled,busy;
+    private string? error,dialogError;
+    private static readonly TimeSpan Ist=TimeSpan.FromMinutes(330);
+    protected override Task OnInitializedAsync()=>LoadAsync();
+    private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
+    private static string Format(DateTimeOffset? value)=>value?.ToOffset(Ist).ToString("dd MMM yyyy HH:mm")??"Any time";
+    private static DateTimeOffset? Utc(DateTime? value)=>value is { } time?new DateTimeOffset(DateTime.SpecifyKind(time,DateTimeKind.Unspecified),Ist).ToUniversalTime():null;
+    private string Status(AdvertisementPlacementItem row)
+    {
+        if(!row.Enabled)return "Disabled";
+        if(row.EndsAt<=DateTimeOffset.UtcNow)return "Expired";
+        if(row.StartsAt>DateTimeOffset.UtcNow)return "Scheduled";
+        if(row.Mode=="AdSense"&&settings?.AdSenseEnabled!=true)return "Server disabled";
+        return row.Mode=="AdSense"?"Consent required":"Active";
+    }
+    private async Task LoadAsync()
+    {
+        busy=true;error=null;
+        try{settings=await Api.GetAdvertisementSettingsAsync(stop.Token);rows=await Api.ListAdvertisementsAsync(stop.Token);}
+        catch(Exception ex)when(Expected(ex)){error="Could not load advertisement configuration.";}
+        finally{busy=false;}
+    }
+    private void Edit(AdvertisementPlacementItem row){selected=row;mode=row.Mode;enabled=row.Enabled;title=row.Title;description=row.Description;destination=row.DestinationUrl;unit=row.AdUnitId;starts=row.StartsAt?.ToOffset(Ist).DateTime;ends=row.EndsAt?.ToOffset(Ist).DateTime;dialogError=null;}
+    private void Close(bool open){if(!open&&!busy){selected=null;dialogError=null;}}
+    private async Task SaveAsync()
+    {
+        if(busy||selected is null)return;
+        if(starts.HasValue&&ends.HasValue&&ends<=starts){dialogError="End must be later than start.";return;}
+        if(mode=="House"&&enabled&&(string.IsNullOrWhiteSpace(title)||!Uri.TryCreate(destination,UriKind.Absolute,out var u)||u.Scheme!="https"||u.UserInfo!="")){dialogError="Enabled sponsors require a title and valid HTTPS URL.";return;}
+        if(mode=="AdSense"&&enabled&&!System.Text.RegularExpressions.Regex.IsMatch(unit,@"\A[0-9]{1,32}\z")){dialogError="Enter a numeric ad unit ID.";return;}
+        busy=true;dialogError=null;
+        try
+        {
+            await Api.SaveAdvertisementAsync(selected.Key,new(mode,enabled,title,description,destination,unit,Utc(starts),Utc(ends),selected.Version),stop.Token);
+            selected=null;Toasts.Success("Advertisement placement saved.");await LoadAsync();
+        }
+        catch(HttpRequestException ex)when(ex.StatusCode==System.Net.HttpStatusCode.Conflict){dialogError="Placement changed elsewhere. Close and refresh before editing again.";}
+        catch(Exception ex)when(Expected(ex)){dialogError="Could not save. Check the configuration and campaign dates.";}
+        finally{busy=false;}
+    }
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

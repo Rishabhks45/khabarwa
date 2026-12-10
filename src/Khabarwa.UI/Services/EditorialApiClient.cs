@@ -5,6 +5,7 @@ using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Advertising;
 using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
@@ -223,6 +224,19 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         using var response=await http.SendAsync(request,ct);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.SocialPostItem,ct) ?? throw new InvalidOperationException("Missing delivery outcome.");
+    }
+
+    public Task<List<AdvertisementPlacementItem>> ListAdvertisementsAsync(CancellationToken ct) =>
+        ReadAsync("api/v1/admin/advertisements/placements",ApiJsonContext.Default.ListAdvertisementPlacementItem,ct);
+    public Task<AdvertisementSettings> GetAdvertisementSettingsAsync(CancellationToken ct) =>
+        ReadAsync("api/v1/admin/advertisements/settings",ApiJsonContext.Default.AdvertisementSettings,ct);
+    public async Task<AdvertisementPlacementItem> SaveAdvertisementAsync(string key,SaveAdvertisementRequest value,CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Put,$"api/v1/admin/advertisements/placements/{Uri.EscapeDataString(key)}",ct);
+        request.Content=JsonContent.Create(value,ApiJsonContext.Default.SaveAdvertisementRequest);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.AdvertisementPlacementItem,ct) ?? throw new InvalidOperationException("Missing placement response.");
     }
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
