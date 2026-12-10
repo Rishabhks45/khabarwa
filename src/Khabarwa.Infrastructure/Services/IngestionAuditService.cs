@@ -19,9 +19,11 @@ public sealed class IngestionAuditService(AppDbContext db, TimeProvider clock) :
         var query=from log in db.IngestionLogs.AsNoTracking()
                   join key in db.IntegrationApiKeys.AsNoTracking() on log.ApiKeyId equals key.Id
                   where status == null || log.StatusCode == status
-                  select new IngestionLogItem(log.Id,log.ApiKeyId,key.Name,log.StatusCode,log.DurationMs,log.CreatedAt);
+                  select new { Log=log, KeyName=key.Name };
         var total=await query.CountAsync(ct);
-        return new(await query.OrderByDescending(x=>x.CreatedAt).ThenBy(x=>x.Id).Skip((page-1)*20).Take(20).ToListAsync(ct),total,page,20);
+        var rows=await query.OrderByDescending(x=>x.Log.CreatedAt).ThenBy(x=>x.Log.Id).Skip((page-1)*20).Take(20)
+            .Select(x=>new IngestionLogItem(x.Log.Id,x.Log.ApiKeyId,x.KeyName,x.Log.StatusCode,x.Log.DurationMs,x.Log.CreatedAt)).ToListAsync(ct);
+        return new(rows,total,page,20);
     }
     public async Task<IntegrationOverview> OverviewAsync(CancellationToken ct)
     {
