@@ -1,24 +1,42 @@
 @inherits LayoutComponentBase
 @using Khabarwa.Application.Contracts.Masters
 @using Khabarwa.Application.Contracts.Settings
+@using Microsoft.AspNetCore.Components.Routing
 @inject ApiClient Api
 @inject NavigationManager Navigation
 @implements IDisposable
 
 <div class="min-h-screen bg-white text-slate-950">
     <a href="#main-content" class="sr-only focus:not-sr-only">मुख्य सामग्री पर जाएँ</a>
-    <header class="border-b border-slate-200 bg-white">
+    <header class="relative border-b border-slate-200 bg-white">
         <div class="bg-slate-950 text-white">
             <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6"><span>बिहार की स्थानीय खबरें</span><a href="login" class="text-slate-200 hover:text-white">संपादकीय लॉगिन</a></div>
         </div>
         <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
             <a href="/" aria-label="खबरवा होम" class="flex items-center gap-3"><span class="flex size-12 items-center justify-center rounded-lg bg-red-700 text-3xl font-black text-white">ख</span><span><span class="block text-3xl font-black tracking-tight text-slate-950">@profile.BrandName</span><span class="block text-xs font-medium text-red-700">@profile.Tagline</span></span></a>
-            <form class="flex min-w-0 flex-1 gap-2 sm:max-w-xs" @onsubmit="Search" @onsubmit:preventDefault><input aria-label="खबर खोजें" maxlength="200" @bind="search" placeholder="खबर खोजें..." class="min-w-0 flex-1 rounded border border-slate-300 px-3 py-2 text-sm"/><button type="submit" class="rounded bg-slate-900 px-3 text-sm text-white">खोजें</button></form>
+            <form class="flex w-full min-w-0 gap-2 sm:w-auto sm:flex-1 sm:max-w-sm" @onsubmit="Search" @onsubmit:preventDefault><input aria-label="खबर खोजें" maxlength="200" @bind="search" placeholder="खबर खोजें..." class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:bg-white"/><button type="submit" class="rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-700">खोजें</button></form>
         </div>
         <nav class="border-t border-slate-200 bg-red-700 text-white" aria-label="मुख्य नेविगेशन">
-            <div class="mx-auto flex max-w-7xl items-center gap-4 overflow-x-auto whitespace-nowrap px-4 py-3 text-sm font-semibold sm:px-6"><a href="/">होम</a><a href="latest">ताज़ा खबरें</a><a href="breaking">ब्रेकिंग</a><a href="trending">चर्चित खबरें</a><a href="local-news">स्थानीय खबरें</a>@foreach(var state in states){<a href="@($"state/{state.Slug}")">@state.NameHindi</a>}@foreach(var category in categories){<a href="@($"category/{category.Slug}")">@category.NameHindi</a>}</div>
+            <div class="mx-auto flex max-w-7xl items-center gap-4 overflow-x-auto whitespace-nowrap px-4 py-3 text-sm font-semibold sm:px-6"><NavLink href="/" Match="NavLinkMatch.All" class="kw-nav-link">होम</NavLink><NavLink href="latest" class="kw-nav-link">ताज़ा खबरें</NavLink><NavLink href="breaking" class="kw-nav-link">ब्रेकिंग</NavLink><NavLink href="trending" class="kw-nav-link">चर्चित खबरें</NavLink><NavLink href="local-news" class="kw-nav-link">स्थानीय खबरें</NavLink>@foreach(var state in states){<a href="@($"state/{state.Slug}")">@state.NameHindi</a>}@foreach(var category in categories){<a href="@($"category/{category.Slug}")">@category.NameHindi</a>}</div>
         </nav>
-        <div class="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6"><label for="public-district" class="shrink-0 text-sm font-semibold text-slate-700">अपना जिला</label><CustomSelect TValue="string" Label="जिला चुनें" Id="public-district" Value="@string.Empty" ValueChanged="slug=>DistrictChanged(new ChangeEventArgs{Value=slug})" Options="@(districts.Select(x=>new SelectChoice<string>(x.Slug,x.NameHindi)))" Placeholder="जिला चुनें" ClearValue="@string.Empty" Class="min-w-0 w-full max-w-xs" SearchPlaceholder="जिला खोजें…" EmptyText="कोई जिला नहीं मिला" /></div>
+        <div class="border-t border-slate-200 bg-slate-50/80">
+            <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6">
+                <div class="flex items-center gap-2.5">
+                    <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-red-700 ring-1 ring-slate-200"><svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span>
+                    <div><label for="public-district" class="block text-sm font-bold text-slate-900">अपना जिला</label><p class="text-[11px] text-slate-500">अपने इलाके की ताज़ा खबरें</p></div>
+                </div>
+                <div class="min-w-0 w-full sm:w-64">
+                    @if(districtLoading){<div role="status" aria-label="जिले लोड हो रहे हैं" class="h-[42px] animate-pulse rounded-[10px] border border-slate-200 bg-slate-200/70"></div>}
+                    else
+                    {
+                        <CustomSelect TValue="string" Label="जिला चुनें" Id="public-district" Value="@SelectedDistrict" ValueChanged="DistrictChanged" Options="@(districts.OrderBy(x=>x.NameHindi).Select(x=>new SelectChoice<string>(x.Slug,x.NameHindi,x.Name)))" Placeholder="जिला चुनें" AllowClear="false" Disabled="@(districts.Count==0)" Class="w-full" SearchPlaceholder="हिंदी या English में खोजें" EmptyText="इस नाम का जिला नहीं मिला" UnavailableText="जिले उपलब्ध नहीं हैं" />
+                    }
+                </div>
+                @if(districtFailed){<div role="alert" class="flex flex-wrap items-center gap-2 text-xs text-red-800"><span>जिले लोड नहीं हो सके।</span><button type="button" @onclick="LoadDistrictsAsync" class="font-semibold underline">फिर कोशिश करें</button></div>}
+                else if(!districtLoading&&districts.Count==0){<p class="text-xs text-slate-500">अभी कोई जिला उपलब्ध नहीं है।</p>}
+                <a href="local-news" class="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 hover:underline sm:ml-auto">सभी स्थानीय खबरें <span aria-hidden="true">→</span></a>
+            </div>
+        </div>
     </header>
     <main id="main-content" class="mx-auto min-h-[45vh] max-w-7xl px-4 py-6 sm:px-6">@Body</main>
     <footer class="mt-8 bg-slate-950 px-4 py-8 text-slate-200"><div class="mx-auto max-w-7xl"><p class="text-2xl font-bold text-white">@profile.BrandName</p><p class="mt-2 text-sm">@profile.Tagline</p><div class="mt-4 flex flex-wrap gap-4 text-sm"><a href="/">होम</a><a href="latest">ताज़ा खबरें</a><a href="breaking">ब्रेकिंग</a><a href="trending">चर्चित खबरें</a><a href="about">हमारे बारे में</a><a href="editorial-policy">संपादकीय प्रक्रिया</a><a href="contact">संपर्क</a>@foreach(var policy in policies){<a href="@policy">@PolicyLabel(policy)</a>}<a href="login">संपादकीय लॉगिन</a></div><div class="mt-4 flex flex-wrap gap-4 text-sm">@if(!string.IsNullOrWhiteSpace(profile.FacebookUrl)){<a href="@profile.FacebookUrl" target="_blank" rel="noopener noreferrer">Facebook</a>}@if(!string.IsNullOrWhiteSpace(profile.InstagramUrl)){<a href="@profile.InstagramUrl" target="_blank" rel="noopener noreferrer">Instagram</a>}</div></div></footer>
@@ -32,18 +50,36 @@
     private IReadOnlyList<string> policies=[];
     private static string PolicyLabel(string key)=>key switch{"privacy-policy"=>"गोपनीयता नीति","terms"=>"नियम एवं शर्तें","corrections-policy"=>"सुधार नीति","grievance-policy"=>"शिकायत निवारण नीति",_=>key};
     private string search="";
+    private bool districtLoading=true,districtFailed;
+    private string SelectedDistrict
+    {
+        get
+        {
+            var path=Navigation.ToBaseRelativePath(Navigation.Uri).Split('?','#')[0];
+            return path.StartsWith("district/",StringComparison.Ordinal)?path["district/".Length..]:"";
+        }
+    }
     protected override async Task OnInitializedAsync()
     {
+        Navigation.LocationChanged+=LocationChanged;
+        var districtTask=LoadDistrictsAsync();
         try { var site=await Api.GetSiteSettingsAsync(stop.Token);if(site is not null){profile=site.Profile;policies=site.PublishedPolicyKeys;} }
         catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
         try { categories=await Api.GetPublicCategoriesAsync(stop.Token); }
         catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
         try { states=await Api.GetPublicStatesAsync(stop.Token); }
         catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
-        try { districts=await Api.GetPublicDistrictsAsync(stop.Token); }
-        catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
+        await districtTask;
     }
     private void Search(){if(!string.IsNullOrWhiteSpace(search))Navigation.NavigateTo("search?q="+Uri.EscapeDataString(search.Trim()));}
-    private void DistrictChanged(ChangeEventArgs e){if(e.Value is string slug && !string.IsNullOrWhiteSpace(slug))Navigation.NavigateTo("district/"+Uri.EscapeDataString(slug));}
-    public void Dispose(){stop.Cancel();stop.Dispose();}
+    private async Task LoadDistrictsAsync()
+    {
+        districtLoading=true;districtFailed=false;
+        try{districts=await Api.GetPublicDistrictsAsync(stop.Token);}
+        catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){districtFailed=!stop.IsCancellationRequested;}
+        finally{districtLoading=false;}
+    }
+    private void DistrictChanged(string slug){if(!string.IsNullOrWhiteSpace(slug))Navigation.NavigateTo("district/"+Uri.EscapeDataString(slug));}
+    private void LocationChanged(object? sender,LocationChangedEventArgs e)=>_ = InvokeAsync(StateHasChanged);
+    public void Dispose(){Navigation.LocationChanged-=LocationChanged;stop.Cancel();stop.Dispose();}
 }

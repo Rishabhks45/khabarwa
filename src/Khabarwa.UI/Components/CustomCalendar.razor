@@ -1,12 +1,15 @@
 @using System.Linq.Expressions
 @using System.Globalization
-<div class="@Class" @onkeydown="HandleKey">
-    <button @ref="trigger" type="button" aria-label="@Label" aria-expanded="@(open?"true":"false")" disabled="@Disabled" @onclick="Toggle" class="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm font-normal shadow-sm focus-visible:outline-2 focus-visible:outline-red-700 disabled:bg-slate-100">
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+<div class="@Class">
+    <button @ref="trigger" type="button" aria-label="@Label" aria-expanded="@(open?"true":"false")" disabled="@Disabled" @onclick="Toggle" class="@($"kw-control {(open?"kw-control-open":"")}")">
         <span>@(Value?.ToString(IncludeTime?"dd MMM yyyy, HH:mm":"dd MMM yyyy",CultureInfo.InvariantCulture)??Placeholder)</span><svg class="size-4 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
     </button>
     @if(open&&!Disabled)
     {
-        <div role="group" aria-label="@Label" class="mt-1 min-w-0 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
+        <div @ref="panel" popover="manual" role="group" aria-label="@Label" class="kw-popover kw-calendar-popover">
             <div class="flex items-center justify-between gap-1 text-xs">
                 <button type="button" aria-label="Previous year" disabled="@(month.Year<=1)" @onclick="()=>Move(-12)" class="rounded p-1 hover:bg-slate-100 disabled:opacity-40">«</button>
                 <button type="button" aria-label="Previous month" disabled="@(month.Year==1&&month.Month==1)" @onclick="()=>Move(-1)" class="rounded p-1 hover:bg-slate-100 disabled:opacity-40">‹</button>
@@ -48,7 +51,9 @@
     private DateTime month;
     private DateTime? selected;
     private int hour,minute;
-    private ElementReference trigger;
+    private ElementReference trigger,panel;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<CustomCalendar>? self;
     private static DateTime IstNow=>DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330)).DateTime;
     protected override void OnParametersSet(){if(Disabled)open=false;}
     private void Toggle(){if(Disabled)return;open=!open;if(open){selected=Value?.Date;var date=Value??IstNow;month=new(date.Year,date.Month,1);hour=Value?.Hour??0;minute=Value?.Minute??0;}}
@@ -58,6 +63,12 @@
     private string DayClass(DateTime day)=>"min-h-8 rounded text-sm focus-visible:outline-2 focus-visible:outline-red-700 "+(selected?.Date==day?"bg-red-700 text-white":day==IstNow.Date?"border border-red-700 text-red-800":"hover:bg-slate-100");
     private Task ApplyAsync()=>selected is DateTime day&&hour is >=0 and <=23&&minute is >=0 and <=59?CommitAsync(day.AddHours(IncludeTime?hour:0).AddMinutes(IncludeTime?minute:0)):Task.CompletedTask;
     private async Task CommitAsync(DateTime? value){open=false;focusTrigger=true;await ValueChanged.InvokeAsync(value);if(EditContext is not null&&ValueExpression is not null)EditContext.NotifyFieldChanged(FieldIdentifier.Create(ValueExpression));}
-    private void HandleKey(KeyboardEventArgs e){if(e.Key=="Escape"&&open){open=false;focusTrigger=true;}}
-    protected override async Task OnAfterRenderAsync(bool firstRender){if(focusTrigger){focusTrigger=false;if(!Disabled)await trigger.FocusAsync();}}
+    [JSInvokable] public Task DismissAsync(bool restoreFocus)=>InvokeAsync(()=>{open=false;focusTrigger=restoreFocus;StateHasChanged();});
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if(open&&!Disabled){module??=await JS.InvokeAsync<IJSObjectReference>("import","./js/floating-controls.js");self??=DotNetObjectReference.Create(this);await module.InvokeVoidAsync("openPanel",trigger,panel,self,"calendar");}
+        else if(module is not null)await module.InvokeVoidAsync("closePanel",trigger);
+        if(focusTrigger){focusTrigger=false;if(!Disabled)await trigger.FocusAsync();}
+    }
+    public async ValueTask DisposeAsync(){if(module is not null){try{await module.InvokeVoidAsync("closePanel",trigger);await module.DisposeAsync();}catch(JSException){}}self?.Dispose();}
 }

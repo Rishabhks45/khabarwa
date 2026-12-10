@@ -11,8 +11,8 @@
 
 @if(loading)
 {
-    <div class="mt-5 grid gap-4 lg:grid-cols-3" role="status" aria-label="खबरें लोड हो रही हैं"><div class="h-72 animate-pulse rounded-xl bg-slate-100 lg:col-span-2"></div><div class="h-72 animate-pulse rounded-xl bg-slate-100"></div></div>
-    <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@for(var i=0;i<6;i++){<div class="h-52 animate-pulse rounded-xl bg-slate-100"></div>}</div>
+    <div class="mt-6 grid gap-5 lg:grid-cols-[2fr_1fr]" role="status" aria-label="खबरें लोड हो रही हैं"><div><div class="mb-3 h-6 w-28 animate-pulse rounded bg-slate-200"></div><NewsCardSkeleton Lead="true"/></div><div><div class="mb-3 h-6 w-28 animate-pulse rounded bg-slate-200"></div><div class="divide-y rounded-xl border border-slate-200 bg-white">@for(var i=0;i<6;i++){<div class="space-y-2 p-4"><div class="h-3 w-20 animate-pulse rounded bg-slate-200"></div><div class="h-4 w-full animate-pulse rounded bg-slate-200"></div><div class="h-4 w-2/3 animate-pulse rounded bg-slate-200"></div></div>}</div></div></div>
+    <div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@for(var i=0;i<6;i++){<NewsCardSkeleton/>}</div>
 }
 else if(failed)
 {
@@ -28,7 +28,7 @@ else if(data is not null)
     @if(Lead is not null)
     {
         <section class="mt-6 grid gap-5 lg:grid-cols-[2fr_1fr]">
-            <div><p class="mb-3 border-l-4 border-red-700 pl-3 text-lg font-bold">प्रमुख खबर</p><PublicNewsCard Item="@Lead" /></div>
+            <div><p class="mb-3 border-l-4 border-red-700 pl-3 text-lg font-bold">प्रमुख खबर</p><PublicNewsCard Item="@Lead" Lead="true" /></div>
             <div><p class="mb-3 border-l-4 border-red-700 pl-3 text-lg font-bold">मुख्य सुर्खियाँ</p><div class="divide-y rounded-lg border border-slate-200">@foreach(var item in Headlines){<a href="@($"news/{item.Slug}")" class="block px-4 py-3 font-semibold hover:text-red-700"><span class="block text-xs text-red-700">@item.Category</span>@item.Title</a>}</div></div>
         </section>
     }
