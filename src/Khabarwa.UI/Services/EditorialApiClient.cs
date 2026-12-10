@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Text.Json.Serialization.Metadata;
 using System.Net.Http.Json;
 using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.UI.Auth;
@@ -18,5 +19,38 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
             return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.AuthUser, ct);
+    }
+    public async Task<StaffPage> ListStaffAsync(string search, int page, CancellationToken ct = default)
+    {
+        using var request = await RequestAsync(HttpMethod.Get,
+            $"api/v1/admin/users?search={Uri.EscapeDataString(search)}&page={page}&pageSize=20", ct);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.StaffPage, ct)
+            ?? throw new InvalidOperationException("Missing staff page.");
+    }
+
+    public Task CreateStaffAsync(CreateStaffRequest value, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/v1/admin/users", value, ApiJsonContext.Default.CreateStaffRequest, ct);
+    public Task UpdateStaffAsync(Guid id, UpdateStaffRequest value, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Put, $"api/v1/admin/users/{id}", value, ApiJsonContext.Default.UpdateStaffRequest, ct);
+    public Task ResetStaffPasswordAsync(Guid id, ResetStaffPasswordRequest value, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, $"api/v1/admin/users/{id}/reset-password", value, ApiJsonContext.Default.ResetStaffPasswordRequest, ct);
+    public Task ChangePasswordAsync(ChangePasswordRequest value, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/v1/account/change-password", value, ApiJsonContext.Default.ChangePasswordRequest, ct);
+
+    private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
+    {
+        var token = await auth.GetAccessTokenAsync(ct) ?? throw new InvalidOperationException("Sign in is required.");
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return request;
+    }
+    private async Task SendAsync<T>(HttpMethod method, string path, T value, JsonTypeInfo<T> json, CancellationToken ct)
+    {
+        using var request = await RequestAsync(method, path, ct);
+        request.Content = JsonContent.Create(value, json);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
     }
 }

@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddSingleton<TokenService>();
         services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserManagementService, UserManagementService>();
         return services;
     }
 }

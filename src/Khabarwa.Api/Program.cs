@@ -21,6 +21,24 @@ builder.Services.AddSingleton(jwt);
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
     options.MapInboundClaims = false;
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var principal = context.Principal;
+            if (!Guid.TryParse(principal?.FindFirst("sub")?.Value, out var id))
+            {
+                context.Fail("Invalid subject.");
+                return;
+            }
+            var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id,
+                context.HttpContext.RequestAborted);
+            if (user is null || !user.IsActive || user.Role.ToString() != principal?.FindFirst("role")?.Value
+                || TokenService.CreateCredentialStamp(user, signingKey!) != principal?.FindFirst("credential_stamp")?.Value)
+                context.Fail("Session is no longer valid.");
+        }
+    };
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuer = true, ValidIssuer = jwt.Issuer,

@@ -54,3 +54,6 @@ Remove bootstrap credentials from the environment after use. The command refuses
 
 ### Editorial UI
 Open /login to sign in. SuperAdmin and BackOfficeUser have separate protected dashboard routes. Access tokens are kept in memory, refresh tokens in per-tab sessionStorage. The session restores on reload and refreshes before expiration on editorial pages and authenticated calls. Browser route guards are convenience only; server endpoints must enforce role authorization. Session storage is accessible to same-origin JavaScript, so CSP and XSS hardening are required before production. The browser smoke test mocks auth HTTP responses; database integration tests cover the actual backend separately. Dashboard shells do not yet implement CMS features.
+
+### Staff management
+SuperAdmin can list, create, edit, deactivate and reset passwords for BackOfficeUser accounts at /admin/users. SuperAdmin accounts cannot be modified through these staff endpoints. Both roles can change their own password at /account/password. Password changes revoke stored refresh tokens and invalidate old credential-stamped access tokens; protected endpoints recheck account status. No email delivery or self-service forgotten-password flow is implemented yet.

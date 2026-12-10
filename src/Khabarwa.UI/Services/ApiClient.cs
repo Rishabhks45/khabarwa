@@ -22,4 +22,10 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(RefreshRequest))]
 [JsonSerializable(typeof(AuthResponse))]
 [JsonSerializable(typeof(AuthUser))]
+[JsonSerializable(typeof(StaffPage))]
+[JsonSerializable(typeof(StaffUserDto))]
+[JsonSerializable(typeof(CreateStaffRequest))]
+[JsonSerializable(typeof(UpdateStaffRequest))]
+[JsonSerializable(typeof(ResetStaffPasswordRequest))]
+[JsonSerializable(typeof(ChangePasswordRequest))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

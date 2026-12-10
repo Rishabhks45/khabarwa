@@ -10,10 +10,12 @@
         <nav class="mt-6 space-y-2" aria-label="Editorial navigation">
             <AuthorizeView Roles="SuperAdmin">
                 <a href="admin/dashboard" class="block rounded-lg bg-slate-800 px-3 py-2 text-sm">Admin dashboard</a>
+                <a href="admin/users" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800">Staff users</a>
             </AuthorizeView>
             <AuthorizeView Roles="BackOfficeUser">
                 <a href="backoffice/dashboard" class="block rounded-lg bg-slate-800 px-3 py-2 text-sm">Backoffice dashboard</a>
             </AuthorizeView>
+            <a href="account/password" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800">Change password</a>
             <a href="/" class="block rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800">Public website</a>
         </nav>
     </aside>
