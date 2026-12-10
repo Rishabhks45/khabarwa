@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json.Serialization.Metadata;
 using System.Net.Http.Json;
 using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Dashboard;
@@ -150,6 +151,27 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.NewsTransitionResponse, ct)
             ?? throw new InvalidOperationException("Missing transition response.");
+    }
+
+    public Task<List<IntegrationKeyItem>> ListIntegrationKeysAsync(CancellationToken ct) =>
+        ReadAsync("api/v1/admin/integration/keys", ApiJsonContext.Default.ListIntegrationKeyItem, ct);
+    public Task<IntegrationOverview> GetIntegrationOverviewAsync(CancellationToken ct) =>
+        ReadAsync("api/v1/admin/integration/overview", ApiJsonContext.Default.IntegrationOverview, ct);
+    public Task<IngestionLogPage> ListIngestionLogsAsync(int page, int? status, CancellationToken ct) =>
+        ReadAsync($"api/v1/admin/integration/logs?page={page}" + (status.HasValue ? $"&status={status}" : ""), ApiJsonContext.Default.IngestionLogPage, ct);
+    public async Task<CreatedIntegrationKey> CreateIntegrationKeyAsync(CreateIntegrationKeyRequest value, CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Post,"api/v1/admin/integration/keys",ct);
+        request.Content=JsonContent.Create(value,ApiJsonContext.Default.CreateIntegrationKeyRequest);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.CreatedIntegrationKey,ct) ?? throw new InvalidOperationException("Missing key response.");
+    }
+    public async Task RevokeIntegrationKeyAsync(Guid id,CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Post,$"api/v1/admin/integration/keys/{id}/revoke",ct);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
     }
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)

@@ -1,0 +1,553 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Khabarwa External News Integration",
+    "version": "1.0.0",
+    "description": "Research and submit source-backed original Hindi news for human approval. Never publishes articles."
+  },
+  "servers": [
+    {
+      "url": "https://api.example.com",
+      "description": "Replace with the deployed Khabarwa HTTPS API URL."
+    }
+  ],
+  "security": [
+    {
+      "IntegrationKey": []
+    }
+  ],
+  "paths": {
+    "/api/v1/integration/regions": {
+      "get": {
+        "operationId": "listDistricts",
+        "summary": "List active districts",
+        "parameters": [
+          {
+            "name": "divisionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active districts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Region"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid API key"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/integration/categories": {
+      "get": {
+        "operationId": "listCategories",
+        "summary": "List active categories",
+        "responses": {
+          "200": {
+            "description": "Active categories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid API key"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/integration/news/check-duplicate": {
+      "post": {
+        "operationId": "checkDuplicateNews",
+        "summary": "Check exact headline, slug and shared sources",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "slug": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "categoryId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "districtId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Source"
+                    },
+                    "maxItems": 20
+                  }
+                },
+                "required": [
+                  "title",
+                  "slug",
+                  "categoryId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Advisory duplicate flags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "exactHeadline": {
+                      "type": "boolean"
+                    },
+                    "existingSlug": {
+                      "type": "boolean"
+                    },
+                    "sharedSource": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "exactHeadline",
+                    "existingSlug",
+                    "sharedSource"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid API key"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/integration/news/ingest": {
+      "post": {
+        "operationId": "submitNewsForApproval",
+        "summary": "Submit original Hindi news for human approval",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[a-zA-Z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "article": {
+                    "$ref": "#/components/schemas/Article"
+                  }
+                },
+                "required": [
+                  "article"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestedNews"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created pending approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestedNews"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid API key"
+          },
+          "403": {
+            "description": "Credential no longer authorized"
+          },
+          "409": {
+            "description": "Duplicate or conflicting idempotency key"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/integration/news/{id}/status": {
+      "get": {
+        "operationId": "getSubmittedNewsStatus",
+        "summary": "Check status of a submission from this key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestedNews"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid API key"
+          },
+          "404": {
+            "description": "Submission not found"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/integration/news/recent": {
+      "get": {
+        "operationId": "listRecentSubmissions",
+        "summary": "List up to 50 recent submissions for this key",
+        "responses": {
+          "200": {
+            "description": "Recent submissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IngestedNews"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid API key"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "IntegrationKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "Source": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ]
+      },
+      "Article": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 1200
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 100000
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "districtId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "seoTitle": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "seoDescription": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "socialCaption": {
+            "type": "string",
+            "maxLength": 2200
+          },
+          "isBreakingNews": {
+            "type": "boolean"
+          },
+          "isFeatured": {
+            "type": "boolean"
+          },
+          "eventAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "maxItems": 20,
+            "minItems": 1
+          },
+          "version": {
+            "type": "integer",
+            "enum": [
+              0
+            ],
+            "default": 0
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 20
+          },
+          "additionalDistrictIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 20
+          }
+        },
+        "required": [
+          "title",
+          "slug",
+          "summary",
+          "content",
+          "categoryId",
+          "seoTitle",
+          "seoDescription",
+          "socialCaption",
+          "isBreakingNews",
+          "isFeatured",
+          "sources"
+        ]
+      },
+      "IngestedNews": {
+        "type": "object",
+        "properties": {
+          "newsId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "publicUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "newsId",
+          "status",
+          "slug",
+          "version",
+          "publicUrl"
+        ]
+      },
+      "Region": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameHindi": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "parentId",
+          "name",
+          "nameHindi",
+          "slug",
+          "isActive"
+        ]
+      },
+      "Category": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameHindi": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "nameHindi",
+          "slug",
+          "isActive",
+          "sortOrder"
+        ]
+      }
+    }
+  }
+}

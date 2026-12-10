@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Khabarwa.Application.Contracts;
 using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Dashboard;
@@ -68,4 +69,9 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(List<DuplicateCandidate>))]
 [JsonSerializable(typeof(NewsTransitionRequest))]
 [JsonSerializable(typeof(NewsTransitionResponse))]
+[JsonSerializable(typeof(List<IntegrationKeyItem>))]
+[JsonSerializable(typeof(CreateIntegrationKeyRequest))]
+[JsonSerializable(typeof(CreatedIntegrationKey))]
+[JsonSerializable(typeof(IngestionLogPage))]
+[JsonSerializable(typeof(IntegrationOverview))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

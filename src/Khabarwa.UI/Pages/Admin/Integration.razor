@@ -1,0 +1,119 @@
+@page "/admin/integration"
+@layout EditorialLayout
+@attribute [Authorize(Roles = "SuperAdmin")]
+@using Khabarwa.Application.Contracts.Integration
+@using Khabarwa.Application.Contracts.Auth
+@inject EditorialApiClient Api
+@inject ToastService Toasts
+@implements IDisposable
+
+<PageTitle>Integration | Khabarwa</PageTitle>
+<div class="flex flex-wrap items-center justify-between gap-3">
+    <div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">External integrations</p><h1 class="mt-1 text-2xl font-bold">News integration</h1><p class="mt-1 text-sm text-slate-600">Manage ingestion credentials and monitor external submissions.</p></div>
+    <button disabled="@busy" @onclick="RefreshAsync" class="rounded-lg border bg-white px-4 py-2 text-sm">Refresh</button>
+</div>
+@if (error is not null) { <p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p> }
+<div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <MetricCard Label="Active API keys" Icon="lock" Value="@overview?.ActiveKeys" Loading="@busy" Description="Valid keys with active owners" />
+    <MetricCard Label="AI articles" Icon="news" Value="@overview?.IngestedArticles" Loading="@busy" Description="Total ingested articles" />
+    <MetricCard Label="Awaiting approval" Icon="check" Value="@overview?.PendingApproval" Loading="@busy" Description="Pending or under review" />
+    <MetricCard Label="Published" Icon="news" Value="@overview?.Published" Loading="@busy" Description="Approved and published AI articles" />
+    <MetricCard Label="Successful requests" Icon="check" Value="@overview?.Accepted24Hours" Loading="@busy" Description="Last 24 hours, including replays" />
+    <MetricCard Label="Failed requests" Icon="close" Value="@overview?.Rejected24Hours" Loading="@busy" Description="Last 24 hours, authenticated requests" />
+</div>
+<section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+    <div class="flex items-center justify-between gap-3"><h2 class="font-semibold">API keys</h2><button disabled="@busy" @onclick="OpenCreateAsync" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white">Create API key</button></div>
+    <div class="mt-4 overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Name</th><th class="p-3">Prefix</th><th class="p-3">Expires (IST)</th><th class="p-3">Status</th><th class="p-3">Action</th></tr></thead><tbody>
+        @foreach (var key in keys)
+        {
+            <tr @key="key.Id" class="border-t"><td class="p-3 font-medium">@key.Name</td><td class="p-3 font-mono text-xs">@key.Prefix…</td><td class="p-3">@FormatDate(key.ExpiresAt)</td><td class="p-3">@(key.RevokedAt.HasValue ? "Revoked" : key.ExpiresAt <= DateTimeOffset.UtcNow ? "Expired" : "Issued")</td><td class="p-3"><button disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => revokeId=key.Id" class="text-red-700 disabled:opacity-40">Revoke</button></td></tr>
+        }
+        @if (!busy && keys.Count==0) { <tr><td colspan="5" class="p-6 text-center text-slate-500">No integration keys issued.</td></tr> }
+    </tbody></table></div>
+    <p class="mt-3 text-xs text-slate-500">An issued key also requires an active BackOfficeUser owner. Never paste keys into source code or public messages.</p>
+</section>
+<section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+    <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold">Ingestion logs</h2><select aria-label="HTTP status filter" @bind="status" @bind:after="FilterAsync" disabled="@busy" class="rounded-lg border p-2 text-sm"><option value="">All status codes</option>@foreach(var code in new[] {200,201,400,403,409,500}) { <option value="@code">@code</option> }</select></div>
+    <div class="mt-4 overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Timestamp (IST)</th><th class="p-3">Key name</th><th class="p-3">HTTP status</th><th class="p-3">Duration</th></tr></thead><tbody>
+        @foreach (var row in logs?.Items ?? [])
+        {
+            <tr @key="row.Id" class="border-t"><td class="whitespace-nowrap p-3">@FormatDate(row.CreatedAt)</td><td class="p-3">@row.KeyName</td><td class="p-3"><span class="rounded bg-slate-100 px-2 py-1 text-xs">@row.StatusCode</span></td><td class="p-3">@row.DurationMs ms</td></tr>
+        }
+        @if (!busy && (logs is null || logs.Total==0)) { <tr><td colspan="4" class="p-6 text-center text-slate-500">No matching ingestion logs.</td></tr> }
+    </tbody></table></div>
+    @if(logs is not null) { <div class="mt-4 flex justify-between text-sm"><span>@logs.Total requests · Page @(page)</span><div class="flex gap-3"><button disabled="@(busy || page<=1)" @onclick="PreviousAsync">Previous</button><button disabled="@(busy || page*logs.PageSize>=logs.Total)" @onclick="NextAsync">Next</button></div></div> }
+</section>
+<UiDialog Open="@creating" OpenChanged="CloseCreate" Title="Create integration key" Busy="@busy">
+    <label class="block text-sm">Key name<input @bind="name" maxlength="120" class="mt-1 block w-full rounded border p-2" /></label>
+    <label class="mt-3 block text-sm">Search staff<input @bind="staffSearch" class="mt-1 block w-full rounded border p-2" /></label>
+    <button disabled="@busy" @onclick="SearchStaffAsync" class="mt-2 rounded border px-3 py-1 text-sm">Search staff</button>
+    <label class="mt-3 block text-sm">Active BackOfficeUser<select aria-label="Key owner" @bind="owner" class="mt-1 block w-full rounded border p-2"><option value="">Select an owner</option>@foreach(var staff in staffRows) { <option value="@staff.Id">@staff.DisplayName — @staff.Email</option> }</select></label>
+    @if(staffTotal>20) { <p class="mt-1 text-xs text-slate-500">Search by name or email to narrow the first 20 matching staff records.</p> }
+    <label class="mt-3 block text-sm">Validity (days)<input type="number" min="1" max="365" @bind="days" class="mt-1 block w-full rounded border p-2" /></label>
+    @if(dialogError is not null) { <p role="alert" class="mt-2 text-sm text-red-700">@dialogError</p> }
+    <button disabled="@busy" @onclick="CreateAsync" class="mt-4 rounded-lg bg-red-700 px-4 py-2 text-sm text-white">Generate key</button>
+</UiDialog>
+<UiDialog Open="@(secret is not null)" OpenChanged="CloseSecret" Title="Save your API key">
+    <p class="text-sm">This secret is shown once. Save it in the integration's secure credential store. It cannot be retrieved later.</p>
+    <textarea readonly aria-label="New API key" rows="3" value="@secret" class="mt-3 block w-full break-all rounded border p-3 font-mono text-sm"></textarea>
+    <button @onclick="() => secret=null" class="mt-3 rounded bg-slate-900 px-4 py-2 text-sm text-white">I have saved the key</button>
+</UiDialog>
+<UiDialog Open="@(revokeId.HasValue)" OpenChanged="CloseRevoke" Title="Revoke integration key" Busy="@busy">
+    <p class="text-sm">This permanently disables the selected credential. Existing articles are retained.</p>
+    <button disabled="@busy" @onclick="RevokeAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white">Confirm revoke</button>
+</UiDialog>
+@code {
+    private readonly CancellationTokenSource stop=new();
+    private IntegrationOverview? overview;
+    private List<IntegrationKeyItem> keys=[];
+    private IngestionLogPage? logs;
+    private List<StaffUserDto> staffRows=[];
+    private int page=1, days=90, staffTotal;
+    private int? status;
+    private Guid? owner,revokeId;
+    private string name="",staffSearch="";
+    private string? error,dialogError,secret;
+    private bool busy,creating;
+    protected override Task OnInitializedAsync()=>RefreshAsync();
+    private static string FormatDate(DateTimeOffset value)=>value.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm");
+    private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
+    private async Task RefreshAsync()
+    {
+        busy=true;error=null;
+        try { overview=await Api.GetIntegrationOverviewAsync(stop.Token);keys=await Api.ListIntegrationKeysAsync(stop.Token);logs=await Api.ListIngestionLogsAsync(page,status,stop.Token); }
+        catch(Exception ex) when(Expected(ex)) { error="Could not load integration data."; }
+        finally { busy=false; }
+    }
+    private Task FilterAsync(){page=1;return RefreshAsync();}
+    private Task PreviousAsync(){page--;return RefreshAsync();}
+    private Task NextAsync(){page++;return RefreshAsync();}
+    private async Task OpenCreateAsync(){creating=true;name=staffSearch="";owner=null;days=90;dialogError=null;await SearchStaffAsync();}
+    private async Task SearchStaffAsync()
+    {
+        busy=true;dialogError=null;owner=null;
+        try { var result=await Api.ListStaffAsync(staffSearch,1,stop.Token);staffRows=result.Items.Where(x=>x.IsActive).ToList();staffTotal=result.Total; }
+        catch(Exception ex) when(Expected(ex)){dialogError="Could not load staff.";}
+        finally {busy=false;}
+    }
+    private void CloseCreate(bool open){if(!open&&!busy)creating=false;}
+    private void CloseSecret(bool open){if(!open)secret=null;}
+    private void CloseRevoke(bool open){if(!open&&!busy)revokeId=null;}
+    private async Task CreateAsync()
+    {
+        if(busy)return;
+        if(owner is not Guid id || string.IsNullOrWhiteSpace(name) || days is <1 or >365){dialogError="Name, active owner and valid duration are required.";return;}
+        busy=true;dialogError=null;
+        try { var result=await Api.CreateIntegrationKeyAsync(new(name.Trim(),id,days),stop.Token);creating=false;secret=result.Secret;Toasts.Success("Integration key created.");await RefreshAsync(); }
+        catch(Exception ex) when(Expected(ex)){dialogError="Could not generate key.";}
+        finally {busy=false;}
+    }
+    private async Task RevokeAsync()
+    {
+        if(busy||revokeId is not Guid id)return;
+        busy=true;
+        try {await Api.RevokeIntegrationKeyAsync(id,stop.Token);revokeId=null;Toasts.Success("Key revoked.");await RefreshAsync();}
+        catch(Exception ex) when(Expected(ex)){error="Could not revoke key.";revokeId=null;}
+        finally {busy=false;}
+    }
+    public void Dispose(){secret=null;stop.Cancel();stop.Dispose();}
+}

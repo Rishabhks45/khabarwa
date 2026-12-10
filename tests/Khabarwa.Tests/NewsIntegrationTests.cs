@@ -89,6 +89,13 @@ public sealed class NewsIntegrationTests
             Assert.True(check.ExactHeadline && check.ExistingSlug && check.SharedSource);
             Assert.Equal(1, await db.NewsArticles.CountAsync());
             Assert.Equal(1, await db.IngestionReceipts.CountAsync());
+            var audit=await admin.GetFromJsonAsync<IngestionLogPage>("/api/v1/admin/integration/logs");
+            Assert.NotNull(audit);
+            Assert.Contains(audit.Items,x=>x.StatusCode==201);
+            Assert.Contains(audit.Items,x=>x.StatusCode==200);
+            Assert.Contains(audit.Items,x=>x.StatusCode==409);
+            Assert.Contains(audit.Items,x=>x.StatusCode==400);
+            Assert.Equal(HttpStatusCode.Unauthorized,(await integration.GetAsync("/api/v1/admin/integration/logs")).StatusCode);
             Assert.Equal(1, await db.NewsApprovalHistory.CountAsync());
             Assert.Equal(NewsOrigin.AiIngestion, (await db.NewsArticles.AsNoTracking().SingleAsync()).Origin);
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/v1/admin/integration/keys/{key.Key.Id}/revoke", null)).StatusCode);

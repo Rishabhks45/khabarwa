@@ -30,6 +30,7 @@ public sealed class NewsIntegrationController(INewsIntegrationService news, IMas
         return result is null ? BadRequest() : Ok(result);
     }
     [HttpPost("news/ingest")]
+    [TypeFilter(typeof(IngestionAuditFilter))]
     [RequestSizeLimit(512 * 1024)]
     public async Task<IActionResult> Ingest([FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, IngestNewsRequest request, CancellationToken ct)
     {

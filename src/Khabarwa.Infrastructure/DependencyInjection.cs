@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddScoped<IIntegrationKeyService, IntegrationKeyService>();
         services.AddScoped<INewsIntegrationService, NewsIntegrationService>();
         services.AddScoped<NewsArticleService>();
+        services.AddScoped<IIngestionAuditService, IngestionAuditService>();
         return services;
     }
 }

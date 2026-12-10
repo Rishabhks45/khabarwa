@@ -312,5 +312,21 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasOne("Khabarwa.Domain.Entities.IntegrationApiKey", null).WithMany().HasForeignKey("ApiKeyId").OnDelete(DeleteBehavior.Restrict).IsRequired();
             b.HasOne("Khabarwa.Domain.Entities.NewsArticle", null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.IngestionLog", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("ApiKeyId").HasColumnType("uuid");
+            b.Property<int>("StatusCode").HasColumnType("integer");
+            b.Property<long>("DurationMs").HasColumnType("bigint");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("CreatedAt");
+            b.HasIndex("ApiKeyId");
+            b.ToTable("IngestionLogs");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.IngestionLog", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.IntegrationApiKey", null).WithMany().HasForeignKey("ApiKeyId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
     }
 }
