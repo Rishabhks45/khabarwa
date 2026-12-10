@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Khabarwa.Application.Contracts;
+using Khabarwa.Application.Contracts.Auth;
 
 namespace Khabarwa.UI.Services;
 
@@ -17,4 +18,8 @@ public sealed class ApiClient(HttpClient httpClient)
 
 [JsonSourceGenerationOptions(System.Text.Json.JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(HealthResponse))]
+[JsonSerializable(typeof(LoginRequest))]
+[JsonSerializable(typeof(RefreshRequest))]
+[JsonSerializable(typeof(AuthResponse))]
+[JsonSerializable(typeof(AuthUser))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

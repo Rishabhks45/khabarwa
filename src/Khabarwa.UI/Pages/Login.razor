@@ -1,0 +1,73 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@inject SessionAuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+
+<PageTitle>Editorial Sign In | Khabarwa</PageTitle>
+<div class="mx-auto flex min-h-[70vh] max-w-md flex-col justify-center">
+    <section class="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9">
+        <a href="/" class="text-3xl font-bold text-red-700">खबरवा</a>
+        <p class="mt-1 text-sm text-slate-500">अपनी मिट्टी, अपनी खबर।</p>
+        <h1 class="mt-8 text-2xl font-bold text-slate-900">Editorial sign in</h1>
+        <p class="mt-2 text-sm text-slate-600">For authorized staff only.</p>
+        <EditForm Model="@model" OnValidSubmit="SignInAsync" class="mt-6 space-y-5">
+            <DataAnnotationsValidator />
+            <div>
+                <label for="email" class="mb-2 block text-sm font-medium">Email address</label>
+                <InputText id="email" type="email" autocomplete="username" @bind-Value="model.Email" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 focus:border-red-700 focus:outline-none focus:ring-2 focus:ring-red-100" />
+                <ValidationMessage For="@(() => model.Email)" class="text-sm text-red-700" />
+            </div>
+            <div>
+                <label for="password" class="mb-2 block text-sm font-medium">Password</label>
+                <InputText id="password" type="password" autocomplete="current-password" @bind-Value="model.Password" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 focus:border-red-700 focus:outline-none focus:ring-2 focus:ring-red-100" />
+                <ValidationMessage For="@(() => model.Password)" class="text-sm text-red-700" />
+            </div>
+            @if (error is not null)
+            {
+                <p role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p>
+            }
+            <button type="submit" disabled="@busy" class="w-full rounded-lg bg-red-700 px-4 py-3 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60">@(busy ? "Signing in…" : "Sign in")</button>
+        </EditForm>
+        <a href="/" class="mt-6 inline-block text-sm font-medium text-slate-600">← Back to news</a>
+    </section>
+</div>
+
+@code {
+    private readonly FormModel model = new();
+    private bool busy;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await Auth.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated == true)
+            Navigation.NavigateTo(state.User.IsInRole("SuperAdmin") ? "admin/dashboard" : "backoffice/dashboard", replace: true);
+    }
+
+    private async Task SignInAsync()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            var user = await Auth.LoginAsync(new Khabarwa.Application.Contracts.Auth.LoginRequest(model.Email, model.Password));
+            if (user is null) error = "Invalid email or password.";
+            else Navigation.NavigateTo(user.Role == "SuperAdmin" ? "admin/dashboard" : "backoffice/dashboard", replace: true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            error = "Sign in is currently unavailable. Please try again.";
+        }
+        finally { model.Password = ""; busy = false; }
+    }
+
+    private sealed class FormModel
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.EmailAddress,
+         System.ComponentModel.DataAnnotations.StringLength(254)]
+        public string Email { get; set; } = "";
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(256)]
+        public string Password { get; set; } = "";
+    }
+}

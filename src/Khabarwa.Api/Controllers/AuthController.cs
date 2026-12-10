@@ -9,13 +9,23 @@ namespace Khabarwa.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/auth")]
-[AllowAnonymous]
-[EnableRateLimiting("auth")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AuthController(IAuthService auth, JwtOptions jwt, IConfiguration configuration) : ControllerBase
 {
+    [Authorize(Roles = "SuperAdmin,BackOfficeUser")]
+    [HttpGet("me")]
+    public ActionResult<AuthUser> Me()
+    {
+        if (!Guid.TryParse(User.FindFirst("sub")?.Value, out var id)) return Unauthorized();
+        return Ok(new AuthUser(id, User.FindFirst("email")?.Value ?? "",
+            User.FindFirst("name")?.Value ?? "", User.FindFirst("role")?.Value ?? ""));
+    }
+
     private bool IsConfigured => !string.IsNullOrWhiteSpace(jwt.SigningKey) &&
         !string.IsNullOrWhiteSpace(configuration.GetConnectionString("DefaultConnection"));
 
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request, CancellationToken ct)
     {
@@ -24,6 +34,8 @@ public sealed class AuthController(IAuthService auth, JwtOptions jwt, IConfigura
         return result is null ? Unauthorized() : Ok(result);
     }
 
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     [HttpPost("refresh")]
     public async Task<ActionResult<AuthResponse>> Refresh(RefreshRequest request, CancellationToken ct)
     {
@@ -32,6 +44,8 @@ public sealed class AuthController(IAuthService auth, JwtOptions jwt, IConfigura
         return result is null ? Unauthorized() : Ok(result);
     }
 
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     [HttpPost("logout")]
     public async Task<IActionResult> Logout(RefreshRequest request, CancellationToken ct)
     {

@@ -51,3 +51,6 @@ dotnet run --project src/Khabarwa.Api --no-launch-profile -- --migrate
 dotnet run --project src/Khabarwa.Api --no-launch-profile -- --bootstrap-admin
 ```
 Remove bootstrap credentials from the environment after use. The command refuses to create another SuperAdmin when one already exists, and never changes an existing account. Run maintenance commands from a single deployment process. No automatic database changes occur on API startup.
+
+### Editorial UI
+Open /login to sign in. SuperAdmin and BackOfficeUser have separate protected dashboard routes. Access tokens are kept in memory, refresh tokens in per-tab sessionStorage. The session restores on reload and refreshes before expiration on editorial pages and authenticated calls. Browser route guards are convenience only; server endpoints must enforce role authorization. Session storage is accessible to same-origin JavaScript, so CSP and XSS hardening are required before production. The browser smoke test mocks auth HTTP responses; database integration tests cover the actual backend separately. Dashboard shells do not yet implement CMS features.

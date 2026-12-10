@@ -1,0 +1,60 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject SessionAuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+
+<div class="min-h-screen bg-slate-50 lg:grid lg:grid-cols-[240px_1fr]">
+    <aside class="border-b border-slate-200 bg-slate-950 p-5 text-white lg:min-h-screen">
+        <a href="/" class="text-2xl font-bold">खबरवा</a>
+        <p class="mt-1 text-xs text-slate-400">Editorial workspace</p>
+        <nav class="mt-6 space-y-2" aria-label="Editorial navigation">
+            <AuthorizeView Roles="SuperAdmin">
+                <a href="admin/dashboard" class="block rounded-lg bg-slate-800 px-3 py-2 text-sm">Admin dashboard</a>
+            </AuthorizeView>
+            <AuthorizeView Roles="BackOfficeUser">
+                <a href="backoffice/dashboard" class="block rounded-lg bg-slate-800 px-3 py-2 text-sm">Backoffice dashboard</a>
+            </AuthorizeView>
+            <a href="/" class="block rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800">Public website</a>
+        </nav>
+    </aside>
+    <div class="min-w-0">
+        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
+            <AuthorizeView>
+                <span class="text-sm font-medium text-slate-700">@context.User.Identity?.Name</span>
+            </AuthorizeView>
+            <button type="button" @onclick="SignOutAsync" disabled="@signingOut" class="rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100">Sign out</button>
+        </header>
+        <main class="p-5 sm:p-8">@Body</main>
+    </div>
+</div>
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private bool signingOut;
+
+    protected override void OnInitialized() => _ = RefreshWhileOpenAsync();
+
+    private async Task RefreshWhileOpenAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stop.Token))
+            {
+                await Auth.GetAccessTokenAsync(stop.Token);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    }
+
+    private async Task SignOutAsync()
+    {
+        if (signingOut) return;
+        signingOut = true;
+        try { await Auth.LogoutAsync(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { }
+        finally { Navigation.NavigateTo("login", replace: true); }
+    }
+
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}
