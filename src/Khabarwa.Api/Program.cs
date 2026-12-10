@@ -14,12 +14,12 @@ var builder = WebApplication.CreateBuilder(args.Except(maintenance).ToArray());
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
-var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
-var signingKey = string.IsNullOrWhiteSpace(jwt.SigningKey) ? null : jwt.GetSigningKey();
 builder.Services.AddInfrastructure();
-builder.Services.AddSingleton(jwt);
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions());
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).Configure<JwtOptions>((options, jwt) =>
 {
+    var signingKey = string.IsNullOrWhiteSpace(jwt.SigningKey) ? null : jwt.GetSigningKey();
     options.MapInboundClaims = false;
     options.Events = new JwtBearerEvents
     {

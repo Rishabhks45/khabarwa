@@ -14,6 +14,19 @@ public sealed class ApiClient(HttpClient httpClient)
         return response.StatusCode == HttpStatusCode.OK
             && (await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.HealthResponse, cancellationToken))?.Status == "live";
     }
+    public async Task RequestPasswordResetAsync(string email, CancellationToken ct = default)
+    {
+        using var response = await httpClient.PostAsJsonAsync("api/v1/auth/forgot-password", new ForgotPasswordRequest(email), ApiJsonContext.Default.ForgotPasswordRequest, ct);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<bool> CompletePasswordResetAsync(string token, string password, CancellationToken ct = default)
+    {
+        using var response = await httpClient.PostAsJsonAsync("api/v1/auth/reset-password", new CompletePasswordResetRequest(token, password), ApiJsonContext.Default.CompletePasswordResetRequest, ct);
+        if (response.StatusCode == HttpStatusCode.BadRequest) return false;
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
 }
 
 [JsonSourceGenerationOptions(System.Text.Json.JsonSerializerDefaults.Web)]
@@ -28,4 +41,6 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(UpdateStaffRequest))]
 [JsonSerializable(typeof(ResetStaffPasswordRequest))]
 [JsonSerializable(typeof(ChangePasswordRequest))]
+[JsonSerializable(typeof(ForgotPasswordRequest))]
+[JsonSerializable(typeof(CompletePasswordResetRequest))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

@@ -57,3 +57,6 @@ Open /login to sign in. SuperAdmin and BackOfficeUser have separate protected da
 
 ### Staff management
 SuperAdmin can list, create, edit, deactivate and reset passwords for BackOfficeUser accounts at /admin/users. SuperAdmin accounts cannot be modified through these staff endpoints. Both roles can change their own password at /account/password. Password changes revoke stored refresh tokens and invalidate old credential-stamped access tokens; protected endpoints recheck account status. No email delivery or self-service forgotten-password flow is implemented yet.
+
+### Password recovery
+Configure SMTP STARTTLS via server-only Email__SmtpHost, Email__SmtpPort (default 587), Email__FromAddress, Email__SmtpUsername, Email__SmtpPassword and Email__PublicUiUrl (trusted HTTPS UI base URL). Forgot-password returns a generic accepted response; reset links expire in 20 minutes, are signed against the current password hash, and become invalid after any password change. Redemption atomically changes the hash and revokes refresh tokens. No new database table is necessary. SMTP delivery is synchronous in this initial implementation; production still needs timing-side-channel mitigation, durable email delivery, stricter recovery rate limits and a real provider smoke test. Do not log reset links or credentials.
