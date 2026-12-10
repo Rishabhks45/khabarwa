@@ -48,7 +48,8 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
         if (entity is null) return null;
         var sources = await db.NewsArticleSources.AsNoTracking().Where(x => x.ArticleId == id).OrderBy(x => x.Url)
             .Select(x => new ArticleSourceInput(x.Name, x.Url)).ToListAsync(ct);
-        return Detail(entity, sources);
+        var additional = await db.NewsArticleDistricts.AsNoTracking().Where(x => x.ArticleId == id).OrderBy(x => x.DistrictId).Select(x => x.DistrictId).ToListAsync(ct);
+        return Detail(entity, sources, additional);
     }
 
     public async Task<(ArticleResult Result, ArticleDetail? Article)> SaveAsync(Guid? id, Guid actorId, bool isAdmin,
@@ -67,6 +68,22 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
             var activeStates = db.States.Where(x => x.IsActive).Select(x => x.Id);
             var activeDivisions = db.Divisions.Where(x => x.IsActive && activeStates.Contains(x.StateId)).Select(x => x.Id);
             if (!await db.Districts.AnyAsync(x => x.Id == districtId && x.IsActive && activeDivisions.Contains(x.DivisionId), ct))
+                return (ArticleResult.Invalid, null);
+        }
+
+        var rawTags = request.Tags ?? [];
+        if (rawTags.Count > 20 || rawTags.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 80))
+            return (ArticleResult.Invalid, null);
+        var tags = rawTags.Select(x => x.Trim().Normalize(NormalizationForm.FormKC)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var additional = (request.AdditionalDistrictIds ?? []).Distinct().OrderBy(x => x).ToList();
+        if (additional.Count > 20 || additional.Contains(Guid.Empty) || (request.DistrictId is Guid primary && additional.Contains(primary))
+            || (additional.Count > 0 && request.DistrictId is null))
+            return (ArticleResult.Invalid, null);
+        if (additional.Count > 0)
+        {
+            var states = db.States.Where(x => x.IsActive).Select(x => x.Id);
+            var divisions = db.Divisions.Where(x => x.IsActive && states.Contains(x.StateId)).Select(x => x.Id);
+            if (await db.Districts.CountAsync(x => additional.Contains(x.Id) && x.IsActive && divisions.Contains(x.DivisionId), ct) != additional.Count)
                 return (ArticleResult.Invalid, null);
         }
 
@@ -89,6 +106,7 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
             db.NewsArticles.Add(article);
         }
 
+        article.Tags = tags;
         article.Title = request.Title.Trim();
         article.Slug = request.Slug;
         article.Summary = request.Summary.Trim();
@@ -116,7 +134,13 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
         foreach (var source in desired.Values)
             db.NewsArticleSources.Add(new NewsArticleSource { ArticleId = article.Id, Name = source.Name, Url = source.Url });
 
-        var detail = Detail(article, sources);
+        var oldDistricts = id.HasValue
+            ? await db.NewsArticleDistricts.Where(x => x.ArticleId == article.Id).ToListAsync(ct) : [];
+        foreach (var old in oldDistricts.Where(x => !additional.Contains(x.DistrictId))) db.NewsArticleDistricts.Remove(old);
+        foreach (var district in additional.Where(x => oldDistricts.All(old => old.DistrictId != x)))
+            db.NewsArticleDistricts.Add(new NewsArticleDistrict { ArticleId = article.Id, DistrictId = district });
+
+        var detail = Detail(article, sources, additional);
         db.NewsRevisions.Add(new NewsRevision
         {
             ArticleId = article.Id, EditorId = actorId, Version = article.Version, CreatedAt = now,
@@ -149,10 +173,10 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
             .OrderByDescending(x => x.Version).Select(x => new RevisionItem(x.Version, x.EditorId, x.CreatedAt, x.SnapshotJson)).ToListAsync(ct);
     }
 
-    private static ArticleDetail Detail(NewsArticle x, List<ArticleSourceInput> sources) =>
+    private static ArticleDetail Detail(NewsArticle x, List<ArticleSourceInput> sources, List<Guid> additional) =>
         new(x.Id, x.AuthorId, x.Status.ToString(), x.Origin.ToString(),
             new SaveArticleRequest(x.Title, x.Slug, x.Summary, x.Content, x.CategoryId, x.DistrictId,
-                x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version),
+                x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version, x.Tags.ToList(), additional),
             x.CreatedAt, x.UpdatedAt, x.PublishedAt);
 
     private static string Fingerprint(string title, Guid category, Guid? district)

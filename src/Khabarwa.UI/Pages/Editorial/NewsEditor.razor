@@ -29,7 +29,13 @@ else if (ready)
                     <label class="block text-sm font-medium">URL slug<InputText @bind-Value="model.Slug" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
                     <label class="block text-sm font-medium">Summary<InputTextArea lang="hi" @bind-Value="model.Summary" rows="3" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
                     <label class="block text-sm font-medium">Article body<InputTextArea lang="hi" @bind-Value="model.Content" rows="14" class="mt-1 block w-full rounded-lg border border-slate-300 p-3 leading-7" /></label>
-                    <p class="text-xs text-slate-500">Plain-text Hindi content is supported. Use paragraph breaks for readability.</p>
+                    <div class="flex flex-wrap gap-2" aria-label="Formatting tools">
+                        <button type="button" @onclick="() => AddFormat(1)" class="rounded border px-3 py-1 text-sm">Heading</button>
+                        <button type="button" @onclick="() => AddFormat(2)" class="rounded border px-3 py-1 text-sm">Bold paragraph</button>
+                        <button type="button" @onclick="() => AddFormat(3)" class="rounded border px-3 py-1 text-sm">Bullet</button>
+                    </div>
+                    <p class="text-xs text-slate-500">Formatting uses safe text markers: ## heading, **bold paragraph**, and - bullet. HTML is displayed as text.</p>
+                    <details class="rounded-lg border border-slate-200 p-3"><summary class="cursor-pointer text-sm font-medium">Article preview</summary><div class="mt-3"><ArticleBodyPreview Content="@model.Content" /></div></details>
                 </section>
                 <section class="rounded-xl border border-slate-200 bg-white p-5">
                     <div class="flex items-center justify-between gap-2"><h2 class="font-semibold">Source references</h2><button type="button" disabled="@(model.Sources.Count >= 20)" @onclick="AddSource" class="text-sm font-medium text-red-700 disabled:opacity-40">+ Add source</button></div>
@@ -47,8 +53,17 @@ else if (ready)
             <div class="min-w-0 space-y-5">
                 <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
                     <h2 class="font-semibold">Classification</h2>
-                    <label class="block text-sm">Category<InputSelect @bind-Value="model.CategoryId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">Select category</option>@foreach (var item in categories) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
-                    <label class="block text-sm">District<InputSelect @bind-Value="model.DistrictId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">General coverage</option>@foreach (var item in districts) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
+                    <label class="block text-sm">Category<InputSelect aria-label="Category" @bind-Value="model.CategoryId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">Select category</option>@foreach (var item in categories) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
+                    <label class="block text-sm">District<InputSelect aria-label="District" @bind-Value="model.DistrictId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">General coverage</option>@foreach (var item in districts) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
+                    <label class="block text-sm">Tags (comma-separated)<InputText @bind-Value="model.TagText" class="mt-1 block w-full rounded-lg border p-2.5" /></label>
+                    <div><p class="text-sm font-medium">Additional districts</p><p class="text-xs text-slate-500">Choose a primary district first; up to 20 additional districts.</p>
+                        <div class="mt-2 max-h-40 space-y-1 overflow-y-auto rounded border p-2">
+                            @foreach (var district in districts.Where(x => x.Id != model.DistrictId))
+                            {
+                                <label @key="district.Id" class="flex items-center gap-2 text-sm"><input type="checkbox" checked="@model.AdditionalDistrictIds.Contains(district.Id)" disabled="@(model.DistrictId is null)" @onchange="e => ToggleDistrict(district.Id, e.Value is true)" />@district.NameHindi</label>
+                            }
+                        </div>
+                    </div>
                     <label class="block text-sm">Event date and time (IST)<InputDate Type="InputDateType.DateTimeLocal" @bind-Value="model.EventAtIst" class="mt-1 block w-full rounded-lg border p-2.5" /></label>
                     <label class="flex items-center gap-2 text-sm"><InputCheckbox @bind-Value="model.IsBreakingNews" /> Breaking news</label>
                     <label class="flex items-center gap-2 text-sm"><InputCheckbox @bind-Value="model.IsFeatured" /> Featured news</label>
@@ -89,6 +104,16 @@ else if (ready)
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException) { error = "Could not load the article or master data."; }
         finally { loading = false; }
     }
+    private void AddFormat(int kind)
+    {
+        var line = kind switch { 1 => "## शीर्षक", 2 => "**महत्वपूर्ण जानकारी**", _ => "- मुख्य बिंदु" };
+        model.Content = model.Content.TrimEnd() + (string.IsNullOrWhiteSpace(model.Content) ? "" : "\n\n") + line;
+    }
+    private void ToggleDistrict(Guid id, bool value)
+    {
+        if (value && model.AdditionalDistrictIds.Count < 20 && !model.AdditionalDistrictIds.Contains(id)) model.AdditionalDistrictIds.Add(id);
+        else if (!value) model.AdditionalDistrictIds.Remove(id);
+    }
     private void AddSource() { if (model.Sources.Count < 20) model.Sources.Add(new()); }
     private async Task SaveAsync()
     {
@@ -97,6 +122,10 @@ else if (ready)
         if (model.Sources.Any(x => string.IsNullOrWhiteSpace(x.Name) || x.Name.Length > 200 || x.Url.Length > 2048 ||
             !Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo)))
         { error = "Each source needs a valid name and HTTP(S) URL."; return; }
+        model.AdditionalDistrictIds.RemoveAll(x => x == model.DistrictId);
+        if (model.DistrictId is null) model.AdditionalDistrictIds.Clear();
+        var tags = model.TagText.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (tags.Length > 20 || tags.Any(x => x.Length > 80)) { error = "Use at most 20 tags, each up to 80 characters."; return; }
         saving = true;
         try
         {

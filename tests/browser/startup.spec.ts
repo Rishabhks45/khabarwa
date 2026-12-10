@@ -142,6 +142,8 @@ test('editor creates a Hindi draft with sources and reads revision history', asy
       expect(article.title).toBe('पटना समाचार परीक्षण');
       expect(article.sources).toHaveLength(1);
       expect(article.districtId).toBe(districtId);
+      expect(article.tags).toEqual(['बिहार', 'स्थानीय']);
+      expect(article.content).toContain('## शीर्षक');
       expect(article.version).toBe(0);
       saved = { id, authorId: user.id, status: 'Draft', origin: 'Manual', article: { ...article, version: 1 }, createdAt: now, updatedAt: now, publishedAt: null };
       return route.fulfill({ status: 201, json: saved });
@@ -163,6 +165,10 @@ test('editor creates a Hindi draft with sources and reads revision history', asy
   await page.getByLabel('Article body').fill('परीक्षण समाचार का विवरण।');
   await page.getByLabel('Category', { exact: true }).selectOption(categoryId);
   await page.getByLabel('District', { exact: true }).selectOption(districtId);
+  await page.getByLabel('Tags (comma-separated)').fill('बिहार, स्थानीय');
+  await page.getByRole('button', { name: 'Heading', exact: true }).click();
+  await page.getByText('Article preview', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'शीर्षक', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add source' }).click();
   await page.getByLabel('Source name').fill('Official source');
   await page.getByLabel('Source URL').fill('https://example.test/news');

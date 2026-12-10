@@ -20,6 +20,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<NewsArticleSource> NewsArticleSources => Set<NewsArticleSource>();
     public DbSet<NewsRevision> NewsRevisions => Set<NewsRevision>();
 
+    public DbSet<NewsArticleDistrict> NewsArticleDistricts => Set<NewsArticleDistrict>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -95,6 +97,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         });
         model.Entity<NewsArticle>(entity =>
         {
+            entity.Property(x => x.Tags).HasColumnType("text[]").IsRequired();
             entity.Property(x => x.Title).HasMaxLength(300).IsRequired();
             entity.Property(x => x.Slug).HasMaxLength(200).IsRequired();
             entity.Property(x => x.Summary).HasMaxLength(1200).IsRequired();
@@ -130,6 +133,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(x => x.EditorId);
             entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<User>().WithMany().HasForeignKey(x => x.EditorId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<NewsArticleDistrict>(entity =>
+        {
+            entity.HasKey(x => new { x.ArticleId, x.DistrictId });
+            entity.HasIndex(x => x.DistrictId);
+            entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<District>().WithMany().HasForeignKey(x => x.DistrictId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

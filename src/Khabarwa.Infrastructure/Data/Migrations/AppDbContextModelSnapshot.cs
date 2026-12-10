@@ -148,6 +148,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         });
         modelBuilder.Entity("Khabarwa.Domain.Entities.NewsArticle", b =>
         {
+            b.Property<string[]>("Tags").IsRequired().HasColumnType("text[]");
             b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
             b.Property<Guid>("AuthorId").HasColumnType("uuid");
             b.Property<Guid>("CategoryId").HasColumnType("uuid");
@@ -215,6 +216,19 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         {
             b.HasOne("Khabarwa.Domain.Entities.NewsArticle", null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
             b.HasOne("Khabarwa.Domain.Entities.User", null).WithMany().HasForeignKey("EditorId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.NewsArticleDistrict", b =>
+        {
+            b.Property<Guid>("ArticleId").HasColumnType("uuid");
+            b.Property<Guid>("DistrictId").HasColumnType("uuid");
+            b.HasKey("ArticleId", "DistrictId");
+            b.HasIndex("DistrictId");
+            b.ToTable("NewsArticleDistricts");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.NewsArticleDistrict", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.NewsArticle", null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            b.HasOne("Khabarwa.Domain.Entities.District", null).WithMany().HasForeignKey("DistrictId").OnDelete(DeleteBehavior.Restrict).IsRequired();
         });
     }
 }

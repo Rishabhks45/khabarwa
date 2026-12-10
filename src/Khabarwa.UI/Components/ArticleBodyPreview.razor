@@ -1,0 +1,13 @@
+<div class="space-y-3 break-words text-sm leading-7 text-slate-800" lang="hi">
+    @foreach (var line in Content.Replace("\r\n", "\n").Split('\n'))
+    {
+        var value = line.Trim();
+        if (value.StartsWith("## ", StringComparison.Ordinal)) { <h2 class="text-lg font-bold">@value[3..]</h2> }
+        else if (value.Length > 4 && value.StartsWith("**", StringComparison.Ordinal) && value.EndsWith("**", StringComparison.Ordinal)) { <p class="font-bold">@value[2..^2]</p> }
+        else if (value.StartsWith("- ", StringComparison.Ordinal)) { <p class="pl-4">• @value[2..]</p> }
+        else if (value.Length > 0) { <p>@value</p> }
+    }
+</div>
+@code {
+    [Parameter] public string Content { get; set; } = "";
+}

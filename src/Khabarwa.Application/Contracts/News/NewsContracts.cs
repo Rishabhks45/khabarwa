@@ -16,7 +16,9 @@ public sealed record SaveArticleRequest(
     [StringLength(2200)] string SocialCaption,
     bool IsBreakingNews, bool IsFeatured, DateTimeOffset? EventAt,
     [Required, MaxLength(20)] List<ArticleSourceInput> Sources,
-    [Range(0, int.MaxValue)] int Version = 0);
+    [Range(0, int.MaxValue)] int Version = 0,
+    [MaxLength(20)] List<string>? Tags = null,
+    [MaxLength(20)] List<Guid>? AdditionalDistrictIds = null);
 public sealed record ArticleListItem(Guid Id, string Title, string Slug, string Status, string Origin,
     Guid CategoryId, Guid? DistrictId, bool IsBreakingNews, bool IsFeatured, DateTimeOffset UpdatedAt, int Version);
 public sealed record ArticlePage(IReadOnlyList<ArticleListItem> Items, int Total, int Page, int PageSize);

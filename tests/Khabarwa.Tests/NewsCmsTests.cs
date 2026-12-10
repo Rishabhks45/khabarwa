@@ -29,23 +29,30 @@ public sealed class NewsCmsTests
             await db.SaveChangesAsync();
             var category = await db.NewsCategories.FirstAsync();
             var district = await db.Districts.FirstAsync();
+            var second = await db.Districts.FirstAsync(x => x.Id != district.Id);
             var service = new NewsArticleService(db, TimeProvider.System);
             var input = new SaveArticleRequest("जिला समाचार परीक्षण", "district-test", "Test summary", "Test content",
                 category.Id, district.Id, "", "", "", false, false, null,
                 [new ArticleSourceInput("Test source", "https://example.test/news#section")]);
+            input = input with { Tags = ["बिहार", "स्थानीय", "बिहार"], AdditionalDistrictIds = [second.Id] };
             var created = await service.SaveAsync(null, author.Id, false, input, default);
             Assert.Equal(ArticleResult.Success, created.Result);
             var article = Assert.IsType<ArticleDetail>(created.Article);
             Assert.Equal("Draft", article.Status);
+            Assert.Equal(2, article.Article.Tags!.Count);
+            Assert.Equal(second.Id, Assert.Single(article.Article.AdditionalDistrictIds!));
+            var persisted = await service.GetAsync(article.Id, author.Id, false, default);
+            Assert.Equal(second.Id, Assert.Single(persisted!.Article.AdditionalDistrictIds!));
             Assert.Equal(1, article.Article.Version);
             Assert.Equal("https://example.test/news", Assert.Single(article.Article.Sources).Url);
             Assert.Null(await service.GetAsync(article.Id, other.Id, false, default));
             Assert.NotNull(await service.GetAsync(article.Id, other.Id, true, default));
             Assert.Equal(ArticleResult.NotFound, (await service.SaveAsync(article.Id, other.Id, false, article.Article, default)).Result);
             Assert.Equal(ArticleResult.Conflict, (await service.SaveAsync(null, other.Id, false, input with { Slug = "another-slug" }, default)).Result);
-            var updated = await service.SaveAsync(article.Id, author.Id, false, article.Article with { Content = "Updated text" }, default);
+            var updated = await service.SaveAsync(article.Id, author.Id, false, article.Article with { Content = "Updated text", AdditionalDistrictIds = [] }, default);
             Assert.Equal(ArticleResult.Success, updated.Result);
             Assert.Equal(2, updated.Article!.Article.Version);
+            Assert.Empty((await service.GetAsync(article.Id, author.Id, false, default))!.Article.AdditionalDistrictIds!);
             Assert.Equal(ArticleResult.Conflict, (await service.SaveAsync(article.Id, author.Id, false, article.Article, default)).Result);
             Assert.Equal(2, (await service.RevisionsAsync(article.Id, author.Id, false, default))!.Count);
             Assert.Single((await service.ListAsync(author.Id, false, "जिला", "Draft", 1, 20, default)).Items);

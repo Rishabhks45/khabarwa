@@ -24,5 +24,6 @@ public sealed class NewsArticle
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
+    public string[] Tags { get; set; } = [];
     public int Version { get; set; } = 1;
 }

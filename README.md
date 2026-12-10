@@ -78,3 +78,6 @@ Manual articles can be created as drafts and edited by their author or SuperAdmi
 
 ### Editorial news UI
 Both editorial roles can use `/editorial/news`, `/editorial/news/create`, `/editorial/news/{id}` and `/editorial/news/{id}/revisions`. The editor supports Hindi plain text, category/district selectors, event timestamp in IST, source references, SEO preview and social caption. Revisions are read-only snapshots. The UI does not publish; the approval workflow is a separate increment. Rich text, tags, multi-region assignments and media remain pending.
+
+### Article classification and formatting
+Articles now support up to 20 Hindi/English free-form tags stored in a PostgreSQL text array, and up to 20 additional districts through a foreign-key join table alongside the primary district. Revision snapshots include both. The editor offers safe plain-text formatting markers for headings, bold paragraphs and bullets with an encoded Razor preview (no raw HTML). Central tag CRUD, full WYSIWYG editing, additional subdivision/block mapping and public rendering are not yet implemented.
