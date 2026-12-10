@@ -352,3 +352,22 @@ test('article reader switches language, scales text and displays published corre
   await expect(page.locator('.kw-reading-content')).toHaveClass(/kw-reading-size-1/);
   await expect(page.getByRole('progressbar',{name:'Reading progress'})).toBeAttached();
 });
+
+
+test('authentication layout supports mobile password visibility and recovery navigation', async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/login');
+  await expect(page.getByRole('heading',{name:'Editorial sign in'})).toBeVisible();
+  const password=page.getByLabel('Password',{exact:true});
+  await password.fill('example-password');
+  await page.getByRole('button',{name:'Show password',exact:true}).click();
+  await expect(password).toHaveAttribute('type','text');
+  await page.getByRole('button',{name:'Hide password',exact:true}).click();
+  await expect(password).toHaveAttribute('type','password');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await page.getByRole('link',{name:'Forgot password?'}).click();
+  await expect(page).toHaveURL(/\/forgot-password$/);
+  await expect(page.getByRole('heading',{name:'Forgot password'})).toBeVisible();
+  await page.getByRole('link',{name:'Back to sign in'}).click();
+  await expect(page).toHaveURL(/\/login$/);
+});

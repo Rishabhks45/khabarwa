@@ -8,23 +8,24 @@
 @implements IDisposable
 
 <PageTitle>My Profile | Khabarwa</PageTitle>
-<h1 class="text-2xl font-bold">My profile</h1>
-<section class="mt-5 max-w-xl rounded-xl border border-slate-200 bg-white p-6">
-    @if (loading) { <div class="h-20 animate-pulse rounded bg-slate-100" role="status" aria-label="Loading profile"></div> }
-    else if (user is null) { <p role="alert" class="text-sm text-slate-600">Profile is unavailable.</p> }
-    else
-    {
-        <div class="flex items-center gap-4"><span class="rounded-full bg-slate-100 p-4"><UiIcon Name="profile" /></span><div><h2 class="text-lg font-semibold">@user.DisplayName</h2><p class="text-sm text-slate-600">@user.Role</p></div></div>
-        <dl class="mt-6 space-y-4 border-t border-slate-100 pt-5"><div><dt class="text-xs text-slate-500">Email</dt><dd class="mt-1 break-all font-medium">@user.Email</dd></div><div><dt class="text-xs text-slate-500">Account role</dt><dd class="mt-1 font-medium">@user.Role</dd></div></dl>
-        <EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-6 space-y-3">
-            <DataAnnotationsValidator />
-            <label class="block text-sm font-medium">Display name<InputText @bind-Value="form.DisplayName" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
-            <ValidationSummary class="text-sm text-red-700" />
-            <button type="submit" disabled="@saving" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Save profile</button>
-        </EditForm>
-    }
-    <div class="mt-6 flex flex-wrap gap-3"><button type="button" disabled="@(loading || saving)" @onclick="RefreshAsync" class="rounded-lg border px-3 py-2 text-sm">Refresh profile</button><a href="account/password" class="rounded-lg border px-3 py-2 text-sm">Change password</a></div>
-</section>
+<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Account settings</p><h1 class="mt-1 text-2xl font-bold">My profile</h1><p class="mt-1 text-sm text-slate-600">Manage your identity and account preferences.</p></div><button type="button" disabled="@(loading||saving)" @onclick="RefreshAsync" class="kw-secondary-button">Refresh profile</button></div>
+@if(loading)
+{
+    <div role="status" aria-label="Loading profile" class="mt-5 grid gap-4 lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]"><div class="rounded-xl border bg-white p-6"><div class="mx-auto size-20 animate-pulse rounded-full bg-slate-200"></div><div class="mx-auto mt-4 h-5 w-32 animate-pulse rounded bg-slate-200"></div><div class="mt-5 h-12 animate-pulse rounded bg-slate-100"></div></div><div class="space-y-4 rounded-xl border bg-white p-6"><div class="h-6 w-40 animate-pulse rounded bg-slate-200"></div><div class="h-10 animate-pulse rounded bg-slate-100"></div><div class="h-10 animate-pulse rounded bg-slate-100"></div></div></div>
+}
+else if(user is null)
+{
+    <section class="mt-5 rounded-xl border bg-white p-8 text-center"><p role="alert" class="text-sm text-slate-600">Profile is unavailable.</p><button type="button" @onclick="RefreshAsync" class="kw-secondary-button mt-3">Try again</button></section>
+}
+else
+{
+    <div class="mt-5 grid gap-4 lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">
+        <aside class="self-start rounded-xl border border-slate-200 bg-white p-6 text-center"><span class="mx-auto flex size-20 items-center justify-center rounded-full bg-red-50 text-2xl font-bold text-red-800">@(string.IsNullOrWhiteSpace(user.DisplayName)?"?":user.DisplayName.Trim()[..1].ToUpperInvariant())</span><h2 class="mt-4 break-words text-lg font-semibold">@user.DisplayName</h2><p class="mt-1 break-all text-sm text-slate-500">@user.Email</p><span class="mt-3 inline-block rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold">@user.Role</span><div class="mt-5 border-t border-slate-200 pt-4 text-left text-xs text-slate-500">Editorial account · Khabarwa</div></aside>
+        <div class="min-w-0 space-y-4"><section class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"><h2 class="font-semibold">Personal information</h2><p class="mt-1 text-sm text-slate-500">Update the display name used in your workspace.</p><EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-5 space-y-4"><DataAnnotationsValidator/><div class="kw-field"><label for="profile-name" class="kw-field-label">Display name</label><InputText id="profile-name" @bind-Value="form.DisplayName" disabled="@saving" maxlength="120" class="kw-auth-input"/><ValidationMessage For="@(()=>form.DisplayName)" class="kw-field-error"/></div><div class="kw-field"><label for="profile-email" class="kw-field-label">Email</label><input id="profile-email" value="@user.Email" readonly class="kw-auth-input"/><p class="kw-field-hint">Contact your administrator to change account email.</p></div><div class="flex justify-end border-t border-slate-100 pt-4"><button type="submit" disabled="@(saving||string.Equals(form.DisplayName.Trim(),user.DisplayName,StringComparison.Ordinal))" class="kw-auth-submit kw-auth-submit-auto">@(saving?"Saving…":"Save profile")</button></div></EditForm></section>
+        <section class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"><div class="flex flex-wrap items-center justify-between gap-3"><div class="flex min-w-0 items-center gap-3"><span class="kw-auth-symbol"><UiIcon Name="lock"/></span><div><h2 class="font-semibold">Account security</h2><p class="mt-1 text-xs text-slate-500">Manage your account password.</p></div></div><a href="account/password" class="kw-secondary-button">Change password →</a></div></section></div>
+    </div>
+}
+
 @code {
     private sealed class ProfileForm
     {

@@ -161,3 +161,6 @@ Reference: Elvorysa WebServer AdminLayout and portal CSS at commit 4e51b7f. Khab
 
 ### Admin UI refinement and startup shell
 Shared compact table, pager, semantic status pill and per-cell skeleton components now cover articles, approval queue, staff, categories and regions. Staff edit/reset moves to the existing modal drawer. Category filters use CustomSelect. The initial WASM shell has a branded loading indicator driven by Blazor progress CSS, a delayed retry option and startup failure feedback. SEO template markers are preserved; production server-rendered article content is not replaced by a loader. No schema changes. Other admin modules still require individual refinement.
+
+### Authentication and profile UI
+Dedicated responsive AuthLayout for login, forgot and reset password; shared password fields with visibility controls and existing EditForm validation, inline busy states, accessible labels and error feedback. Profile identity and security panels use actual account data, with a read-only email and display-name editing; no profile-image upload or remember-me persistence added. Existing API contracts, roles, session behavior and minimum password policy are retained. Live SMTP delivery is not verified by this UI change.
