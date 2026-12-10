@@ -1,0 +1,11 @@
+using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Media;
+
+namespace Khabarwa.Application.Services;
+public interface IPublicNewsService
+{
+    Task<PublicHome> HomeAsync(CancellationToken ct);
+    Task<PublicNewsPage> ListAsync(string? categorySlug, string? districtSlug, string? search, bool breaking, int page, int pageSize, CancellationToken ct);
+    Task<PublicArticle?> ArticleAsync(string slug, CancellationToken ct);
+    Task<MediaContent?> MediaAsync(Guid id, CancellationToken ct);
+}

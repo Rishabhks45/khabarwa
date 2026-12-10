@@ -13,6 +13,19 @@ namespace Khabarwa.UI.Services;
 
 public sealed class ApiClient(HttpClient httpClient)
 {
+    public Task<PublicHome?> GetHomeAsync(CancellationToken ct) =>
+        httpClient.GetFromJsonAsync("api/v1/homepage", ApiJsonContext.Default.PublicHome, ct);
+    public async Task<PublicArticle?> GetPublicArticleAsync(string slug,CancellationToken ct)
+    {
+        using var response=await httpClient.GetAsync("api/v1/news/"+Uri.EscapeDataString(slug),ct);
+        if(response.StatusCode==HttpStatusCode.NotFound)return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.PublicArticle,ct);
+    }
+    public Task<PublicNewsPage?> GetNewsFeedAsync(string path,int page,CancellationToken ct) =>
+        httpClient.GetFromJsonAsync(path+(path.Contains('?')?"&":"?")+$"page={page}&pageSize=20",ApiJsonContext.Default.PublicNewsPage,ct);
+    public string PublicImageUrl(Guid id)=>new Uri(httpClient.BaseAddress!,$"api/v1/media/{id}/content").AbsoluteUri;
+
     public async Task<bool> IsApiLiveAsync(CancellationToken cancellationToken)
     {
         using var response = await httpClient.GetAsync("health/live", cancellationToken);
@@ -74,4 +87,7 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(CreatedIntegrationKey))]
 [JsonSerializable(typeof(IngestionLogPage))]
 [JsonSerializable(typeof(IntegrationOverview))]
+[JsonSerializable(typeof(PublicHome))]
+[JsonSerializable(typeof(PublicArticle))]
+[JsonSerializable(typeof(PublicNewsPage))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

@@ -33,7 +33,7 @@
     <p class="mt-3 text-xs text-slate-500">An issued key also requires an active BackOfficeUser owner. Never paste keys into source code or public messages.</p>
 </section>
 <section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
-    <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold">Ingestion logs</h2><select aria-label="HTTP status filter" @bind="status" @bind:after="FilterAsync" disabled="@busy" class="rounded-lg border p-2 text-sm"><option value="">All status codes</option>@foreach(var code in new[] {200,201,400,403,409,500}) { <option value="@code">@code</option> }</select></div>
+    <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold">Ingestion logs</h2><select aria-label="HTTP status filter" @bind="status" @bind:after="FilterAsync" disabled="@busy" class="rounded-lg border p-2 text-sm"><option value="">All status codes</option>@foreach(var statusCode in new[] {200,201,400,403,409,500}) { <option value="@statusCode">@statusCode</option> }</select></div>
     <div class="mt-4 overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Timestamp (IST)</th><th class="p-3">Key name</th><th class="p-3">HTTP status</th><th class="p-3">Duration</th></tr></thead><tbody>
         @foreach (var row in logs?.Items ?? [])
         {

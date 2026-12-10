@@ -1,31 +1,44 @@
 @page "/"
+@using Khabarwa.Application.Contracts.News
 @inject ApiClient Api
 @implements IDisposable
 
-<PageTitle>Khabarwa</PageTitle>
-<h1 class="text-3xl font-semibold tracking-tight">खबरवा <span class="sr-only">Khabarwa</span></h1>
-<p class="mt-4 text-sm text-slate-700" role="status">@status</p>
-
+<PageTitle>खबरवा | बिहार की ताज़ा खबरें</PageTitle>
+<h1 class="text-3xl font-bold">खबरवा — बिहार की खबरें</h1>
+@if(loading)
+{
+    <div class="mt-5 grid gap-4 lg:grid-cols-3" role="status" aria-label="खबरें लोड हो रही हैं"><div class="h-72 animate-pulse rounded-xl bg-slate-100 lg:col-span-2"></div><div class="h-72 animate-pulse rounded-xl bg-slate-100"></div></div>
+    <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@for(var i=0;i<6;i++){<div class="h-52 animate-pulse rounded-xl bg-slate-100"></div>}</div>
+}
+else if(failed)
+{
+    <div role="alert" class="mt-5 rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">खबरें लोड नहीं हो सकीं। <button @onclick="LoadAsync" class="font-semibold underline">दोबारा कोशिश करें</button></div>
+}
+else if(data is not null)
+{
+    @if(data.Breaking.Count>0)
+    {
+        <div class="mt-5 flex items-center overflow-hidden rounded-lg border border-red-200"><a href="breaking" class="shrink-0 bg-red-700 px-3 py-3 text-sm font-bold text-white">ब्रेकिंग</a><div class="flex gap-6 overflow-x-auto whitespace-nowrap px-4 text-sm font-medium">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")">@item.Title</a>}</div></div>
+    }
+    @if(Lead is not null)
+    {
+        <section class="mt-6 grid gap-5 lg:grid-cols-[2fr_1fr]">
+            <div><p class="mb-3 border-l-4 border-red-700 pl-3 text-lg font-bold">प्रमुख खबर</p><PublicNewsCard Item="@Lead" /></div>
+            <div><p class="mb-3 border-l-4 border-red-700 pl-3 text-lg font-bold">मुख्य सुर्खियाँ</p><div class="divide-y rounded-lg border border-slate-200">@foreach(var item in Headlines){<a href="@($"news/{item.Slug}")" class="block px-4 py-3 font-semibold hover:text-red-700"><span class="block text-xs text-red-700">@item.Category</span>@item.Title</a>}</div></div>
+        </section>
+    }
+    <section class="mt-8"><div class="flex items-center justify-between gap-3 border-b border-slate-200 pb-3"><h2 class="border-l-4 border-red-700 pl-3 text-xl font-bold">ताज़ा खबरें</h2><a href="latest" class="text-sm font-semibold text-red-700">सभी देखें</a></div>
+        @if(data.Latest.Count==0){<p class="mt-5 rounded-lg border border-slate-200 p-6 text-slate-600">अभी कोई खबर प्रकाशित नहीं हुई है।</p>}
+        else {<div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@foreach(var item in data.Latest){<PublicNewsCard @key="item.Slug" Item="@item" />}</div>}
+    </section>
+}
 @code {
-    private readonly CancellationTokenSource stop = new();
-    private string status = "API कनेक्शन जाँच रहे हैं…";
-
-    protected override async Task OnInitializedAsync()
-    {
-        try
-        {
-            status = await Api.IsApiLiveAsync(stop.Token) ? "API जुड़ी हुई है।" : "API उपलब्ध नहीं है।";
-        }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
-        {
-            status = "API से कनेक्शन नहीं हो पाया।";
-        }
-    }
-
-    public void Dispose()
-    {
-        stop.Cancel();
-        stop.Dispose();
-    }
+    private readonly CancellationTokenSource stop=new();
+    private PublicHome? data;
+    private bool loading=true,failed;
+    private PublicNewsItem? Lead=>data?.Featured.FirstOrDefault()??data?.Latest.FirstOrDefault();
+    private IEnumerable<PublicNewsItem> Headlines=>(data?.Featured??[]).Concat(data?.Latest??[]).DistinctBy(x=>x.Slug).Where(x=>x.Slug!=Lead?.Slug).Take(6);
+    protected override Task OnInitializedAsync()=>LoadAsync();
+    private async Task LoadAsync(){loading=true;failed=false;try{data=await Api.GetHomeAsync(stop.Token);failed=data is null;}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){failed=true;}finally{loading=false;}}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
 }

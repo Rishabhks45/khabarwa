@@ -1,0 +1,44 @@
+@page "/latest"
+@page "/breaking"
+@page "/category/{Category}"
+@page "/district/{District}"
+@page "/search"
+@using Khabarwa.Application.Contracts.News
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@implements IDisposable
+<PageTitle>@heading | खबरवा</PageTitle>
+<h1 class="border-l-4 border-red-700 pl-3 text-2xl font-bold">@heading</h1>
+@if(loading){<div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="खबरें लोड हो रही हैं">@for(var i=0;i<6;i++){<div class="h-48 animate-pulse rounded bg-slate-100"></div>}</div>}
+else if(failed){<p role="alert" class="mt-5">खबरें लोड नहीं हो सकीं। <button @onclick="LoadAsync" class="text-red-700 underline">फिर कोशिश करें</button></p>}
+else if(data is not null)
+{
+    @if(data.Items.Count==0){<p class="mt-5 text-slate-600">कोई खबर नहीं मिली।</p>}
+    <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@foreach(var item in data.Items){<PublicNewsCard @key="item.Slug" Item="@item" />}</div>
+    <div class="mt-6 flex items-center justify-between text-sm"><span>@data.Total खबरें</span><div class="flex gap-3"><button disabled="@(page<=1)" @onclick="PreviousAsync" class="rounded border px-3 py-2 disabled:opacity-40">पिछला</button><button disabled="@(page*data.PageSize>=data.Total)" @onclick="NextAsync" class="rounded border px-3 py-2 disabled:opacity-40">अगला</button></div></div>
+}
+@code {
+    [Parameter]public string? Category{get;set;}
+    [Parameter]public string? District{get;set;}
+    [SupplyParameterFromQuery(Name="q")]public string? Query{get;set;}
+    private readonly CancellationTokenSource stop=new();
+    private PublicNewsPage? data;
+    private bool loading=true,failed;
+    private string heading="ताज़ा खबरें",path="api/v1/news/latest";
+    private int page=1;
+    protected override async Task OnParametersSetAsync()
+    {
+        page=1;
+        var route=Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].Trim('/');
+        if(route=="breaking"){heading="ब्रेकिंग न्यूज़";path="api/v1/news/breaking";}
+        else if(route=="search"){heading="खोज: "+(Query??"");path="api/v1/news/search?q="+Uri.EscapeDataString(Query??"");}
+        else if(route.StartsWith("category/") && Category is not null){heading="श्रेणी की खबरें";path="api/v1/news/category/"+Uri.EscapeDataString(Category);}
+        else if(route.StartsWith("district/") && District is not null){heading="जिले की खबरें";path="api/v1/news/district/"+Uri.EscapeDataString(District);}
+        else{heading="ताज़ा खबरें";path="api/v1/news/latest";}
+        await LoadAsync();
+    }
+    private Task PreviousAsync(){page=Math.Max(1,page-1);return LoadAsync();}
+    private Task NextAsync(){page++;return LoadAsync();}
+    private async Task LoadAsync(){loading=true;failed=false;try{data=await Api.GetNewsFeedAsync(path,page,stop.Token);failed=data is null;}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){failed=true;}finally{loading=false;}}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

@@ -1,15 +1,14 @@
 import { expect, test } from '@playwright/test';
 
-test('the WASM app loads, calls API and applies compiled Tailwind', async ({ page }) => {
-  const api = page.waitForResponse(response =>
-    response.url() === 'http://localhost:5100/health/live'
-    && response.request().method() === 'GET');
+test('public homepage renders published news with Tailwind', async ({ page }) => {
+  const news = { slug: 'public-news-test', title: 'बिहार समाचार परीक्षण', summary: 'परीक्षण सारांश', category: 'राजनीति', categorySlug: 'politics', district: 'पटना', districtSlug: 'patna', featuredMediaId: null, imageAlt: null, publishedAt: new Date().toISOString(), isBreakingNews: true, isFeatured: true };
+  await page.route('**/api/v1/masters/categories', route => route.fulfill({json: []}));
+  await page.route('**/api/v1/masters/regions/District', route => route.fulfill({json: []}));
+  await page.route('**/api/v1/homepage', route => route.fulfill({json: {featured: [news], breaking: [news], latest: [news]}}));
   await page.goto('/');
-  expect((await api).ok()).toBe(true);
-  const heading = page.getByRole('heading', { level: 1 });
-  await expect(heading).toContainText('खबरवा');
-  await expect(heading).toHaveCSS('font-size', '30px');
-  await expect(page.getByRole('status')).toHaveText('API जुड़ी हुई है।');
+  await expect(page.getByRole('heading', {level: 1})).toContainText('खबरवा');
+  await expect(page.getByRole('heading', {level: 1})).toHaveCSS('font-size', '30px');
+  await expect(page.getByRole('heading', {name: news.title}).first()).toBeVisible();
 });
 
 test('anonymous editorial route requires sign in', async ({ page }) => {

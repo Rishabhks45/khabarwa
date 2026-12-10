@@ -1,0 +1,33 @@
+@page "/news/{Slug}"
+@using Khabarwa.Application.Contracts.News
+@inject ApiClient Api
+@implements IDisposable
+<PageTitle>@(article?.News.Title ?? "खबर") | खबरवा</PageTitle>
+@if(loading){<div class="h-72 animate-pulse rounded bg-slate-100" role="status" aria-label="खबर लोड हो रही है"></div>}
+else if(failed){<p role="alert">खबर लोड नहीं हो सकी। <button @onclick="LoadAsync" class="text-red-700 underline">फिर कोशिश करें</button></p>}
+else if(article is null){<h1 class="text-2xl font-bold">खबर उपलब्ध नहीं है।</h1><a href="/" class="text-red-700">होम पर लौटें</a>}
+else
+{
+    <div class="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <article class="min-w-0">
+            <p class="text-sm font-semibold text-red-700"><a href="@($"category/{article.News.CategorySlug}")">@article.News.Category</a> @if(article.News.DistrictSlug is not null){<span>· <a href="@($"district/{article.News.DistrictSlug}")">@article.News.District</a></span>}</p>
+            <h1 class="mt-3 text-3xl font-black leading-tight sm:text-4xl">@article.News.Title</h1>
+            <p class="mt-3 text-lg leading-relaxed text-slate-600">@article.News.Summary</p>
+            <p class="mt-3 border-b pb-4 text-xs text-slate-500">प्रकाशित: @article.News.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd/MM/yyyy HH:mm") IST</p>
+            @if(article.News.FeaturedMediaId is Guid id){<figure class="mt-5"><img src="@Api.PublicImageUrl(id)" alt="@(article.News.ImageAlt??"")" class="max-h-[550px] w-full rounded-lg object-contain bg-slate-100" />@if(!string.IsNullOrWhiteSpace(article.ImageCredit)){<figcaption class="mt-1 text-xs text-slate-500">फोटो: @article.ImageCredit</figcaption>}</figure>}
+            <div class="mt-6"><ArticleBodyPreview Content="@article.Content" /></div>
+            @if(article.Tags.Count>0){<div class="mt-6 flex flex-wrap gap-2">@foreach(var tag in article.Tags){<a href="@($"search?q={Uri.EscapeDataString(tag)}")" class="rounded bg-slate-100 px-3 py-1 text-sm">@tag</a>}</div>}
+            @if(article.Sources.Count>0){<section class="mt-6 border-t pt-4"><h2 class="font-bold">समाचार स्रोत</h2>@foreach(var source in article.Sources){<p class="mt-2 break-words text-sm"><a href="@source.Url" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">@source.Name</a></p>}</section>}
+        </article>
+        <aside><h2 class="mb-3 border-l-4 border-red-700 pl-3 text-xl font-bold">संबंधित खबरें</h2><div class="space-y-3">@foreach(var item in article.Related){<PublicNewsCard Item="@item" ShowSummary="false" />}</div></aside>
+    </div>
+}
+@code {
+    [Parameter]public string Slug{get;set;}="";
+    private readonly CancellationTokenSource stop=new();
+    private PublicArticle? article;
+    private bool loading=true,failed;
+    protected override Task OnParametersSetAsync()=>LoadAsync();
+    private async Task LoadAsync(){loading=true;failed=false;article=null;try{article=await Api.GetPublicArticleAsync(Slug,stop.Token);}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){failed=true;}finally{loading=false;}}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

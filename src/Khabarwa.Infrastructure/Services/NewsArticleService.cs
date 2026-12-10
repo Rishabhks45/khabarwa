@@ -64,7 +64,7 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
         if (!TryNormalizeSources(request.Sources, out var sources)
             || string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Summary)
             || string.IsNullOrWhiteSpace(request.Content) || string.IsNullOrWhiteSpace(request.Slug)
-            || !Regex.IsMatch(request.Slug, "^[a-z0-9]+(-[a-z0-9]+)*$"))
+            || !Regex.IsMatch(request.Slug, "^[a-z0-9]+(-[a-z0-9]+)*$") || request.Slug is "latest" or "breaking" or "search" or "trending" or "category" or "district")
             return (ArticleResult.Invalid, null);
 
         if (!await db.NewsCategories.AnyAsync(x => x.Id == request.CategoryId && x.IsActive, ct))

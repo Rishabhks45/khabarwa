@@ -1,0 +1,43 @@
+using Khabarwa.Domain.Entities;
+using Khabarwa.Domain.Enums;
+using Khabarwa.Infrastructure.Data;
+using Khabarwa.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace Khabarwa.Tests;
+
+public sealed class PublicNewsTests
+{
+    [Fact]
+    [Trait("Category","PostgreSql")]
+    public async Task Public_queries_exclude_drafts_and_archived_articles()
+    {
+        var connection=Environment.GetEnvironmentVariable("KHABARWA_TEST_POSTGRES");
+        Assert.False(string.IsNullOrWhiteSpace(connection));
+        var database=new NpgsqlConnectionStringBuilder(connection!){Database="public_"+Guid.NewGuid().ToString("N")};
+        await using var db=new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).Options);
+        try
+        {
+            await db.Database.MigrateAsync();
+            var user=new User{Email="public@example.test",NormalizedEmail="PUBLIC@EXAMPLE.TEST",DisplayName="Writer",Role=UserRole.BackOfficeUser};
+            db.Users.Add(user);await db.SaveChangesAsync();
+            var category=await db.NewsCategories.FirstAsync();
+            var now=DateTimeOffset.UtcNow;
+            var article=new NewsArticle{AuthorId=user.Id,CategoryId=category.Id,Title="Test article",Slug="public-test",Summary="Summary",Content="Content",Fingerprint="public-test",Status=NewsStatus.Draft,CreatedAt=now,UpdatedAt=now};
+            db.NewsArticles.Add(article);await db.SaveChangesAsync();
+            var service=new PublicNewsService(db,TimeProvider.System);
+            Assert.Null(await service.ArticleAsync(article.Slug,default));
+            Assert.Empty((await service.HomeAsync(default)).Latest);
+            article.Status=NewsStatus.Published;article.PublishedAt=now;
+            await db.SaveChangesAsync();
+            Assert.NotNull(await service.ArticleAsync(article.Slug,default));
+            Assert.Single((await service.HomeAsync(default)).Latest);
+            article.Status=NewsStatus.Archived;await db.SaveChangesAsync();
+            Assert.Null(await service.ArticleAsync(article.Slug,default));
+            Assert.Empty((await service.HomeAsync(default)).Latest);
+        }
+        finally{await db.Database.EnsureDeletedAsync();}
+    }
+}

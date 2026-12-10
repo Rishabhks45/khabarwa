@@ -1,0 +1,83 @@
+using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Media;
+using Khabarwa.Application.Services;
+using Khabarwa.Domain.Entities;
+using Khabarwa.Domain.Enums;
+using Khabarwa.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Khabarwa.Infrastructure.Services;
+
+public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPublicNewsService
+{
+    private IQueryable<NewsArticle> Published()
+    {
+        var states = db.States.Where(x => x.IsActive).Select(x => x.Id);
+        var divisions = db.Divisions.Where(x => x.IsActive && states.Contains(x.StateId)).Select(x => x.Id);
+        var districts = db.Districts.Where(x => x.IsActive && divisions.Contains(x.DivisionId)).Select(x => x.Id);
+        var categories = db.NewsCategories.Where(x => x.IsActive).Select(x => x.Id);
+        var now = clock.GetUtcNow();
+        return db.NewsArticles.AsNoTracking().Where(x => x.Status == NewsStatus.Published && x.PublishedAt != null
+            && x.PublishedAt <= now && categories.Contains(x.CategoryId)
+            && (x.DistrictId == null || districts.Contains(x.DistrictId.Value))
+            && !db.NewsArticleDistricts.Any(link => link.ArticleId == x.Id && !districts.Contains(link.DistrictId)));
+    }
+    private IQueryable<PublicNewsItem> Cards(IQueryable<NewsArticle> query) =>
+        from article in query
+        join category in db.NewsCategories on article.CategoryId equals category.Id
+        join district in db.Districts on article.DistrictId equals (Guid?)district.Id into districtRows
+        from district in districtRows.DefaultIfEmpty()
+        join media in db.MediaFiles on article.FeaturedMediaId equals (Guid?)media.Id into mediaRows
+        from media in mediaRows.DefaultIfEmpty()
+        select new PublicNewsItem(article.Slug, article.Title, article.Summary, category.NameHindi, category.Slug,
+            district == null ? null : district.NameHindi, district == null ? null : district.Slug,
+            article.FeaturedMediaId, media == null ? null : media.AltText, article.PublishedAt!.Value,
+            article.IsBreakingNews, article.IsFeatured);
+
+    public async Task<PublicHome> HomeAsync(CancellationToken ct)
+    {
+        var query=Published();
+        var featured=await Cards(query.Where(x=>x.IsFeatured).OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(5)).ToListAsync(ct);
+        var breaking=await Cards(query.Where(x=>x.IsBreakingNews).OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(8)).ToListAsync(ct);
+        var latest=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(24)).ToListAsync(ct);
+        return new PublicHome(featured,breaking,latest);
+    }
+    public async Task<PublicNewsPage> ListAsync(string? categorySlug,string? districtSlug,string? search,bool breaking,int page,int pageSize,CancellationToken ct)
+    {
+        page=Math.Clamp(page,1,100000); pageSize=Math.Clamp(pageSize,1,50);
+        var query=Published();
+        if(!string.IsNullOrWhiteSpace(categorySlug))
+            query=query.Where(x=>db.NewsCategories.Any(c=>c.Id==x.CategoryId && c.Slug==categorySlug));
+        if(!string.IsNullOrWhiteSpace(districtSlug))
+            query=query.Where(x=>db.Districts.Any(d=>d.IsActive && d.Slug==districtSlug &&
+                (d.Id==x.DistrictId || db.NewsArticleDistricts.Any(link=>link.ArticleId==x.Id && link.DistrictId==d.Id))));
+        if(!string.IsNullOrWhiteSpace(search))
+        {
+            var term=search.Trim();
+            if(term.Length>200)return new PublicNewsPage([],0,page,pageSize);
+            query=query.Where(x=>x.Title.Contains(term)||x.Summary.Contains(term)||x.Tags.Contains(term));
+        }
+        if(breaking)query=query.Where(x=>x.IsBreakingNews);
+        var total=await query.CountAsync(ct);
+        var rows=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
+        return new PublicNewsPage(rows,total,page,pageSize);
+    }
+    public async Task<PublicArticle?> ArticleAsync(string slug,CancellationToken ct)
+    {
+        var query=Published().Where(x=>x.Slug==slug);
+        var article=await query.SingleOrDefaultAsync(ct);
+        if(article is null)return null;
+        var card=await Cards(query).SingleOrDefaultAsync(ct);
+        if(card is null)return null;
+        var sources=await db.NewsArticleSources.AsNoTracking().Where(x=>x.ArticleId==article.Id)
+            .OrderBy(x=>x.Url).Select(x=>new ArticleSourceInput(x.Name,x.Url)).ToListAsync(ct);
+        var credit=await db.MediaFiles.Where(x=>x.Id==article.FeaturedMediaId).Select(x=>x.Credit).SingleOrDefaultAsync(ct);
+        var related=await Cards(Published().Where(x=>x.Id!=article.Id && x.CategoryId==article.CategoryId)
+            .OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(6)).ToListAsync(ct);
+        return new PublicArticle(card,article.Content,article.SeoTitle,article.SeoDescription,article.EventAt,article.UpdatedAt,
+            credit,article.Tags,sources,related);
+    }
+    public Task<MediaContent?> MediaAsync(Guid id,CancellationToken ct)=>
+        db.MediaFiles.AsNoTracking().Where(x=>x.Id==id && Published().Any(a=>a.FeaturedMediaId==x.Id))
+            .Select(x=>new MediaContent(x.Content,x.ContentType)).SingleOrDefaultAsync(ct);
+}
