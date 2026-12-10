@@ -1,0 +1,113 @@
+@page "/editorial/news/create"
+@page "/editorial/news/{Id:guid}"
+@layout EditorialLayout
+@attribute [Authorize(Roles = "SuperAdmin,BackOfficeUser")]
+@using Khabarwa.Application.Contracts.News
+@using Khabarwa.Application.Contracts.Masters
+@inject EditorialApiClient Api
+@inject ApiClient PublicApi
+@inject NavigationManager Navigation
+@inject ToastService Toasts
+@implements IDisposable
+
+<PageTitle>News Editor | Khabarwa</PageTitle>
+<div class="flex flex-wrap items-center justify-between gap-3">
+    <div><a href="editorial/news" class="text-sm font-medium text-red-700">← All news</a><h1 class="mt-2 text-2xl font-bold">@(Id.HasValue ? "Edit news" : "Create news")</h1><p class="mt-1 text-sm text-slate-600">@(detail is null ? "New draft" : $"{detail.Status} · Version {detail.Article.Version}")</p></div>
+    @if (Id.HasValue) { <a href="@($"editorial/news/{Id}/revisions")" class="rounded-lg border bg-white px-4 py-2 text-sm">Revision history</a> }
+</div>
+@if (error is not null) { <p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p> }
+@if (loading) { <div class="mt-6 space-y-4" role="status" aria-label="Loading article"><div class="h-16 animate-pulse rounded-xl bg-slate-200"></div><div class="h-64 animate-pulse rounded-xl bg-slate-200"></div></div> }
+else if (ready)
+{
+    <EditForm Model="@model" OnValidSubmit="SaveAsync" class="mt-5">
+        <DataAnnotationsValidator />
+        <fieldset disabled="@(!CanEdit || saving)" class="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div class="min-w-0 space-y-5">
+                <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 class="font-semibold">Article content</h2>
+                    <label class="block text-sm font-medium">Headline<InputText lang="hi" @bind-Value="model.Title" class="mt-1 block w-full rounded-lg border border-slate-300 p-3 text-lg" /></label>
+                    <label class="block text-sm font-medium">URL slug<InputText @bind-Value="model.Slug" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
+                    <label class="block text-sm font-medium">Summary<InputTextArea lang="hi" @bind-Value="model.Summary" rows="3" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
+                    <label class="block text-sm font-medium">Article body<InputTextArea lang="hi" @bind-Value="model.Content" rows="14" class="mt-1 block w-full rounded-lg border border-slate-300 p-3 leading-7" /></label>
+                    <p class="text-xs text-slate-500">Plain-text Hindi content is supported. Use paragraph breaks for readability.</p>
+                </section>
+                <section class="rounded-xl border border-slate-200 bg-white p-5">
+                    <div class="flex items-center justify-between gap-2"><h2 class="font-semibold">Source references</h2><button type="button" disabled="@(model.Sources.Count >= 20)" @onclick="AddSource" class="text-sm font-medium text-red-700 disabled:opacity-40">+ Add source</button></div>
+                    @if (model.Sources.Count == 0) { <p class="mt-3 text-sm text-slate-500">No sources added. Add the original reporting or official reference URL.</p> }
+                    @foreach (var source in model.Sources)
+                    {
+                        <div @key="source" class="mt-4 space-y-2 rounded-lg border border-slate-200 p-3">
+                            <label class="block text-sm">Source name<InputText @bind-Value="source.Name" class="mt-1 block w-full rounded border p-2" /></label>
+                            <label class="block text-sm">Source URL<InputText type="url" @bind-Value="source.Url" class="mt-1 block w-full rounded border p-2" /></label>
+                            <button type="button" @onclick="() => model.Sources.Remove(source)" class="text-xs font-medium text-red-700">Remove source</button>
+                        </div>
+                    }
+                </section>
+            </div>
+            <div class="min-w-0 space-y-5">
+                <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 class="font-semibold">Classification</h2>
+                    <label class="block text-sm">Category<InputSelect @bind-Value="model.CategoryId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">Select category</option>@foreach (var item in categories) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
+                    <label class="block text-sm">District<InputSelect @bind-Value="model.DistrictId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">General coverage</option>@foreach (var item in districts) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
+                    <label class="block text-sm">Event date and time (IST)<InputDate Type="InputDateType.DateTimeLocal" @bind-Value="model.EventAtIst" class="mt-1 block w-full rounded-lg border p-2.5" /></label>
+                    <label class="flex items-center gap-2 text-sm"><InputCheckbox @bind-Value="model.IsBreakingNews" /> Breaking news</label>
+                    <label class="flex items-center gap-2 text-sm"><InputCheckbox @bind-Value="model.IsFeatured" /> Featured news</label>
+                </section>
+                <section class="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 class="font-semibold">Search engine optimization</h2>
+                    <label class="block text-sm">SEO title<InputText lang="hi" @bind-Value="model.SeoTitle" class="mt-1 block w-full rounded border p-2" /></label><p class="text-xs text-slate-500">@model.SeoTitle.Length / 160</p>
+                    <label class="block text-sm">SEO description<InputTextArea lang="hi" @bind-Value="model.SeoDescription" rows="3" class="mt-1 block w-full rounded border p-2" /></label><p class="text-xs text-slate-500">@model.SeoDescription.Length / 320</p>
+                    <div class="break-words rounded-lg border border-slate-200 p-3" aria-label="SEO preview"><p class="text-xs text-slate-500">Search preview (illustrative)</p><p class="mt-2 font-medium text-blue-800">@(string.IsNullOrWhiteSpace(model.SeoTitle) ? model.Title : model.SeoTitle)</p><p class="text-xs text-slate-500">/news/@model.Slug</p><p class="mt-1 text-sm text-slate-700">@(string.IsNullOrWhiteSpace(model.SeoDescription) ? model.Summary : model.SeoDescription)</p></div>
+                </section>
+                <section class="space-y-3 rounded-xl border border-slate-200 bg-white p-5"><h2 class="font-semibold">Social media</h2><label class="block text-sm">Social caption<InputTextArea lang="hi" @bind-Value="model.SocialCaption" rows="5" class="mt-1 block w-full rounded border p-2" /></label><p class="text-xs text-slate-500">@model.SocialCaption.Length / 2200</p></section>
+            </div>
+        </fieldset>
+        <ValidationSummary class="mt-3 text-sm text-red-700" />
+        <div class="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">Saving does not publish this article.</p><div class="flex gap-2"><a href="editorial/news" class="rounded-lg border px-4 py-2 text-sm">Back</a><button type="submit" disabled="@(!CanEdit || saving)" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-40">@(saving ? "Saving…" : "Save draft")</button></div></div>
+    </EditForm>
+}
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private ArticleEditorModel model = new();
+    private ArticleDetail? detail;
+    private List<CategoryItem> categories = [];
+    private List<RegionItem> districts = [];
+    private bool loading, saving, ready;
+    private string? error;
+    private bool CanEdit => ready && (detail is null || detail.Status is "Draft" or "Rejected");
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true; ready = false; error = null; detail = null; model = new();
+        try
+        {
+            categories = await PublicApi.GetPublicCategoriesAsync(stop.Token);
+            districts = await PublicApi.GetPublicDistrictsAsync(stop.Token);
+            if (Id is Guid id) { detail = await Api.GetNewsAsync(id, stop.Token); model = ArticleEditorModel.From(detail.Article); }
+            ready = true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException) { error = "Could not load the article or master data."; }
+        finally { loading = false; }
+    }
+    private void AddSource() { if (model.Sources.Count < 20) model.Sources.Add(new()); }
+    private async Task SaveAsync()
+    {
+        if (!CanEdit || saving) return;
+        error = null;
+        if (model.Sources.Any(x => string.IsNullOrWhiteSpace(x.Name) || x.Name.Length > 200 || x.Url.Length > 2048 ||
+            !Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo)))
+        { error = "Each source needs a valid name and HTTP(S) URL."; return; }
+        saving = true;
+        try
+        {
+            var saved = await Api.SaveNewsAsync(Id, model.ToRequest(), stop.Token);
+            detail = saved; model = ArticleEditorModel.From(saved.Article);
+            Toasts.Success("Article saved.");
+            if (!Id.HasValue) Navigation.NavigateTo($"editorial/news/{saved.Id}", replace: true);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict) { error = "Duplicate headline/slug or stale version. Keep your changes and reload after checking the conflict."; }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException) { error = "Could not save the article. Check its fields and try again."; }
+        finally { saving = false; }
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

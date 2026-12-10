@@ -121,3 +121,56 @@ test('admin dashboard shows API metrics and responsive navigation', async ({ pag
   await expect(page.getByRole('heading', { name: 'Updated Admin' })).toBeVisible();
   await expect(page.getByText('Profile updated.', { exact: true })).toBeVisible();
 });
+
+test('editor creates a Hindi draft with sources and reads revision history', async ({ page }) => {
+  const id = '00000000-0000-4000-9000-000000000001';
+  const categoryId = '00000000-0000-4000-7000-000000000001';
+  const districtId = '00000000-0000-4000-3000-000000000001';
+  const user = { id: 'a12b34c5-1234-4321-9876-123456789abc', email: 'staff@example.test', displayName: 'Staff', role: 'BackOfficeUser' };
+  const now = new Date().toISOString();
+  const session = { accessToken: 'test-staff-access', refreshToken: 'test-staff-refresh', accessTokenExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), user };
+  await page.route('**/api/v1/auth/login', route => route.fulfill({ json: session }));
+  await page.route('**/api/v1/editorial/overview', route => route.fulfill({ json: { states: 1, divisions: 9, districts: 38, categories: 14, activeStaff: null, inactiveStaff: null } }));
+  await page.route('**/api/v1/masters/categories', route => route.fulfill({ json: [{ id: categoryId, name: 'Politics', nameHindi: 'राजनीति', slug: 'politics', isActive: true, sortOrder: 1 }] }));
+  await page.route('**/api/v1/masters/regions/District', route => route.fulfill({ json: [{ id: districtId, parentId: null, name: 'Patna', nameHindi: 'पटना', slug: 'patna', isActive: true }] }));
+  let saved: any = null;
+  await page.route('**/api/v1/admin/news**', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'POST') {
+      const article = req.postDataJSON();
+      expect(article.title).toBe('पटना समाचार परीक्षण');
+      expect(article.sources).toHaveLength(1);
+      expect(article.districtId).toBe(districtId);
+      expect(article.version).toBe(0);
+      saved = { id, authorId: user.id, status: 'Draft', origin: 'Manual', article: { ...article, version: 1 }, createdAt: now, updatedAt: now, publishedAt: null };
+      return route.fulfill({ status: 201, json: saved });
+    }
+    if (url.pathname.endsWith('/revisions')) return route.fulfill({ json: [{ version: 1, editorId: user.id, createdAt: now, snapshotJson: JSON.stringify(saved.article) }] });
+    if (url.pathname.endsWith(id)) return route.fulfill({ json: saved });
+    const items = saved ? [{ id, title: saved.article.title, slug: saved.article.slug, status: 'Draft', origin: 'Manual', categoryId, districtId, isBreakingNews: false, isFeatured: false, updatedAt: now, version: 1 }] : [];
+    return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 20 } });
+  });
+  await page.goto('/login');
+  await page.getByLabel('Email address').fill(user.email);
+  await page.getByLabel('Password', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('navigation', { name: 'Editorial navigation' }).getByRole('link', { name: 'Create news' }).click();
+  await expect(page.getByRole('heading', { name: 'Create news' })).toBeVisible();
+  await page.getByLabel('Headline', { exact: true }).fill('पटना समाचार परीक्षण');
+  await page.getByLabel('URL slug').fill('patna-test');
+  await page.getByLabel('Summary', { exact: true }).fill('परीक्षण सारांश');
+  await page.getByLabel('Article body').fill('परीक्षण समाचार का विवरण।');
+  await page.getByLabel('Category', { exact: true }).selectOption(categoryId);
+  await page.getByLabel('District', { exact: true }).selectOption(districtId);
+  await page.getByRole('button', { name: 'Add source' }).click();
+  await page.getByLabel('Source name').fill('Official source');
+  await page.getByLabel('Source URL').fill('https://example.test/news');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page).toHaveURL(new RegExp('/editorial/news/' + id + '$'));
+  await expect(page.getByLabel('Headline', { exact: true })).toHaveValue('पटना समाचार परीक्षण');
+  await page.getByRole('link', { name: 'Revision history' }).click();
+  await expect(page.getByText(/Version 1 ·/)).toBeVisible();
+  await page.getByRole('navigation', { name: 'Editorial navigation' }).getByRole('link', { name: 'News articles' }).click();
+  await expect(page.getByText('पटना समाचार परीक्षण', { exact: true })).toBeVisible();
+});

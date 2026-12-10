@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json.Serialization.Metadata;
 using System.Net.Http.Json;
 using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.UI.Auth;
@@ -82,6 +83,30 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.AuthUser, ct)
             ?? throw new InvalidOperationException("Missing profile response.");
+    }
+
+    public Task<ArticlePage> ListNewsAsync(string search, string status, int page, CancellationToken ct) =>
+        ReadAsync($"api/v1/admin/news?search={Uri.EscapeDataString(search)}&status={Uri.EscapeDataString(status)}&page={page}&pageSize=20", ApiJsonContext.Default.ArticlePage, ct);
+    public Task<ArticleDetail> GetNewsAsync(Guid id, CancellationToken ct) =>
+        ReadAsync($"api/v1/admin/news/{id}", ApiJsonContext.Default.ArticleDetail, ct);
+    public Task<List<RevisionItem>> GetRevisionsAsync(Guid id, CancellationToken ct) =>
+        ReadAsync($"api/v1/admin/news/{id}/revisions", ApiJsonContext.Default.ListRevisionItem, ct);
+    public async Task<ArticleDetail> SaveNewsAsync(Guid? id, SaveArticleRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(id.HasValue ? HttpMethod.Put : HttpMethod.Post,
+            "api/v1/admin/news" + (id.HasValue ? $"/{id}" : ""), ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.SaveArticleRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.ArticleDetail, ct)
+            ?? throw new InvalidOperationException("Missing saved article.");
+    }
+    private async Task<T> ReadAsync<T>(string path, JsonTypeInfo<T> json, CancellationToken ct) where T : class
+    {
+        using var request = await RequestAsync(HttpMethod.Get, path, ct);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(json, ct) ?? throw new InvalidOperationException("Missing response.");
     }
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)

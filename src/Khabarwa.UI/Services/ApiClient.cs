@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Khabarwa.Application.Contracts;
 using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
 
@@ -16,6 +17,11 @@ public sealed class ApiClient(HttpClient httpClient)
         return response.StatusCode == HttpStatusCode.OK
             && (await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.HealthResponse, cancellationToken))?.Status == "live";
     }
+    public async Task<List<CategoryItem>> GetPublicCategoriesAsync(CancellationToken ct) =>
+        await httpClient.GetFromJsonAsync("api/v1/masters/categories", ApiJsonContext.Default.ListCategoryItem, ct) ?? [];
+    public async Task<List<RegionItem>> GetPublicDistrictsAsync(CancellationToken ct) =>
+        await httpClient.GetFromJsonAsync("api/v1/masters/regions/District", ApiJsonContext.Default.ListRegionItem, ct) ?? [];
+
     public async Task RequestPasswordResetAsync(string email, CancellationToken ct = default)
     {
         using var response = await httpClient.PostAsJsonAsync("api/v1/auth/forgot-password", new ForgotPasswordRequest(email), ApiJsonContext.Default.ForgotPasswordRequest, ct);
@@ -51,4 +57,8 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(CategoryRequest))]
 [JsonSerializable(typeof(EditorialOverview))]
 [JsonSerializable(typeof(UpdateProfileRequest))]
+[JsonSerializable(typeof(ArticlePage))]
+[JsonSerializable(typeof(ArticleDetail))]
+[JsonSerializable(typeof(SaveArticleRequest))]
+[JsonSerializable(typeof(List<RevisionItem>))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

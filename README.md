@@ -75,3 +75,6 @@ The reusable native dialog supports a 500px responsive right drawer, used by reg
 
 ### News CMS foundation
 Manual articles can be created as drafts and edited by their author or SuperAdmin. The API supports paging, filtering, detail, source URLs and versioned revisions. Content is stored as plain text; safe rich-text formatting, media, tags, multi-region assignment and approval/publishing are later increments. One category and optional district per article are supported initially. Slugs and normalized title/category/district fingerprints are unique. Only drafts and rejected articles are editable through this endpoint. No public article endpoint or publication operation is exposed yet.
+
+### Editorial news UI
+Both editorial roles can use `/editorial/news`, `/editorial/news/create`, `/editorial/news/{id}` and `/editorial/news/{id}/revisions`. The editor supports Hindi plain text, category/district selectors, event timestamp in IST, source references, SEO preview and social caption. Revisions are read-only snapshots. The UI does not publish; the approval workflow is a separate increment. Rich text, tags, multi-region assignments and media remain pending.

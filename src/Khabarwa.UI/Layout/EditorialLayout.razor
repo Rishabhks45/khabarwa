@@ -27,6 +27,8 @@
             <AuthorizeView Roles="BackOfficeUser">
                 <SidebarLink Href="backoffice/dashboard" Label="Backoffice dashboard" Icon="dashboard" Collapsed="@CollapsedDesktop" />
             </AuthorizeView>
+            <SidebarLink Href="editorial/news" Label="News articles" Icon="news" Collapsed="@CollapsedDesktop" />
+            <SidebarLink Href="editorial/news/create" Label="Create news" Icon="plus" Collapsed="@CollapsedDesktop" />
             <div class="my-3 border-t border-slate-800"></div>
             <SidebarLink Href="account/profile" Label="My profile" Icon="profile" Collapsed="@CollapsedDesktop" />
             <SidebarLink Href="account/password" Label="Change password" Icon="lock" Collapsed="@CollapsedDesktop" />
