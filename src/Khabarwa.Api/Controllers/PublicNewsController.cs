@@ -36,6 +36,14 @@ public sealed class PublicNewsController(IPublicNewsService news) : ControllerBa
         var result=await news.ArticleAsync(slug,ct);
         return result is null?NotFound():Ok(result);
     }
+    [HttpGet("media/{id:guid}/thumbnail")]
+    public async Task<IActionResult> Thumbnail(Guid id,CancellationToken ct)
+    {
+        var result=await news.ThumbnailAsync(id,ct);
+        if(result is null)return NotFound();
+        Response.Headers["X-Content-Type-Options"]="nosniff";
+        return File(result.Bytes,result.ContentType);
+    }
     [HttpGet("media/{id:guid}/content")]
     public async Task<IActionResult> Media(Guid id,CancellationToken ct)
     {

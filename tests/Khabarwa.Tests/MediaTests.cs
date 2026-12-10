@@ -48,6 +48,19 @@ public sealed class MediaTests
             var saved=await news.SaveAsync(null,owner.Id,false,request,default);
             Assert.Equal(ArticleResult.Success,saved.Result);
             Assert.Equal(item.Id,saved.Article!.Article.FeaturedMediaId);
+            Assert.Equal(MediaDeleteResult.Referenced,await service.DeleteUnusedAsync(item.Id,owner.Id,false,default));
+            Assert.Empty((await service.ListAsync(owner.Id,false,null,1,20,default,true)).Items);
+            Assert.Null(await service.CropAsync(item.Id,other.Id,false,new(0,0,16,16),default));
+            Assert.Null(await service.CropAsync(item.Id,owner.Id,false,new(30,30,16,16),default));
+            var crop=Assert.IsType<MediaItem>(await service.CropAsync(item.Id,owner.Id,false,new(0,0,16,12),default));
+            Assert.Equal(16,crop.Width);Assert.Equal(12,crop.Height);
+            Assert.NotEqual(item.Id,crop.Id);
+            Assert.Equal(32,(await service.ListAsync(owner.Id,false,null,1,20,default)).Items.Single(x=>x.Id==item.Id).Width);
+            Assert.NotNull(await service.ThumbnailAsync(crop.Id,owner.Id,false,default));
+            Assert.Null(await service.ThumbnailAsync(crop.Id,other.Id,false,default));
+            Assert.Single((await service.ListAsync(owner.Id,false,null,1,20,default,true)).Items);
+            Assert.Equal(MediaDeleteResult.Deleted,await service.DeleteUnusedAsync(crop.Id,owner.Id,false,default));
+            Assert.Null(await service.GetContentAsync(crop.Id,owner.Id,false,default));
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }

@@ -111,9 +111,23 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         return await response.Content.ReadFromJsonAsync(json, ct) ?? throw new InvalidOperationException("Missing response.");
     }
 
-    public Task<MediaPage> ListMediaAsync(string search, int page, CancellationToken ct) =>
-        ReadAsync($"api/v1/editorial/media?search={Uri.EscapeDataString(search)}&page={page}&pageSize=20", ApiJsonContext.Default.MediaPage, ct);
+    public Task<MediaPage> ListMediaAsync(string search, int page, CancellationToken ct, bool unusedOnly=false) =>
+        ReadAsync($"api/v1/editorial/media?search={Uri.EscapeDataString(search)}&page={page}&pageSize=20&unusedOnly={unusedOnly.ToString().ToLowerInvariant()}", ApiJsonContext.Default.MediaPage, ct);
 
+    public async Task<MediaItem> CropMediaAsync(Guid id,MediaCropRequest crop,CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Post,$"api/v1/editorial/media/{id}/crop",ct);
+        request.Content=JsonContent.Create(crop,ApiJsonContext.Default.MediaCropRequest);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.MediaItem,ct) ?? throw new InvalidOperationException("Missing cropped media.");
+    }
+    public async Task DeleteMediaAsync(Guid id,CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Delete,$"api/v1/editorial/media/{id}",ct);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+    }
     public async Task<string> GetMediaPreviewAsync(Guid id, CancellationToken ct)
     {
         using var request = await RequestAsync(HttpMethod.Get, $"api/v1/editorial/media/{id}/content", ct);

@@ -16,8 +16,8 @@ public sealed class MediaController(IMediaService media) : ControllerBase
     private bool IsAdmin => User.IsInRole("SuperAdmin");
 
     [HttpGet]
-    public Task<MediaPage> List([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
-        CancellationToken ct = default) => media.ListAsync(ActorId, IsAdmin, search, page, pageSize, ct);
+    public Task<MediaPage> List([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] bool unusedOnly = false,
+        CancellationToken ct = default) => media.ListAsync(ActorId, IsAdmin, search, page, pageSize, ct, unusedOnly);
 
     [HttpGet("{id:guid}/content")]
     public async Task<IActionResult> Content(Guid id, CancellationToken ct)
@@ -26,6 +26,35 @@ public sealed class MediaController(IMediaService media) : ControllerBase
         if (image is null) return NotFound();
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         return File(image.Bytes, image.ContentType);
+    }
+
+    [HttpGet("{id:guid}/thumbnail")]
+    public async Task<IActionResult> Thumbnail(Guid id,CancellationToken ct)
+    {
+        var image=await media.ThumbnailAsync(id,ActorId,IsAdmin,ct);
+        if(image is null)return NotFound();
+        Response.Headers["X-Content-Type-Options"]="nosniff";
+        return File(image.Bytes,image.ContentType);
+    }
+
+    [HttpPost("{id:guid}/crop")]
+    public async Task<IActionResult> Crop(Guid id,MediaCropRequest crop,CancellationToken ct)
+    {
+        var result=await media.CropAsync(id,ActorId,IsAdmin,crop,ct);
+        return result is null?BadRequest(new ProblemDetails{Title="Image unavailable or crop rectangle invalid."})
+            :CreatedAtAction(nameof(Content),new{id=result.Id},result);
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id,CancellationToken ct)
+    {
+        var result=await media.DeleteUnusedAsync(id,ActorId,IsAdmin,ct);
+        return result switch
+        {
+            MediaDeleteResult.Deleted=>NoContent(),
+            MediaDeleteResult.NotFound=>NotFound(),
+            _=>Conflict(new ProblemDetails{Title="Image is retained by an article or revision."})
+        };
     }
 
     [HttpPost]

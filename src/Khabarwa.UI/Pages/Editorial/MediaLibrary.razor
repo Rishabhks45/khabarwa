@@ -20,15 +20,38 @@
 @if (error is not null) { <p role="alert" class="mt-3 text-sm text-red-700">@error</p> }
 <div class="mt-5 flex gap-2"><input aria-label="Search media" @bind="search" placeholder="Name or alt text" class="min-w-0 flex-1 rounded border p-2" /><button disabled="@busy" @onclick="SearchAsync" class="rounded border px-3">Search</button></div>
 @if (busy) { <div class="mt-5 h-24 animate-pulse rounded bg-slate-200" aria-label="Loading media"></div> }
+<label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="unusedOnly" @bind:after="SearchAsync" disabled="@busy" /> Unused images only</label>
 <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
     @foreach (var item in data?.Items ?? [])
     {
-        <article @key="item.Id" class="rounded-xl border bg-white p-4"><p class="break-all font-medium">@item.OriginalName</p><p class="mt-1 text-sm text-slate-600">@item.AltText</p><p class="text-xs text-slate-500">@item.Width × @item.Height · @item.SizeBytes bytes</p><button disabled="@busy" @onclick="() => PreviewAsync(item)" class="mt-2 text-sm font-medium text-red-700">Preview</button></article>
+        <article @key="item.Id" class="rounded-xl border bg-white p-4"><p class="break-all font-medium">@item.OriginalName</p><p class="mt-1 text-sm text-slate-600">@item.AltText</p><p class="text-xs text-slate-500">@item.Width × @item.Height · @item.SizeBytes bytes</p><p class="mt-2 text-xs text-slate-500">@(item.IsReferenced?"Referenced by article/history":"Unused")</p><div class="mt-2 flex flex-wrap gap-3"><button disabled="@busy" @onclick="() => PreviewAsync(item)" class="text-sm font-medium text-red-700">Preview</button><button disabled="@busy" @onclick="() => OpenCropAsync(item)" class="text-sm font-medium text-slate-700">Crop copy</button><button disabled="@(busy || item.IsReferenced)" @onclick="() => deleteId=item.Id" class="text-sm text-red-700 disabled:opacity-40">Delete unused</button></div></article>
     }
 </div>
 @if (data is not null) { <div class="mt-4 flex gap-3 text-sm"><button disabled="@(busy || page <= 1)" @onclick="PreviousAsync">Previous</button><span>@data.Total images · Page @(page)</span><button disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="NextAsync">Next</button></div> }
 <UiDialog Open="@showPreview" OpenChanged="ClosePreview" Title="Image preview">
     @if (preview is not null) { <img src="@preview" alt="@previewAlt" class="max-h-[60vh] w-full object-contain" /> }
+</UiDialog>
+<UiDialog Open="@(cropItem is not null)" OpenChanged="CloseCrop" Title="Crop image copy" Busy="@busy">
+    @if(cropItem is not null)
+    {
+        <p class="text-sm text-slate-600">Original dimensions: @cropItem.Width × @cropItem.Height px. The original will be preserved.</p>
+        @if(cropPreview is not null)
+        {
+            <div class="relative mt-3 overflow-hidden bg-slate-100"><img src="@cropPreview" alt="@cropItem.AltText" class="block h-auto w-full" /><div aria-hidden="true" class="pointer-events-none absolute border-2 border-red-600 bg-white/10" style="@CropStyle"></div></div>
+        }
+        <div class="mt-3 grid grid-cols-2 gap-2">
+            <label class="text-sm">X (px)<input type="number" min="0" @bind="cropX" @bind:event="oninput" class="block w-full rounded border p-2"/></label>
+            <label class="text-sm">Y (px)<input type="number" min="0" @bind="cropY" @bind:event="oninput" class="block w-full rounded border p-2"/></label>
+            <label class="text-sm">Width (px)<input type="number" min="1" @bind="cropWidth" @bind:event="oninput" class="block w-full rounded border p-2"/></label>
+            <label class="text-sm">Height (px)<input type="number" min="1" @bind="cropHeight" @bind:event="oninput" class="block w-full rounded border p-2"/></label>
+        </div>
+        @if(cropError is not null){<p role="alert" class="mt-2 text-sm text-red-700">@cropError</p>}
+        <button disabled="@(busy || !ValidCrop)" @onclick="CropAsync" class="mt-3 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Save cropped copy</button>
+    }
+</UiDialog>
+<UiDialog Open="@(deleteId.HasValue)" OpenChanged="CloseDelete" Title="Delete unused image" Busy="@busy">
+    <p class="text-sm">Delete this unused image permanently? Images referenced by current or previous articles cannot be deleted.</p>
+    <button disabled="@busy" @onclick="DeleteAsync" class="mt-3 rounded bg-red-700 px-4 py-2 text-sm text-white">Confirm delete</button>
 </UiDialog>
 @code {
     private readonly CancellationTokenSource stop = new();
@@ -36,14 +59,21 @@
     private MediaPage? data;
     private string alt="", credit="", rights="", search="", previewAlt="";
     private string? error, preview;
-    private bool busy, showPreview;
+    private bool busy, showPreview, unusedOnly;
+    private MediaItem? cropItem;
+    private Guid? deleteId;
+    private string? cropPreview,cropError;
+    private int cropX,cropY,cropWidth,cropHeight;
+    private bool ValidCrop=>cropItem is not null && cropX>=0 && cropY>=0 && cropWidth>0 && cropHeight>0
+        && (long)cropX+cropWidth<=cropItem.Width && (long)cropY+cropHeight<=cropItem.Height;
+    private string CropStyle=>!ValidCrop?"display:none":FormattableString.Invariant($"left:{100d*cropX/cropItem!.Width}%;top:{100d*cropY/cropItem.Height}%;width:{100d*cropWidth/cropItem.Width}%;height:{100d*cropHeight/cropItem.Height}%");
     private int page=1;
     protected override Task OnInitializedAsync() => LoadAsync();
     private void ChooseFile(InputFileChangeEventArgs e) { file=e.File; error=null; }
     private async Task LoadAsync()
     {
         busy=true;
-        try { data=await Api.ListMediaAsync(search,page,stop.Token); }
+        try { data=await Api.ListMediaAsync(search,page,stop.Token,unusedOnly); }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException) { error="Could not load media."; }
         finally { busy=false; }
     }
@@ -73,5 +103,31 @@
         finally { busy=false; }
     }
     private void ClosePreview(bool open) { showPreview=open; if (!open) preview=null; }
+    private async Task OpenCropAsync(MediaItem item)
+    {
+        busy=true;cropError=null;cropPreview=null;
+        try{cropPreview=await Api.GetMediaPreviewAsync(item.Id,stop.Token);cropItem=item;cropX=cropY=0;cropWidth=item.Width;cropHeight=item.Height;}
+        catch(Exception ex) when(ex is HttpRequestException or InvalidOperationException or OperationCanceledException){error="Could not load crop preview.";}
+        finally{busy=false;}
+    }
+    private void CloseCrop(bool open){if(!open&&!busy){cropItem=null;cropPreview=null;cropError=null;}}
+    private async Task CropAsync()
+    {
+        if(busy||!ValidCrop)return;
+        busy=true;cropError=null;
+        try{await Api.CropMediaAsync(cropItem!.Id,new(cropX,cropY,cropWidth,cropHeight),stop.Token);cropItem=null;cropPreview=null;page=1;Toasts.Success("Cropped copy created.");await LoadAsync();}
+        catch(Exception ex) when(ex is HttpRequestException or InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException){cropError="Could not save cropped copy.";}
+        finally{busy=false;}
+    }
+    private void CloseDelete(bool open){if(!open&&!busy)deleteId=null;}
+    private async Task DeleteAsync()
+    {
+        if(busy||deleteId is not Guid id)return;
+        busy=true;error=null;
+        try{await Api.DeleteMediaAsync(id,stop.Token);deleteId=null;page=1;Toasts.Success("Unused image deleted.");await LoadAsync();}
+        catch(HttpRequestException ex) when(ex.StatusCode==System.Net.HttpStatusCode.Conflict){deleteId=null;error="This image is referenced by article history.";}
+        catch(Exception ex) when(ex is HttpRequestException or InvalidOperationException or OperationCanceledException){deleteId=null;error="Could not delete image.";}
+        finally{busy=false;}
+    }
     public void Dispose() { stop.Cancel(); stop.Dispose(); }
 }

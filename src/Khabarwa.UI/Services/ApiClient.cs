@@ -28,6 +28,7 @@ public sealed class ApiClient(HttpClient httpClient)
     {
         using var response=await httpClient.PostAsync("api/v1/news/"+Uri.EscapeDataString(slug)+"/view",null,ct);
     }
+    public string PublicThumbnailUrl(Guid id)=>new Uri(httpClient.BaseAddress!,$"api/v1/media/{id}/thumbnail").AbsoluteUri;
     public string PublicImageUrl(Guid id)=>new Uri(httpClient.BaseAddress!,$"api/v1/media/{id}/content").AbsoluteUri;
 
     public async Task<bool> IsApiLiveAsync(CancellationToken cancellationToken)
@@ -96,4 +97,5 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(PublicHome))]
 [JsonSerializable(typeof(PublicArticle))]
 [JsonSerializable(typeof(PublicNewsPage))]
+[JsonSerializable(typeof(MediaCropRequest))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;
