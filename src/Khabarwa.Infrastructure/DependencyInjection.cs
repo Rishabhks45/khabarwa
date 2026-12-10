@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IPasswordRecoveryService, PasswordRecoveryService>();
         services.AddScoped<IRecoveryEmailSender, SmtpRecoveryEmailSender>();
+        services.AddScoped<IMasterDataService, MasterDataService>();
         return services;
     }
 }

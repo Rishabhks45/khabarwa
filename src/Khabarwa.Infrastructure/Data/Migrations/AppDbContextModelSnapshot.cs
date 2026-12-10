@@ -43,5 +43,108 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasOne("Khabarwa.Domain.Entities.User", "User").WithMany().HasForeignKey("UserId").OnDelete(DeleteBehavior.Cascade).IsRequired();
             b.Navigation("User");
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.State", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<bool>("IsActive").HasColumnType("boolean");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("NameHindi").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("Slug").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.HasKey("Id");
+            b.HasIndex("Slug").IsUnique();
+            b.ToTable("States");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Division", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("StateId").HasColumnType("uuid");
+            b.Property<bool>("IsActive").HasColumnType("boolean");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("NameHindi").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("Slug").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.HasKey("Id");
+            b.HasIndex("StateId", "Slug").IsUnique();
+            b.ToTable("Divisions");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.District", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("DivisionId").HasColumnType("uuid");
+            b.Property<bool>("IsActive").HasColumnType("boolean");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("NameHindi").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("Slug").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.HasKey("Id");
+            b.HasIndex("DivisionId", "Slug").IsUnique();
+            b.ToTable("Districts");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Subdivision", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("DistrictId").HasColumnType("uuid");
+            b.Property<bool>("IsActive").HasColumnType("boolean");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("NameHindi").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("Slug").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.HasKey("Id");
+            b.HasIndex("DistrictId", "Slug").IsUnique();
+            b.ToTable("Subdivisions");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Block", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("SubdivisionId").HasColumnType("uuid");
+            b.Property<bool>("IsActive").HasColumnType("boolean");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("NameHindi").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("Slug").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.HasKey("Id");
+            b.HasIndex("SubdivisionId", "Slug").IsUnique();
+            b.ToTable("Blocks");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Locality", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("BlockId").HasColumnType("uuid");
+            b.Property<bool>("IsActive").HasColumnType("boolean");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("NameHindi").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("Slug").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.HasKey("Id");
+            b.HasIndex("BlockId", "Slug").IsUnique();
+            b.ToTable("Localities");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.NewsCategory", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<bool>("IsActive").HasColumnType("boolean");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("NameHindi").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("Slug").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<int>("SortOrder").HasColumnType("integer");
+            b.HasKey("Id");
+            b.HasIndex("Slug").IsUnique();
+            b.ToTable("NewsCategories");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Division", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.State", null).WithMany().HasForeignKey("StateId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.District", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.Division", null).WithMany().HasForeignKey("DivisionId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Subdivision", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.District", null).WithMany().HasForeignKey("DistrictId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Block", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.Subdivision", null).WithMany().HasForeignKey("SubdivisionId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Locality", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.Block", null).WithMany().HasForeignKey("BlockId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
     }
 }
