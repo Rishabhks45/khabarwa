@@ -31,6 +31,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<IngestionLog> IngestionLogs => Set<IngestionLog>();
 
+    public DbSet<NewsDailyView> NewsDailyViews => Set<NewsDailyView>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -196,6 +198,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(x => x.CreatedAt);
             entity.HasIndex(x => x.ApiKeyId);
             entity.HasOne<IntegrationApiKey>().WithMany().HasForeignKey(x => x.ApiKeyId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<NewsDailyView>(entity =>
+        {
+            entity.HasKey(x=>new {x.ArticleId,x.Day});
+            entity.HasIndex(x=>x.Day);
+            entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x=>x.ArticleId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

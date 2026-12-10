@@ -31,6 +31,19 @@ else if(data is not null)
             <div><p class="mb-3 border-l-4 border-red-700 pl-3 text-lg font-bold">मुख्य सुर्खियाँ</p><div class="divide-y rounded-lg border border-slate-200">@foreach(var item in Headlines){<a href="@($"news/{item.Slug}")" class="block px-4 py-3 font-semibold hover:text-red-700"><span class="block text-xs text-red-700">@item.Category</span>@item.Title</a>}</div></div>
         </section>
     }
+    @if(data.Trending is { Count: > 0 } trending)
+    {
+        <section class="mt-8 border-t border-slate-200 pt-4">
+            <div class="flex justify-between gap-2"><h2 class="border-l-4 border-red-700 pl-3 text-xl font-bold">चर्चित खबरें</h2><a href="trending" class="text-sm font-semibold text-red-700">सभी देखें</a></div>
+            <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                @for(var i=0;i<trending.Count;i++)
+                {
+                    var item=trending[i];
+                    <a href="@($"news/{item.Slug}")" class="flex gap-3 border-b border-slate-200 p-3 hover:text-red-700"><span class="text-2xl font-black text-red-700">@(i+1)</span><span class="text-sm font-semibold">@item.Title</span></a>
+                }
+            </div>
+        </section>
+    }
     <AdSlot Placement="home-between-sections" />
     <section class="mt-8"><div class="flex items-center justify-between gap-3 border-b border-slate-200 pb-3"><h2 class="border-l-4 border-red-700 pl-3 text-xl font-bold">ताज़ा खबरें</h2><a href="latest" class="text-sm font-semibold text-red-700">सभी देखें</a></div>
         @if(data.Latest.Count==0){<p class="mt-5 rounded-lg border border-slate-200 p-6 text-slate-600">अभी कोई खबर प्रकाशित नहीं हुई है।</p>}

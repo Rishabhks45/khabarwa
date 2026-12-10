@@ -24,6 +24,10 @@ public sealed class ApiClient(HttpClient httpClient)
     }
     public Task<PublicNewsPage?> GetNewsFeedAsync(string path,int page,CancellationToken ct) =>
         httpClient.GetFromJsonAsync(path+(path.Contains('?')?"&":"?")+$"page={page}&pageSize=20",ApiJsonContext.Default.PublicNewsPage,ct);
+    public async Task RecordViewAsync(string slug,CancellationToken ct)
+    {
+        using var response=await httpClient.PostAsync("api/v1/news/"+Uri.EscapeDataString(slug)+"/view",null,ct);
+    }
     public string PublicImageUrl(Guid id)=>new Uri(httpClient.BaseAddress!,$"api/v1/media/{id}/content").AbsoluteUri;
 
     public async Task<bool> IsApiLiveAsync(CancellationToken cancellationToken)

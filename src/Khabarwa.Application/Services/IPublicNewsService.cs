@@ -6,6 +6,8 @@ public interface IPublicNewsService
 {
     Task<PublicHome> HomeAsync(CancellationToken ct);
     Task<PublicNewsPage> ListAsync(string? categorySlug, string? districtSlug, string? search, bool breaking, int page, int pageSize, CancellationToken ct);
+    Task<PublicNewsPage> TrendingAsync(int page,int pageSize,CancellationToken ct);
+    Task<bool> RecordViewAsync(string slug,CancellationToken ct);
     Task<PublicArticle?> ArticleAsync(string slug, CancellationToken ct);
     Task<MediaContent?> MediaAsync(Guid id, CancellationToken ct);
 }

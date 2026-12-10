@@ -102,3 +102,6 @@ Anonymous `/api/v1/homepage`, `news/latest`, `news/breaking`, `news/category/{sl
 
 ### Public sharing and advertisement layout
 Published article pages offer WhatsApp, Facebook and copy-link sharing. Optional placeholder ad slots are disabled by default and can be enabled through UI configuration `Advertising:Slots:home-top`, `home-between-sections`, `article-before-body`, and `article-after-body`. No external advertisement script or live advertising integration is enabled. Trending analytics remains pending.
+
+### Trending news
+Article pages submit best-effort view events after rendering. PostgreSQL atomically increments anonymous IST-day aggregate counters. Trending ranks positive views across the last seven IST calendar days, only currently visible published articles. A per-IP 30/minute limiter and per-component suppression reduce accidental duplicate events; this is not unique readership or bot-proof analytics. No fake trending data is seeded.

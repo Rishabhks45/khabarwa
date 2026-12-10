@@ -1,5 +1,6 @@
 @page "/latest"
 @page "/breaking"
+@page "/trending"
 @page "/category/{Category}"
 @page "/district/{District}"
 @page "/search"
@@ -31,6 +32,7 @@ else if(data is not null)
         page=1;
         var route=Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].Trim('/');
         if(route=="breaking"){heading="ब्रेकिंग न्यूज़";path="api/v1/news/breaking";}
+        else if(route=="trending"){heading="चर्चित खबरें";path="api/v1/news/trending";}
         else if(route=="search"){heading="खोज: "+(Query??"");path="api/v1/news/search?q="+Uri.EscapeDataString(Query??"");}
         else if(route.StartsWith("category/") && Category is not null){heading="श्रेणी की खबरें";path="api/v1/news/category/"+Uri.EscapeDataString(Category);}
         else if(route.StartsWith("district/") && District is not null){heading="जिले की खबरें";path="api/v1/news/district/"+Uri.EscapeDataString(District);}

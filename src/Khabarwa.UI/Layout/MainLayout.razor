@@ -15,12 +15,12 @@
             <form class="flex min-w-0 flex-1 gap-2 sm:max-w-xs" @onsubmit="Search" @onsubmit:preventDefault><input aria-label="खबर खोजें" maxlength="200" @bind="search" placeholder="खबर खोजें..." class="min-w-0 flex-1 rounded border border-slate-300 px-3 py-2 text-sm"/><button type="submit" class="rounded bg-slate-900 px-3 text-sm text-white">खोजें</button></form>
         </div>
         <nav class="border-t border-slate-200 bg-red-700 text-white" aria-label="मुख्य नेविगेशन">
-            <div class="mx-auto flex max-w-7xl items-center gap-4 overflow-x-auto whitespace-nowrap px-4 py-3 text-sm font-semibold sm:px-6"><a href="/">होम</a><a href="latest">ताज़ा खबरें</a><a href="breaking">ब्रेकिंग</a>@foreach(var category in categories){<a href="@($"category/{category.Slug}")">@category.NameHindi</a>}</div>
+            <div class="mx-auto flex max-w-7xl items-center gap-4 overflow-x-auto whitespace-nowrap px-4 py-3 text-sm font-semibold sm:px-6"><a href="/">होम</a><a href="latest">ताज़ा खबरें</a><a href="breaking">ब्रेकिंग</a><a href="trending">चर्चित खबरें</a>@foreach(var category in categories){<a href="@($"category/{category.Slug}")">@category.NameHindi</a>}</div>
         </nav>
         <div class="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-6"><label for="public-district" class="shrink-0 text-sm font-semibold text-slate-700">अपना जिला</label><select id="public-district" value="" @onchange="DistrictChanged" class="min-w-0 rounded border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">जिला चुनें</option>@foreach(var district in districts){<option value="@district.Slug">@district.NameHindi</option>}</select></div>
     </header>
     <main id="main-content" class="mx-auto min-h-[45vh] max-w-7xl px-4 py-6 sm:px-6">@Body</main>
-    <footer class="mt-8 bg-slate-950 px-4 py-8 text-slate-200"><div class="mx-auto max-w-7xl"><p class="text-2xl font-bold text-white">खबरवा</p><p class="mt-2 text-sm">अपनी मिट्टी, अपनी खबर।</p><div class="mt-4 flex flex-wrap gap-4 text-sm"><a href="/">होम</a><a href="latest">ताज़ा खबरें</a><a href="breaking">ब्रेकिंग</a><a href="login">संपादकीय लॉगिन</a></div></div></footer>
+    <footer class="mt-8 bg-slate-950 px-4 py-8 text-slate-200"><div class="mx-auto max-w-7xl"><p class="text-2xl font-bold text-white">खबरवा</p><p class="mt-2 text-sm">अपनी मिट्टी, अपनी खबर।</p><div class="mt-4 flex flex-wrap gap-4 text-sm"><a href="/">होम</a><a href="latest">ताज़ा खबरें</a><a href="breaking">ब्रेकिंग</a><a href="trending">चर्चित खबरें</a><a href="login">संपादकीय लॉगिन</a></div></div></footer>
 </div>
 @code {
     private readonly CancellationTokenSource stop=new();

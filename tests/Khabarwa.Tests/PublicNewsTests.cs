@@ -21,6 +21,7 @@ public sealed class PublicNewsTests
         try
         {
             await db.Database.MigrateAsync();
+            Assert.False(db.Database.HasPendingModelChanges());
             var user=new User{Email="public@example.test",NormalizedEmail="PUBLIC@EXAMPLE.TEST",DisplayName="Writer",Role=UserRole.BackOfficeUser};
             db.Users.Add(user);await db.SaveChangesAsync();
             var category=await db.NewsCategories.FirstAsync();
@@ -34,7 +35,14 @@ public sealed class PublicNewsTests
             await db.SaveChangesAsync();
             Assert.NotNull(await service.ArticleAsync(article.Slug,default));
             Assert.Single((await service.HomeAsync(default)).Latest);
+            Assert.Empty((await service.TrendingAsync(1,20,default)).Items);
+            Assert.True(await service.RecordViewAsync(article.Slug,default));
+            Assert.True(await service.RecordViewAsync(article.Slug,default));
+            Assert.Equal(2L,await db.NewsDailyViews.Select(x=>x.Views).SingleAsync());
+            Assert.Single((await service.TrendingAsync(1,20,default)).Items);
             article.Status=NewsStatus.Archived;await db.SaveChangesAsync();
+            Assert.False(await service.RecordViewAsync(article.Slug,default));
+            Assert.Empty((await service.TrendingAsync(1,20,default)).Items);
             Assert.Null(await service.ArticleAsync(article.Slug,default));
             Assert.Empty((await service.HomeAsync(default)).Latest);
         }

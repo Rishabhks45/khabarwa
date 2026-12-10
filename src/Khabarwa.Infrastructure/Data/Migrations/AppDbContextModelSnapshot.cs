@@ -328,5 +328,18 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         {
             b.HasOne("Khabarwa.Domain.Entities.IntegrationApiKey", null).WithMany().HasForeignKey("ApiKeyId").OnDelete(DeleteBehavior.Restrict).IsRequired();
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.NewsDailyView", b =>
+        {
+            b.Property<Guid>("ArticleId").HasColumnType("uuid");
+            b.Property<DateOnly>("Day").HasColumnType("date");
+            b.Property<long>("Views").HasColumnType("bigint");
+            b.HasKey("ArticleId","Day");
+            b.HasIndex("Day");
+            b.ToTable("NewsDailyViews");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.NewsDailyView", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.NewsArticle",null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
     }
 }

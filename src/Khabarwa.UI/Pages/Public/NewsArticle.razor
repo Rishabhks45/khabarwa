@@ -30,7 +30,15 @@ else
     private readonly CancellationTokenSource stop=new();
     private PublicArticle? article;
     private bool loading=true,failed;
+    private string? recordedSlug;
     protected override Task OnParametersSetAsync()=>LoadAsync();
     private async Task LoadAsync(){loading=true;failed=false;article=null;try{article=await Api.GetPublicArticleAsync(Slug,stop.Token);}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){failed=true;}finally{loading=false;}}
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if(article is null || recordedSlug==article.News.Slug)return;
+        recordedSlug=article.News.Slug;
+        try{await Api.RecordViewAsync(recordedSlug,stop.Token);}
+        catch(Exception ex) when(ex is HttpRequestException or OperationCanceledException){}
+    }
     public void Dispose(){stop.Cancel();stop.Dispose();}
 }

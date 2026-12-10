@@ -40,7 +40,7 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         var featured=await Cards(query.Where(x=>x.IsFeatured).OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(5)).ToListAsync(ct);
         var breaking=await Cards(query.Where(x=>x.IsBreakingNews).OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(8)).ToListAsync(ct);
         var latest=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(24)).ToListAsync(ct);
-        return new PublicHome(featured,breaking,latest);
+        return new PublicHome(featured,breaking,latest,(await TrendingAsync(1,8,ct)).Items);
     }
     public async Task<PublicNewsPage> ListAsync(string? categorySlug,string? districtSlug,string? search,bool breaking,int page,int pageSize,CancellationToken ct)
     {
@@ -62,6 +62,37 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         var rows=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
         return new PublicNewsPage(rows,total,page,pageSize);
     }
+    public async Task<PublicNewsPage> TrendingAsync(int page,int pageSize,CancellationToken ct)
+    {
+        page=Math.Clamp(page,1,100000);pageSize=Math.Clamp(pageSize,1,50);
+        var day=DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromMinutes(330)).DateTime);
+        var first=day.AddDays(-6);
+        var counts=from v in db.NewsDailyViews.AsNoTracking()
+                   where v.Day>=first && v.Day<=day
+                   group v by v.ArticleId into g
+                   select new {ArticleId=g.Key,Views=g.Sum(x=>x.Views)};
+        var ranked=from a in Published() join v in counts on a.Id equals v.ArticleId
+                   where v.Views>0
+                   select new {a.Id,a.Slug,a.PublishedAt,v.Views};
+        var total=await ranked.CountAsync(ct);
+        var slugs=await ranked.OrderByDescending(x=>x.Views).ThenByDescending(x=>x.PublishedAt)
+            .ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize).Select(x=>x.Slug).ToListAsync(ct);
+        var cards=await Cards(Published().Where(x=>slugs.Contains(x.Slug))).ToListAsync(ct);
+        var bySlug=cards.ToDictionary(x=>x.Slug);
+        return new PublicNewsPage(slugs.Where(bySlug.ContainsKey).Select(x=>bySlug[x]).ToList(),total,page,pageSize);
+    }
+    public async Task<bool> RecordViewAsync(string slug,CancellationToken ct)
+    {
+        var id=await Published().Where(x=>x.Slug==slug).Select(x=>(Guid?)x.Id).SingleOrDefaultAsync(ct);
+        if(id is null)return false;
+        var day=DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromMinutes(330)).DateTime);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "NewsDailyViews" ("ArticleId","Day","Views") VALUES ({id.Value},{day},1)
+            ON CONFLICT ("ArticleId","Day") DO UPDATE SET "Views"="NewsDailyViews"."Views"+1
+            """,ct);
+        return true;
+    }
+
     public async Task<PublicArticle?> ArticleAsync(string slug,CancellationToken ct)
     {
         var query=Published().Where(x=>x.Slug==slug);
