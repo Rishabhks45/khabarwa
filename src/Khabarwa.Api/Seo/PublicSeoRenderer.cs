@@ -33,7 +33,9 @@ public sealed class PublicSeoRenderer(Uri origin,string publisher)
         if(n.FeaturedMediaId is Guid media)
         {
             var image=ImageUrl(media);
-            head.Append(Meta("og:image",image,true)).Append(Meta("og:image:alt",n.ImageAlt??n.Title,true));
+            head.Append(Meta("og:image",image,true)).Append(Meta("og:image:alt",n.ImageAlt??n.Title,true))
+                .Append(Meta("og:image:type","image/jpeg",true)).Append(Meta("og:image:width","1080",true)).Append(Meta("og:image:height","1080",true))
+                .Append(Meta("twitter:image",image)).Append(Meta("twitter:image:alt",n.ImageAlt??n.Title));
             json["image"]=new[]{image};
         }
         // Default JSON serializer escapes HTML-sensitive characters, including script closing tags.
@@ -59,17 +61,31 @@ public sealed class PublicSeoRenderer(Uri origin,string publisher)
         body.Append("</article><aside><h2>संबंधित खबरें</h2>").Append(Links(article.Related)).Append("</aside></main>");
         return(head.ToString(),body.ToString());
     }
-    public (string Head,string Body) Home(PublicHome home)=>
+    public (string Head,string Body) Home(PublicHome home,IEnumerable<(string Label,string Path)>? navigation=null)=>
         (Head(publisher+" | बिहार की ताज़ा खबरें","बिहार की स्थानीय खबरें। अपनी मिट्टी, अपनी खबर।",Url(""),"website"),
-        "<main class=\"mx-auto max-w-5xl p-5\"><h1 class=\"text-3xl font-bold\">खबरवा — बिहार की खबरें</h1><h2>ताज़ा खबरें</h2>"+Links(home.Latest)+"</main>");
-    public (string Head,string Body) Feed(string title,string canonical,PublicNewsPage page)=>
-        (Head(title+" | "+publisher,title,canonical,"website"),"<main class=\"mx-auto max-w-5xl p-5\"><a href=\"/\">खबरवा</a><h1 class=\"text-3xl font-bold\">"+E(title)+"</h1>"+Links(page.Items)+"</main>");
+        "<main class=\"mx-auto max-w-5xl p-5\"><h1 class=\"text-3xl font-bold\">खबरवा — बिहार की खबरें</h1>"+
+        Navigation([("ताज़ा खबरें","latest"),("ब्रेकिंग","breaking"),("चर्चित खबरें","trending"),("स्थानीय खबरें","local-news"),("हमारे बारे में","about")])+
+        Navigation(navigation??[])+"<h2>ताज़ा खबरें</h2>"+Links(home.Latest)+"</main>");
+    public (string Head,string Body) Feed(string title,string path,PublicNewsPage page,bool index=true)
+    {
+        string PagePath(int number)=>path+(number<=1?"":(path.Contains('?')?"&":"?")+"page="+number);
+        var body="<main class=\"mx-auto max-w-5xl p-5\"><a href=\"/\">खबरवा</a><h1 class=\"text-3xl font-bold\">"+E(title)+"</h1>"+
+            (page.Items.Count==0?"<p>कोई खबर नहीं मिली।</p>":Links(page.Items));
+        var links=new List<(string Label,string Path)>();
+        if(page.Page>1)links.Add(("पिछला",PagePath(page.Page-1)));
+        if((long)page.Page*page.PageSize<page.Total)links.Add(("अगला",PagePath(page.Page+1)));
+        return(Head(title+" | "+publisher,title,Url(PagePath(page.Page)),"website",index),body+Navigation(links)+"</main>");
+    }
+    public (string Head,string Body) Info(string title,string path,IEnumerable<string> paragraphs,IEnumerable<(string Label,string Path)> links)=>
+        (Head(title+" | "+publisher,title,Url(path),"website"),"<main class=\"mx-auto max-w-3xl p-5\"><a href=\"/\">खबरवा</a><h1 class=\"text-3xl font-bold\">"+E(title)+"</h1>"+
+            string.Concat(paragraphs.Select(x=>"<p class=\"mt-3\">"+E(x)+"</p>"))+Navigation(links)+"</main>");
+    private string Navigation(IEnumerable<(string Label,string Path)> links)=>"<nav class=\"my-3 flex flex-wrap gap-3\">"+string.Concat(links.Select(x=>"<a href=\""+E(Url(x.Path))+"\">"+E(x.Label)+"</a>"))+"</nav>";
     public static string MissingHead=>"<title>खबर उपलब्ध नहीं है</title><meta name=\"robots\" content=\"noindex,follow\">";
     private string Links(IEnumerable<PublicNewsItem> items)=>"<ul>"+string.Concat(items.Select(x=>"<li class=\"py-2\"><a href=\""+E(ArticleUrl(x.Slug))+"\">"+E(x.Title)+"</a></li>"))+"</ul>";
     private static string Meta(string name,string content,bool property=false)=>"<meta "+(property?"property":"name")+"=\""+E(name)+"\" content=\""+E(content)+"\">";
-    private string Head(string title,string description,string canonical,string type)=>
+    private string Head(string title,string description,string canonical,string type,bool index=true)=>
         "<title>"+E(title)+"</title><link rel=\"canonical\" href=\""+E(canonical)+"\">"+
-        Meta("description",description)+Meta("robots","index,follow,max-image-preview:large")+
+        Meta("description",description)+Meta("robots",index?"index,follow,max-image-preview:large":"noindex,follow")+
         Meta("og:title",title,true)+Meta("og:description",description,true)+Meta("og:url",canonical,true)+Meta("og:type",type,true)+
         Meta("og:site_name",publisher,true)+Meta("og:locale","hi_IN",true)+Meta("twitter:card","summary_large_image")+
         Meta("twitter:title",title)+Meta("twitter:description",description);

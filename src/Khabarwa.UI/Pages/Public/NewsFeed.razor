@@ -27,6 +27,7 @@ else if(data is not null)
     [Parameter]public string? State{get;set;}
     [Parameter]public Guid? SubdivisionId{get;set;}
     [Parameter]public Guid? BlockId{get;set;}
+    [SupplyParameterFromQuery(Name="page")]public int? RequestedPage{get;set;}
     [SupplyParameterFromQuery(Name="q")]public string? Query{get;set;}
     private readonly CancellationTokenSource stop=new();
     private PublicNewsPage? data;
@@ -35,7 +36,7 @@ else if(data is not null)
     private int page=1;
     protected override async Task OnParametersSetAsync()
     {
-        page=1;
+        page=Math.Clamp(RequestedPage??1,1,100000);
         var route=Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].Trim('/');
         if(route=="breaking"){heading="ब्रेकिंग न्यूज़";path="api/v1/news/breaking";}
         else if(route=="trending"){heading="चर्चित खबरें";path="api/v1/news/trending";}
@@ -48,8 +49,8 @@ else if(data is not null)
         else{heading="ताज़ा खबरें";path="api/v1/news/latest";}
         await LoadAsync();
     }
-    private Task PreviousAsync(){page=Math.Max(1,page-1);return LoadAsync();}
-    private Task NextAsync(){page++;return LoadAsync();}
+    private void PreviousAsync()=>Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("page",Math.Max(1,page-1)));
+    private void NextAsync()=>Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("page",page+1));
     private async Task LoadAsync(){loading=true;failed=false;try{data=await Api.GetNewsFeedAsync(path,page,stop.Token);failed=data is null;}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){failed=true;}finally{loading=false;}}
     public void Dispose(){stop.Cancel();stop.Dispose();}
 }

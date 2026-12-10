@@ -114,7 +114,11 @@ if (app.Environment.IsDevelopment())
 app.MapControllers();
 app.MapPublicSeo();
 if(app.Configuration.GetValue<bool>("Seo:HostWasm"))
+{
+    // Unknown API requests must never receive the SPA shell with HTTP 200.
+    app.MapFallback("/api/{**path}",()=>Results.NotFound());
     app.MapFallbackToFile("index.html");
+}
 app.Run();
 
 public partial class Program;
