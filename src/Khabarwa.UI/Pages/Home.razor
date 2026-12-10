@@ -1,4 +1,31 @@
 @page "/"
-<PageTitle>खबरवा</PageTitle>
-<h1 class="text-2xl font-bold text-slate-900">खबरवा</h1>
-<p class="mt-3 text-slate-600">समाचार पोर्टल तैयार किया जा रहा है।</p>
+@inject ApiClient Api
+@implements IDisposable
+
+<PageTitle>Khabarwa</PageTitle>
+<h1 class="text-3xl font-semibold tracking-tight">खबरवा <span class="sr-only">Khabarwa</span></h1>
+<p class="mt-4 text-sm text-slate-700" role="status">@status</p>
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private string status = "API कनेक्शन जाँच रहे हैं…";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            status = await Api.IsApiLiveAsync(stop.Token) ? "API जुड़ी हुई है।" : "API उपलब्ध नहीं है।";
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            status = "API से कनेक्शन नहीं हो पाया।";
+        }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

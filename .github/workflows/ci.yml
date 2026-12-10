@@ -1,4 +1,4 @@
-name: CI
+name: Khabarwa CI
 on:
   push:
     branches: [main, develop, 'feature/**']
@@ -6,20 +6,39 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  build-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: khabarwa_test
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: khabarwa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U khabarwa_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      KHABARWA_TEST_POSTGRES: Host=localhost;Port=5432;Database=khabarwa_test;Username=khabarwa_test;Password=ci_only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: 10.0.x
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install --no-audit --no-fund
-        working-directory: src/Khabarwa.UI
-      - run: npm run build:css
-        working-directory: src/Khabarwa.UI
       - run: dotnet restore Khabarwa.slnx
-      - run: dotnet build Khabarwa.slnx --configuration Release --no-restore
-      - run: dotnet test Khabarwa.slnx --configuration Release --no-build
+      - run: dotnet build Khabarwa.slnx -c Release --no-restore
+      - run: dotnet test Khabarwa.slnx -c Release --no-build
+      - run: npm ci --prefix tests/browser
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/browser
+      - run: npm test --prefix tests/browser
+      - run: dotnet publish src/Khabarwa.UI -c Release --no-restore -o artifacts/ui
+      - run: test -s artifacts/ui/wwwroot/css/site.css

@@ -1,30 +1,41 @@
-# Khabarwa — खबरवा
+# Khabarwa · खबरवा
 
 अपनी मिट्टी, अपनी खबर।
 
-.NET 10 controller-based REST API, Blazor WebAssembly, Tailwind CSS and PostgreSQL via EF Core. No CQRS or MediatR.
+Phase 1 is the .NET 10 foundation for a Hindi news platform. No demo news, authentication or publishing workflow is included in this phase.
 
 ## Architecture
-- Domain: entities and enums.
-- Application: contracts and service interfaces.
-- Infrastructure: EF Core and service implementations.
-- Api: REST controllers and composition root.
-- UI: standalone Blazor WebAssembly.
-- Tests: xUnit.
 
-## Local development
-Requires .NET 10 SDK, Node.js 24 and PostgreSQL.
+- `Khabarwa.UI`: standalone Blazor WebAssembly, a centralized HTTP client and locally compiled Tailwind CSS.
+- `Khabarwa.Api`: ASP.NET Core controllers, Problem Details and development OpenAPI.
+- `Khabarwa.Application`: service contracts and transport DTOs.
+- `Khabarwa.Domain`: dependency-free home for domain entities and rules when the first feature lands.
+- `Khabarwa.Infrastructure`: service implementations, PostgreSQL/EF Core and DI.
+- `Khabarwa.Tests`: xUnit integration tests; CI provisions an isolated PostgreSQL instance.
+
+Request path: **Controller → Application interface → Infrastructure service → EF Core → PostgreSQL**, following the [WASM reference](https://github.com/Rishabhks45/WEB_WSAM-PROJECT-SETUP). No CQRS, MediatR or generic repository layer. API and UI publish independently; this phase does not deploy either.
+
+## Run locally
+
+Prerequisites: .NET 10 SDK 10.0.405 or later in the .NET 10 line and Node.js 22+. PostgreSQL is needed for readiness, not liveness. Set the connection string locally with user secrets (never in WASM or source control):
 
 ```sh
-cd src/Khabarwa.UI
-npm install
-npm run build:css
-cd ../..
-dotnet dev-certs https --trust
-dotnet build Khabarwa.slnx
-dotnet test Khabarwa.slnx
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<your local PostgreSQL connection string>" --project src/Khabarwa.Api
+dotnet run --project src/Khabarwa.Api --launch-profile http
+# In a second terminal:
+dotnet run --project src/Khabarwa.UI --launch-profile http
 ```
 
-Configure `ConnectionStrings__DefaultConnection` using environment variables or local user secrets before starting the API. No credentials belong in Git. Run each project in a separate terminal with `dotnet run --project src/Khabarwa.Api` and `dotnet run --project src/Khabarwa.UI`. Development API/UI ports: 7100/7101 (HTTPS). For production configure allowed CORS origins and UI ApiBaseUrl or use a same-origin reverse proxy.
+Open `http://localhost:5101`. The existing HTTPS profiles remain at 7100 (API) and 7101 (UI); trust the .NET development certificate to use them. The API is on `http://localhost:5100`; use `/health/live`, `/health/ready`, or `/openapi/v1.json` in Development. Readiness is HTTP 503 when the database is missing or unavailable. The API never creates, migrates or seeds a database on startup in Phase 1.
 
-This is an initial scaffold; authentication, schema migrations, editorial CMS, ingestion, public news rendering and social publishing are not implemented yet.
+For deployment, inject `ConnectionStrings__DefaultConnection` server-side. The UI defaults to same-origin requests; serve it behind a same-origin proxy or set `ApiBaseUrl` in its public settings to your API's HTTPS URL and configure the matching `Cors__AllowedOrigins__0` on the API. Use TLS at the deployment boundary.
+
+## Build and test
+
+```sh
+dotnet build Khabarwa.slnx -c Release
+dotnet test Khabarwa.slnx -c Release --filter "Category!=PostgreSql"
+dotnet publish src/Khabarwa.UI -c Release -o artifacts/ui
+```
+
+Set `KHABARWA_TEST_POSTGRES` to a disposable PostgreSQL instance and run without the filter for full coverage. CI runs all tests, checks the API and generated Tailwind in Chromium, and verifies the published WASM stylesheet. To run Chromium tests locally after the Release build, run `npm ci`, `npx playwright install chromium` and `npm test` from `tests/browser`. Stop any local app instances on ports 5100 and 5101 first.
