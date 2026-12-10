@@ -15,5 +15,6 @@ public sealed class ApiClient(HttpClient httpClient)
     }
 }
 
+[JsonSourceGenerationOptions(System.Text.Json.JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(HealthResponse))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

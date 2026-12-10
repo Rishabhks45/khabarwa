@@ -2,7 +2,7 @@
 
 अपनी मिट्टी, अपनी खबर।
 
-Phase 1 is the .NET 10 foundation for a Hindi news platform. No demo news, authentication or publishing workflow is included in this phase.
+Phase 1 is the .NET 10 foundation for a Hindi news platform. No demo news or publishing workflow is included. Authentication backend is under development.
 
 ## Architecture
 
@@ -26,7 +26,7 @@ dotnet run --project src/Khabarwa.Api --launch-profile http
 dotnet run --project src/Khabarwa.UI --launch-profile http
 ```
 
-Open `http://localhost:5101`. The existing HTTPS profiles remain at 7100 (API) and 7101 (UI); trust the .NET development certificate to use them. The API is on `http://localhost:5100`; use `/health/live`, `/health/ready`, or `/openapi/v1.json` in Development. Readiness is HTTP 503 when the database is missing or unavailable. The API never creates, migrates or seeds a database on startup in Phase 1.
+Open `http://localhost:5101`. The existing HTTPS profiles remain at 7100 (API) and 7101 (UI); trust the .NET development certificate to use them. The API is on `http://localhost:5100`; use `/health/live`, `/health/ready`, or `/openapi/v1.json` in Development. Readiness is HTTP 503 when the database is missing or unavailable. The API never migrates or seeds a database implicitly on normal startup.
 
 For deployment, inject `ConnectionStrings__DefaultConnection` server-side. The UI defaults to same-origin requests; serve it behind a same-origin proxy or set `ApiBaseUrl` in its public settings to your API's HTTPS URL and configure the matching `Cors__AllowedOrigins__0` on the API. Use TLS at the deployment boundary.
 
@@ -42,4 +42,12 @@ Set `KHABARWA_TEST_POSTGRES` to a disposable PostgreSQL instance and run without
 
 ## Authentication API (backend scaffold)
 
-Configure a base64-encoded random signing key of at least 32 bytes via `Jwt__SigningKey` or development user secrets. Do not commit keys. Login, refresh and logout are under `/api/v1/auth`. Auth is unavailable without the signing key and configured database. Schema migrations, initial admin provisioning, UI login, and database-backed authentication tests are still required before deployment.
+Configure a base64-encoded random signing key of at least 32 bytes via `Jwt__SigningKey` or development user secrets. Do not commit keys. Login, refresh and logout are under `/api/v1/auth`. Auth is unavailable without the signing key and configured database. Explicit database migration and initial administrator provisioning commands are available. UI login and end-to-end verification are still required before deployment.
+
+### Provision authentication database
+Set the database connection and JWT signing key as described above. Set BootstrapAdmin__Email, BootstrapAdmin__DisplayName and BootstrapAdmin__Password using environment variables or a local secret store (minimum 14 characters for the password).
+```sh
+dotnet run --project src/Khabarwa.Api --no-launch-profile -- --migrate
+dotnet run --project src/Khabarwa.Api --no-launch-profile -- --bootstrap-admin
+```
+Remove bootstrap credentials from the environment after use. The command refuses to create another SuperAdmin when one already exists, and never changes an existing account. Run maintenance commands from a single deployment process. No automatic database changes occur on API startup.

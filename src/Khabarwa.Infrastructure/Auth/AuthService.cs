@@ -38,7 +38,12 @@ public sealed class AuthService(AppDbContext db, IPasswordHasher<User> passwords
         current.RevokedAt = now;
         var response = Issue(current.User, current.FamilyId, current.ExpiresAt);
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException) { return null; }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            await RevokeFamilyAsync(current.FamilyId, now, ct);
+            return null;
+        }
         return response;
     }
 

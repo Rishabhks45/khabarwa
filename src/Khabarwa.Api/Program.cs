@@ -1,11 +1,16 @@
 using System.Threading.RateLimiting;
 using Khabarwa.Infrastructure;
 using Khabarwa.Infrastructure.Auth;
+using Khabarwa.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 
-var builder = WebApplication.CreateBuilder(args);
+var maintenance = args.Where(x => x is "--migrate" or "--bootstrap-admin").ToArray();
+if (maintenance.Length > 1)
+    throw new InvalidOperationException("Run one maintenance command at a time.");
+var builder = WebApplication.CreateBuilder(args.Except(maintenance).ToArray());
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -49,6 +54,24 @@ builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, c
 });
 
 var app = builder.Build();
+if (maintenance.Length == 1)
+{
+    if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("DefaultConnection")))
+        throw new InvalidOperationException("A database connection is required for maintenance.");
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    if (maintenance[0] == "--migrate")
+    {
+        await db.Database.MigrateAsync();
+        Console.WriteLine("Database migrations applied.");
+    }
+    else
+    {
+        var created = await AdminBootstrap.CreateAsync(scope.ServiceProvider, app.Configuration);
+        Console.WriteLine(created ? "SuperAdmin provisioned." : "SuperAdmin already provisioned; no changes made.");
+    }
+    return;
+}
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRouting();
