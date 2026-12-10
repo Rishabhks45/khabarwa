@@ -4,6 +4,10 @@ using Khabarwa.Application.Contracts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
+using Khabarwa.Infrastructure.Data;
+using Npgsql;
 using Xunit;
 
 namespace Khabarwa.Tests;
@@ -68,12 +72,23 @@ public sealed class HealthTests
     {
         var connection = Environment.GetEnvironmentVariable("KHABARWA_TEST_POSTGRES");
         RequireTestPostgres(connection);
-        await using var app = CreateApp(connection);
-        using var client = app.CreateClient();
-        using var response = await client.GetAsync("/health/ready");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("ready", (await response.Content.ReadFromJsonAsync<HealthResponse>())?.Status);
+        var database=new NpgsqlConnectionStringBuilder(connection!){Database="readiness_"+Guid.NewGuid().ToString("N")};
+        await using var app=CreateApp(database.ConnectionString);
+        await using var scope=app.Services.CreateAsyncScope();
+        var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        try
+        {
+            await db.Database.EnsureCreatedAsync();
+            using var client=app.CreateClient();
+            using var pending=await client.GetAsync("/health/ready");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable,pending.StatusCode);
+            await db.Database.EnsureDeletedAsync();
+            await db.Database.MigrateAsync();
+            using var response=await client.GetAsync("/health/ready");
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            Assert.Equal("ready",(await response.Content.ReadFromJsonAsync<HealthResponse>())?.Status);
+        }
+        finally{await db.Database.EnsureDeletedAsync();}
     }
 
     [Theory]
@@ -86,6 +101,7 @@ public sealed class HealthTests
         await using var app=CreateApp(null);
         using var client=app.CreateClient();
         using var response=await client.GetAsync(path);
+        Assert.Matches("^[a-f0-9]{32}$",Assert.Single(response.Headers.GetValues("X-Request-Id")));
         Assert.Equal("nosniff",Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
         Assert.Equal("DENY",Assert.Single(response.Headers.GetValues("X-Frame-Options")));
         Assert.Contains("frame-ancestors 'none'",Assert.Single(response.Headers.GetValues("Content-Security-Policy")));

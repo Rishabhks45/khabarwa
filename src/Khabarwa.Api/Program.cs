@@ -3,6 +3,7 @@ using Khabarwa.Infrastructure;
 using Khabarwa.Api.Auth;
 using Khabarwa.Api.Seo;
 using Khabarwa.Api.Security;
+using Khabarwa.Api.Operations;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.ResponseCompression;
 using System.IO.Compression;
@@ -19,6 +20,7 @@ if (maintenance.Length > 1)
     throw new InvalidOperationException("Run one maintenance command at a time.");
 var builder = WebApplication.CreateBuilder(args.Except(maintenance).ToArray());
 builder.Services.AddProductionSecurity(builder.Configuration);
+if(builder.Environment.IsProduction())builder.Logging.AddJsonConsole();
 builder.Services.AddResponseCompression(options=>
 {
     options.EnableForHttps=true;
@@ -123,6 +125,7 @@ if(app.Configuration.GetSection("Security:TrustedProxies").Get<string[]>() is {L
     app.UseForwardedHeaders();
 if(app.Environment.IsProduction())app.UseHsts();
 app.UseSecurityHeaders();
+app.UseMiddleware<RequestTelemetryMiddleware>();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 // Compress only selected public GET responses; auth, admin, grievance and integration

@@ -36,6 +36,26 @@ jobs:
       - run: dotnet restore Khabarwa.slnx
       - run: dotnet build Khabarwa.slnx -c Release --no-restore
       - run: dotnet test Khabarwa.slnx -c Release --no-build
+      - name: Install PostgreSQL 17 client and exercise isolated backup/restore
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: khabarwa_test
+          PGPASSWORD: ci_only
+          PGDATABASE: khabarwa_test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          psql -v ON_ERROR_STOP=1 -c "CREATE TABLE backup_probe (id integer PRIMARY KEY, label text NOT NULL); INSERT INTO backup_probe VALUES (1,'restore verified');"
+          bash scripts/backup-postgres.sh "$RUNNER_TEMP/khabarwa-backup"
+          dump="$(find "$RUNNER_TEMP/khabarwa-backup" -name '*.dump' -print -quit)"
+          bash scripts/restore-postgres.sh "$dump" khabarwa_restore_ci
+          test "$(psql -d khabarwa_restore_ci -At -c 'SELECT label FROM backup_probe WHERE id=1')" = "restore verified"
+          if bash scripts/restore-postgres.sh "$dump" khabarwa_restore_ci; then exit 1; fi
+          if bash scripts/restore-postgres.sh "$dump" khabarwa_test; then exit 1; fi
+          dropdb khabarwa_restore_ci
+          rm -rf "$RUNNER_TEMP/khabarwa-backup"
       - run: npm ci --prefix tests/browser
       - run: npx playwright install --with-deps chromium
         working-directory: tests/browser

@@ -21,7 +21,7 @@ The CI artifact **khabarwa-deployment** contains the framework-dependent .NET 10
 3. With the intended environment and connection settings run: dotnet Khabarwa.Api.dll --migrate
 4. For a new database only, set BootstrapAdmin__Email, BootstrapAdmin__DisplayName, BootstrapAdmin__Password and run: dotnet Khabarwa.Api.dll --bootstrap-admin. Remove bootstrap password from runtime environment after provisioning. Do not use demo credentials.
 5. Start the app or configure the IIS site to the unpacked directory. Terminate TLS at the trusted hosting layer and reject/redirect plain HTTP at that boundary. HSTS is emitted for production HTTPS requests.
-6. Check HTTPS /health/live (200) and /health/ready (200). Readiness currently confirms DB connectivity, not migration version; migration success must be checked separately.
+6. Check HTTPS /health/live (200) and /health/ready (200). Readiness now checks DB connectivity and pending known migrations; verify migration success and restored data independently.
 7. Test homepage, article, category, district, login, role restrictions, news submission and approval, sitemap.xml, robots.txt, media delivery, password recovery, and grievance settings. Verify API unknown routes return 404.
 8. Inspect security headers on the initial HTML and unauthorized/private API responses. Ensure private routes are never cached by CDN. Only enable CDN caching for deliberately public assets.
 9. Promote the tested package. Save a rollback copy and a database backup; rollback of the app does not automatically roll back schema changes.
