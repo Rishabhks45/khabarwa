@@ -308,3 +308,20 @@ test('custom public district selector supports search and keyboard dismissal', a
   await page.getByRole('option',{name:'पटना',exact:true}).press('Enter');
   await expect(page).toHaveURL(/\/district\/patna$/);
 });
+
+
+test('public mobile navigation fits the viewport and routes to latest news', async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('**/api/v1/masters/**',r=>r.fulfill({json:[]}));
+  await page.route('**/api/v1/site/settings',r=>r.fulfill({json:{profile:{brandName:'खबरवा',tagline:'अपनी मिट्टी, अपनी खबर।',publisherName:'',contactEmail:'',grievanceEmail:'',grievanceOfficer:'',officeAddress:'',facebookUrl:'',instagramUrl:'',version:0},publishedPolicyKeys:[]}}));
+  await page.route('**/api/v1/homepage',r=>r.fulfill({json:{featured:[],breaking:[],latest:[]}}));
+  await page.route('**/api/v1/news/latest**',r=>r.fulfill({json:{items:[],total:0,page:1,pageSize:20}}));
+  await page.goto('/');
+  const nav=page.getByRole('navigation',{name:'मोबाइल नेविगेशन'});
+  await expect(nav).toBeVisible();
+  await expect(page.getByRole('heading',{level:1})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await nav.getByRole('link',{name:'ताज़ा',exact:true}).click();
+  await expect(page).toHaveURL(/\/latest$/);
+  await expect(nav.getByRole('link',{name:'ताज़ा',exact:true})).toHaveClass(/active/);
+});

@@ -149,3 +149,6 @@ SuperAdmin may save a reviewed English headline, summary and body for a publishe
 
 ### Public UI polish
 Selectors and calendars now use browser top-layer popovers with viewport-aware positioning, outside-click/focus dismissal, Escape, and selector arrow/Enter keyboard navigation. District control has distinct loading, unavailable and failed states with retry; search supports English/Hindi names and the district route reflects the selection. News cards and matching homepage skeletons share visual hierarchy. Modern browsers with native Popover API are required. Production district data still depends on correct API origin, CORS and migrated database; missing data is not replaced with a fabricated district list.
+
+### Public UI redesign increment 2
+Mobile bottom navigation, compact logo/search and district bar, active category links, structured footer, section header and compact headline components, ranked trending cards and a non-fabricated empty homepage. Browser coverage checks the 390px mobile viewport and bottom navigation. Existing API contracts and database remain unchanged.
