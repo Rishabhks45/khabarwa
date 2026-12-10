@@ -100,6 +100,7 @@ test('admin dashboard shows API metrics and responsive navigation', async ({ pag
   };
   await page.route('**/api/v1/auth/login', route => route.fulfill({ json: session }));
   await page.route('**/api/v1/editorial/overview', route => route.fulfill({ json: { states: 1, divisions: 9, districts: 38, categories: 14, activeStaff: 2, inactiveStaff: 0 } }));
+  await page.route('**/api/v1/admin/analytics?days=*', route => route.fulfill({json:{from:'2026-12-05',through:'2026-12-11',views:42,viewedArticles:1,publishedArticles:1,aiSubmissions:0,ingestionSuccesses:0,ingestionFailures:0,socialPublications:0,daily:[{day:'2026-12-11',views:42}],categories:[],districts:[],topArticles:[],adSenseConfigured:false,adSenseEnabled:false,adSenseRevenue:null}}));
   await page.route('**/api/v1/auth/me', route => route.fulfill({ json: session.user }));
   await page.route('**/api/v1/account/profile', route => route.fulfill({ json: { ...session.user, displayName: route.request().postDataJSON().displayName } }));
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -109,6 +110,9 @@ test('admin dashboard shows API metrics and responsive navigation', async ({ pag
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Admin dashboard' })).toBeVisible();
   await expect(page.getByText('38', { exact: true })).toBeVisible();
+  await expect(page.getByText('42', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img',{name:'Dashboard daily article views'})).toBeVisible();
+  await expect(page.getByRole('complementary',{name:'Editorial sidebar'})).toHaveCSS('background-color','rgb(255, 255, 255)');
   await page.getByRole('button', { name: 'Toggle sidebar' }).click();
   await expect(page.getByRole('button', { name: 'Toggle sidebar' })).toHaveAttribute('aria-expanded', 'false');
   await page.setViewportSize({ width: 390, height: 844 });

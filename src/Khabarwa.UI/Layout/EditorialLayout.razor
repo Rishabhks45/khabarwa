@@ -4,60 +4,40 @@
 @inject NavigationManager Navigation
 @inject ToastService Toasts
 
-<div class="min-h-screen bg-slate-50">
+<div class="kw-admin-shell">
     @if (mobileOpen)
     {
         <button type="button" class="fixed inset-0 z-30 bg-slate-950/50 lg:hidden" aria-label="Close navigation overlay" @onclick="CloseMobile"></button>
     }
     <aside id="editorial-sidebar" class="@SidebarClass" aria-label="Editorial sidebar">
-        <div class="flex h-16 items-center gap-3 border-b border-slate-800 px-3">
+        <div class="kw-admin-brand flex items-center gap-3 px-3">
             <a href="/" class="flex min-w-0 flex-1 items-center gap-2" aria-label="Khabarwa home">
                 <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-700 text-xl font-bold text-white">ख</span>
-                <span class="@(collapsed ? "lg:sr-only" : "")"><span class="block text-lg font-bold text-white">खबरवा</span><span class="block text-[10px] uppercase tracking-wider text-slate-400">Editorial workspace</span></span>
+                <span class="@(CollapsedDesktop ? "sr-only" : "")"><span class="block text-xl font-bold text-slate-950">खबरवा</span><span class="block text-[10px] uppercase tracking-wider text-slate-500">Editorial workspace</span></span>
             </a>
-            <button type="button" aria-label="Close navigation" class="rounded p-1 text-slate-300 lg:hidden" @onclick="CloseMobile"><UiIcon Name="close" /></button>
+            <button type="button" aria-label="Close navigation" class="rounded p-2 text-slate-600 lg:hidden" @onclick="CloseMobile"><UiIcon Name="close" /></button>
         </div>
-        <nav class="flex-1 space-y-1 overflow-y-auto p-2" aria-label="Editorial navigation">
-            <AuthorizeView Roles="SuperAdmin">
-                <SidebarLink Href="admin/dashboard" Label="Admin dashboard" Icon="dashboard" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/news-approval" Label="Approval queue" Icon="check" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/social/accounts" Label="Social accounts" Icon="globe" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/social/posts" Label="Social posts" Icon="news" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/analytics" Label="Analytics & reports" Icon="dashboard" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/advertisements" Label="Advertisements" Icon="tag" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/settings" Label="Website settings" Icon="tag" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/integration" Label="Integration" Icon="lock" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/users" Label="Staff users" Icon="users" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/regions" Label="Regions" Icon="map" Collapsed="@CollapsedDesktop" />
-                <SidebarLink Href="admin/categories" Label="News categories" Icon="tag" Collapsed="@CollapsedDesktop" />
-            </AuthorizeView>
-            <AuthorizeView Roles="BackOfficeUser">
-                <SidebarLink Href="backoffice/dashboard" Label="Backoffice dashboard" Icon="dashboard" Collapsed="@CollapsedDesktop" />
-            </AuthorizeView>
-            <SidebarLink Href="editorial/news" Label="News articles" Icon="news" Collapsed="@CollapsedDesktop" />
-            <SidebarLink Href="editorial/media" Label="Media library" Icon="news" Collapsed="@CollapsedDesktop" />
-            <SidebarLink Href="editorial/news/create" Label="Create news" Icon="plus" Collapsed="@CollapsedDesktop" />
-            <div class="my-3 border-t border-slate-800"></div>
-            <SidebarLink Href="account/profile" Label="My profile" Icon="profile" Collapsed="@CollapsedDesktop" />
-            <SidebarLink Href="account/password" Label="Change password" Icon="lock" Collapsed="@CollapsedDesktop" />
-            <SidebarLink Href="/" Label="Public website" Icon="globe" Collapsed="@CollapsedDesktop" />
+        <AuthorizeView><div class="kw-admin-role @(CollapsedDesktop?"sr-only":"")">@(context.User.IsInRole("SuperAdmin")?"SuperAdmin":"BackOfficeUser")</div></AuthorizeView>
+        <nav class="kw-admin-menu" aria-label="Editorial navigation" tabindex="0">
+            <AuthorizeView Roles="SuperAdmin"><SidebarLink Href="admin/dashboard" Label="Admin dashboard" Icon="dashboard" Collapsed="@CollapsedDesktop" /></AuthorizeView><AuthorizeView Roles="BackOfficeUser"><SidebarLink Href="backoffice/dashboard" Label="Backoffice dashboard" Icon="dashboard" Collapsed="@CollapsedDesktop" /></AuthorizeView><SidebarGroup Label="EDITORIAL" Collapsed="@CollapsedDesktop"><SidebarLink Href="editorial/news" Label="News articles" Icon="news" Collapsed="@CollapsedDesktop" /><SidebarLink Href="editorial/news/create" Label="Create news" Icon="plus" Collapsed="@CollapsedDesktop" /><AuthorizeView Roles="SuperAdmin"><SidebarLink Href="admin/news-approval" Label="Approval queue" Icon="check" Collapsed="@CollapsedDesktop" /></AuthorizeView><SidebarLink Href="editorial/media" Label="Media library" Icon="image" Collapsed="@CollapsedDesktop" /></SidebarGroup><AuthorizeView Roles="SuperAdmin"><SidebarGroup Label="DISTRIBUTION" Collapsed="@CollapsedDesktop"><SidebarLink Href="admin/social/accounts" Label="Social accounts" Icon="globe" Collapsed="@CollapsedDesktop" /><SidebarLink Href="admin/social/posts" Label="Social posts" Icon="share" Collapsed="@CollapsedDesktop" /><SidebarLink Href="admin/advertisements" Label="Advertisements" Icon="megaphone" Collapsed="@CollapsedDesktop" /><SidebarLink Href="admin/analytics" Label="Analytics &amp; reports" Icon="chart" Collapsed="@CollapsedDesktop" /><SidebarLink Href="admin/integration" Label="Integration" Icon="plug" Collapsed="@CollapsedDesktop" /></SidebarGroup><SidebarGroup Label="ADMINISTRATION" Collapsed="@CollapsedDesktop"><SidebarLink Href="admin/users" Label="Staff users" Icon="users" Collapsed="@CollapsedDesktop" /><SidebarLink Href="admin/regions" Label="Regions" Icon="map" Collapsed="@CollapsedDesktop" /><SidebarLink Href="admin/categories" Label="News categories" Icon="tag" Collapsed="@CollapsedDesktop" /><SidebarLink Href="admin/settings" Label="Website settings" Icon="settings" Collapsed="@CollapsedDesktop" /></SidebarGroup></AuthorizeView><SidebarGroup Label="ACCOUNT" Collapsed="@CollapsedDesktop"><SidebarLink Href="account/profile" Label="My profile" Icon="profile" Collapsed="@CollapsedDesktop" /><SidebarLink Href="account/password" Label="Change password" Icon="lock" Collapsed="@CollapsedDesktop" /></SidebarGroup>
         </nav>
+        <div class="kw-admin-switch"><SidebarLink Href="/" Label="Public website" Icon="globe" Collapsed="@CollapsedDesktop" /></div>
     </aside>
     <div class="@ContentClass">
-        <header class="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+        <header class="kw-admin-top">
             <div class="flex items-center gap-3">
                 <button type="button" aria-label="Open navigation" aria-controls="editorial-sidebar" aria-expanded="@(mobileOpen ? "true" : "false")" class="rounded-lg p-2 hover:bg-slate-100 lg:hidden" @onclick="ToggleMobile"><UiIcon Name="menu" /></button>
                 <button type="button" aria-label="Toggle sidebar" aria-controls="editorial-sidebar" aria-expanded="@(!collapsed ? "true" : "false")" class="hidden rounded-lg p-2 hover:bg-slate-100 lg:block" @onclick="ToggleDesktop"><UiIcon Name="menu" /></button>
-                <span class="hidden text-sm font-medium text-slate-600 sm:inline">Editorial workspace</span>
+                <span class="hidden text-sm text-slate-500 sm:inline">KHABARWA / <strong class="font-semibold text-slate-800">@PageLabel</strong></span>
             </div>
             <div class="flex min-w-0 items-center gap-3">
                 <AuthorizeView>
-                    <div class="min-w-0 text-right"><p class="truncate text-sm font-semibold text-slate-800">@context.User.Identity?.Name</p><p class="hidden text-xs text-slate-500 sm:block">@(context.User.IsInRole("SuperAdmin") ? "SuperAdmin" : "BackOfficeUser")</p></div>
+                    <a href="account/profile" aria-label="Account profile" class="flex min-w-0 items-center gap-2"><span class="flex size-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700"><UiIcon Name="profile"/></span><span class="hidden max-w-32 truncate text-sm font-semibold sm:block">@context.User.Identity?.Name</span></a>
                 </AuthorizeView>
                 <button type="button" disabled="@signingOut" @onclick="SignOutAsync" class="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-100"><UiIcon Name="logout" /><span>Sign out</span></button>
             </div>
         </header>
-        <main id="editorial-content" class="mx-auto max-w-screen-2xl p-4 sm:p-6 lg:p-8">@Body</main>
+        <main id="editorial-content" class="kw-admin-content" tabindex="0" aria-label="Management content">@Body</main>
     </div>
     <ToastHost />
 </div>
@@ -66,9 +46,14 @@
     private readonly CancellationTokenSource stop = new();
     private bool signingOut, collapsed, mobileOpen;
     private bool CollapsedDesktop => collapsed && !mobileOpen;
-    private string SidebarClass => "fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-950 text-white transition-transform lg:translate-x-0 " +
-        (mobileOpen ? "translate-x-0 " : "-translate-x-full ") + (collapsed ? "lg:w-[72px]" : "lg:w-64");
-    private string ContentClass => "min-w-0 transition-[padding] " + (collapsed ? "lg:pl-[72px]" : "lg:pl-64");
+    private string SidebarClass => "kw-admin-sidebar fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-white lg:translate-x-0 lg:visible "+(mobileOpen?"translate-x-0 visible ":"-translate-x-full invisible ")+(collapsed?"lg:w-[72px]":"lg:w-60");
+    private string ContentClass => "kw-admin-main "+(collapsed?"lg:pl-[72px]":"lg:pl-60");
+    private string PageLabel=>Navigation.ToBaseRelativePath(Navigation.Uri).Split('?','#')[0].Trim('/').Split('/').LastOrDefault() switch
+    {
+        "dashboard"=>"Dashboard","news"=>"News articles","create"=>"Create article","news-approval"=>"Approval queue","media"=>"Media library",
+        "accounts"=>"Social accounts","posts"=>"Social posts","analytics"=>"Analytics & reports","advertisements"=>"Advertisements","integration"=>"Integration",
+        "users"=>"Staff users","regions"=>"Regions","categories"=>"News categories","settings"=>"Website settings","profile"=>"My profile","password"=>"Change password",_=>"Editorial workspace"
+    };
     protected override void OnInitialized()
     {
         Navigation.LocationChanged += OnLocationChanged;

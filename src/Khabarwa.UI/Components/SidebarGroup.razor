@@ -1,0 +1,5 @@
+<section class="kw-sidebar-group">
+    @if(!Collapsed){<button type="button" class="kw-sidebar-group-label" aria-expanded="@(expanded?"true":"false")" @onclick="()=>expanded=!expanded"><span>@Label</span><svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="@(expanded?"m6 15 6-6 6 6":"m6 9 6 6 6-6")"/></svg></button>}
+    @if(Collapsed||expanded){<div class="space-y-0.5">@ChildContent</div>}
+</section>
+@code{[Parameter,EditorRequired]public string Label{get;set;}="";[Parameter]public bool Collapsed{get;set;}[Parameter]public RenderFragment? ChildContent{get;set;}private bool expanded=true;}

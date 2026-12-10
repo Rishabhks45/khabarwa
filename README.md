@@ -155,3 +155,6 @@ Mobile bottom navigation, compact logo/search and district bar, active category 
 
 ### Article reader redesign
 Responsive typography, three font sizes, client-side reading progress, estimated reading time, compact sharing, published/updated timestamps, breadcrumb links, related compact stories, matched skeleton and correction notices in both WASM and initial SEO HTML. Translation remains opt-in, correction notices display in their original language. Progress is local to the article viewport and no new analytics events are sent. No database changes.
+
+### Elvorysa-inspired admin design
+Reference: Elvorysa WebServer AdminLayout and portal CSS at commit 4e51b7f. Khabarwa retains its own branding, authorization and route structure. Light 240/72px sidebar, collapsible navigation groups, 62px toolbar, independently scrolling workspace and menu, compact metrics and API-backed dashboard chart/top articles. No backend or database changes. No Elvorysa dependencies copied.

@@ -46,3 +46,24 @@ html { font-family:system-ui,"Nirmala UI","Noto Sans Devanagari",sans-serif; }
 .kw-article-body{line-height:1.95;max-width:76ch;overflow-wrap:anywhere;}.kw-article-body p{margin-block:0 1em;}.kw-article-body h2{font-size:1.25em;line-height:1.45;margin-block:1.4em .65em;}
 .kw-reader-toolbar{top:0;}
 @media(max-width:639px){.kw-reading-size-0{font-size:15px;}.kw-reading-size-1{font-size:18px;}.kw-reading-size-2{font-size:21px;}.kw-reader-button{min-height:38px;}.kw-reader-toolbar{position:static;}}
+
+/* Elvorysa-inspired editorial workspace: light rail, independent scroll regions. */
+.kw-admin-shell{height:100dvh;min-height:0;overflow:hidden;background:#f7f8fa;color:#172033}
+.kw-admin-sidebar{height:100dvh;min-height:0;border-right:1px solid #e3e7ed;overflow:hidden;transition:width .18s,transform .18s;}
+.kw-admin-brand{height:62px;flex:0 0 auto;border-bottom:1px solid #edf0f3}
+.kw-admin-role{margin:12px 12px 2px;padding:8px 10px;border-radius:7px;background:#fef2f2;color:#991b1b;font-size:12px;font-weight:600}
+.kw-admin-menu{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:8px;scrollbar-width:thin;scrollbar-color:#cbd5e1 transparent}
+.kw-sidebar-group{margin-top:14px}
+.kw-sidebar-group-label{display:flex;width:100%;align-items:center;justify-content:space-between;padding:6px 9px;color:#8993a4;font-size:10px;font-weight:700;letter-spacing:.08em}
+.kw-sidebar-link{display:flex;min-height:38px;gap:9px;align-items:center;padding:8px 10px;border-radius:7px;color:#475569;font-size:13px;font-weight:500;text-decoration:none}
+.kw-sidebar-link:hover,.kw-sidebar-active{background:#fef2f2;color:#b91c1c}
+.kw-sidebar-active{font-weight:650}
+.kw-sidebar-collapsed{justify-content:center;padding-inline:0}
+.kw-admin-switch{flex:0 0 auto;border-top:1px solid #edf0f3;padding:8px}
+.kw-admin-main{display:flex;flex-direction:column;min-width:0;height:100%;transition:padding-left .18s}
+.kw-admin-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:62px;flex:0 0 auto;background:white;border-bottom:1px solid #e3e7ed;padding:8px 20px}
+.kw-admin-content{width:100%;max-width:1600px;margin:0 auto;min-width:0;min-height:0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain;padding:20px;scrollbar-width:thin}
+.kw-metric-icon{display:grid;place-items:center;width:36px;height:36px;flex-shrink:0;border-radius:9px;background:#f1f5f9;color:#475569}
+.kw-metric-blue{background:#eff6ff;color:#1d4ed8}.kw-metric-green{background:#ecfdf5;color:#047857}.kw-metric-violet{background:#f5f3ff;color:#6d28d9}.kw-metric-red{background:#fef2f2;color:#b91c1c}
+@media(max-width:1023px){.kw-admin-top{padding:8px 12px}.kw-admin-content{padding:16px}}
+@media(max-width:639px){.kw-admin-top{gap:6px}.kw-admin-content{padding:12px}}
