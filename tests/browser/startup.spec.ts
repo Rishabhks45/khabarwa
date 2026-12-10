@@ -122,6 +122,7 @@ test('admin dashboard shows API metrics and responsive navigation', async ({ pag
   await expect(page.getByRole('heading', { name: 'My profile' })).toBeVisible();
   await expect(page.getByText('admin@example.test', { exact: true })).toBeVisible();
   await page.getByLabel('Display name').fill('Updated Admin');
+  await expect(page.getByRole('button',{name:'Save profile'})).toBeEnabled();
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.getByRole('heading', { name: 'Updated Admin' })).toBeVisible();
   await expect(page.getByText('Profile updated.', { exact: true })).toBeVisible();
@@ -371,4 +372,35 @@ test('authentication layout supports mobile password visibility and recovery nav
   await expect(page.getByRole('heading',{name:'Forgot password'})).toBeVisible();
   await page.getByRole('link',{name:'Back to sign in'}).click();
   await expect(page).toHaveURL(/\/login$/);
+});
+
+
+test('media library shows authenticated thumbnails, crop presets and protected deletion', async ({page})=>{
+  const user={id:'a12b34c5-1234-4321-9876-123456789abc',email:'admin@example.test',displayName:'Admin',role:'SuperAdmin'};
+  const session={accessToken:'test-admin-access',refreshToken:'test-admin-refresh',accessTokenExpiresAt:new Date(Date.now()+900000).toISOString(),user};
+  const id='00000000-0000-4000-9000-000000000010';
+  const image={id,originalName:'bihar.webp',altText:'Bihar newsroom',credit:'Staff',rightsNote:'Own image',contentType:'image/webp',width:1600,height:900,sizeBytes:2048,createdAt:new Date().toISOString(),isReferenced:true};
+  await page.route('**/api/v1/auth/login',r=>r.fulfill({json:session}));
+  await page.route('**/api/v1/editorial/overview',r=>r.fulfill({json:{states:1,divisions:9,districts:38,categories:14,activeStaff:1,inactiveStaff:0}}));
+  await page.route('**/api/v1/admin/analytics?days=*',r=>r.fulfill({json:{from:'2026-12-05',through:'2026-12-11',views:0,viewedArticles:0,publishedArticles:0,aiSubmissions:0,ingestionSuccesses:0,ingestionFailures:0,socialPublications:0,daily:[],categories:[],districts:[],topArticles:[],adSenseConfigured:false,adSenseEnabled:false,adSenseRevenue:null}}));
+  await page.route('**/api/v1/editorial/media?*',r=>r.fulfill({json:{items:[image],total:1,page:1,pageSize:20}}));
+  const pixel=Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA==','base64');
+  let thumbnails=0;
+  await page.route('**/api/v1/editorial/media/'+id+'/thumbnail',r=>{expect(r.request().headers().authorization).toBe('Bearer test-admin-access');thumbnails++;return r.fulfill({contentType:'image/webp',body:pixel});});
+  await page.route('**/api/v1/editorial/media/'+id+'/content',r=>r.fulfill({contentType:'image/webp',body:pixel}));
+  await page.goto('/login');await page.getByLabel('Email address').fill(user.email);await page.getByLabel('Password',{exact:true}).fill('test-password');await page.getByRole('button',{name:'Sign in'}).click();
+  await page.getByRole('navigation',{name:'Editorial navigation'}).getByRole('link',{name:'Media library'}).click();
+  await expect(page.getByText('bihar.webp',{exact:true})).toBeVisible();
+  await expect(page.locator('.kw-media-card img')).toHaveAttribute('src',/^data:image\/webp;base64,/);
+  expect(thumbnails).toBe(1);
+  await expect(page.getByRole('button',{name:'Delete unused'})).toBeDisabled();
+  await page.getByRole('button',{name:'Crop copy'}).click();
+  const dialog=page.getByRole('dialog',{name:'Crop image copy'});
+  await dialog.getByRole('button',{name:'1:1',exact:true}).click();
+  await expect(dialog.getByLabel('Width (px)')).toHaveValue('900');
+  await expect(dialog.getByLabel('Height (px)')).toHaveValue('900');
+  await dialog.getByRole('button',{name:'Close dialog'}).click();
+  await page.getByRole('button',{name:'Upload image',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'Upload image'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Upload',exact:true})).toBeDisabled();
 });

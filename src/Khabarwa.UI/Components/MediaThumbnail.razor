@@ -1,0 +1,26 @@
+@inject EditorialApiClient Api
+@implements IDisposable
+<div class="@($"relative overflow-hidden bg-slate-100 {Class}")">
+    @if(src is not null){<img src="@src" alt="@Alt" class="h-full w-full object-cover"/>}
+    else if(loading){<div class="absolute inset-0 animate-pulse bg-slate-200" aria-hidden="true"></div>}
+    else{<div class="absolute inset-0 grid place-items-center text-slate-400" aria-label="Thumbnail unavailable"><UiIcon Name="image"/></div>}
+</div>
+@code{
+    [Parameter,EditorRequired]public Guid Id{get;set;}
+    [Parameter]public string Alt{get;set;}="";
+    [Parameter]public string Class{get;set;}="aspect-video w-full";
+    private static readonly SemaphoreSlim Gate=new(4);
+    private CancellationTokenSource? request;
+    private Guid? loaded;
+    private string? src;
+    private bool loading;
+    protected override async Task OnParametersSetAsync()
+    {
+        if(loaded==Id)return;
+        request?.Cancel();request?.Dispose();request=new();var ct=request.Token;var id=Id;loaded=id;src=null;loading=true;
+        try{await Gate.WaitAsync(ct);try{var value=await Api.GetMediaThumbnailAsync(id,ct);if(!ct.IsCancellationRequested)src=value;}finally{Gate.Release();}}
+        catch(Exception ex)when(ex is HttpRequestException or InvalidOperationException or OperationCanceledException){}
+        finally{if(!ct.IsCancellationRequested)loading=false;}
+    }
+    public void Dispose(){request?.Cancel();request?.Dispose();}
+}

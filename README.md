@@ -167,3 +167,6 @@ Dedicated responsive AuthLayout for login, forgot and reset password; shared pas
 
 ### Editorial composer redesign
 Live headline, summary, slug, SEO and caption counters; safe selection-aware line formatting, original article preview, explicit source counts, and featured-image picker in a modal drawer with server paging. Existing article save, classification, permissions and approval contracts remain unchanged. The editor deliberately uses the existing safe text markers, not arbitrary HTML or a full WYSIWYG document format. Upload still opens the media library in a separate tab; list thumbnails are not fetched automatically. No schema changes.
+
+### Media library refinement
+Authenticated WebP thumbnails use the existing private thumbnail endpoint with a shared four-request concurrency cap. Grid cards, upload drawer and bounded local file preview, metadata view, centered crop ratio presets and precise pixel inputs, shared pagination, and existing reference protection are supported. Crop still saves a separate copy. Ratio presets are not a drag-to-resize cropper. No schema changes or public access to private images. Browser coverage checks protected thumbnails, crop preset and disabled deletion. Profile name now updates on input to avoid a disabled save button swallowing the first click.

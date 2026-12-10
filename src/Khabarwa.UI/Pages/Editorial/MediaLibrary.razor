@@ -7,29 +7,42 @@
 @implements IDisposable
 
 <PageTitle>Media Library | Khabarwa</PageTitle>
-<h1 class="text-2xl font-bold">Media library</h1>
-<p class="mt-1 text-sm text-slate-600">Private editorial images. JPEG, PNG or WebP; up to 5 MiB.</p>
-<section class="mt-5 space-y-3 rounded-xl border bg-white p-5">
-    <h2 class="font-semibold">Upload image</h2>
-    <InputFile OnChange="ChooseFile" accept="image/jpeg,image/png,image/webp" disabled="@busy" />
-    <label class="block text-sm">Alt text<input @bind="alt" maxlength="300" class="mt-1 block w-full rounded border p-2" /></label>
-    <label class="block text-sm">Photo credit<input @bind="credit" maxlength="300" class="mt-1 block w-full rounded border p-2" /></label>
-    <label class="block text-sm">Rights / license note<input @bind="rights" maxlength="500" class="mt-1 block w-full rounded border p-2" /></label>
-    <button type="button" disabled="@(busy || file is null)" @onclick="UploadAsync" class="rounded-lg bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Upload</button>
-</section>
-@if (error is not null) { <p role="alert" class="mt-3 text-sm text-red-700">@error</p> }
-<div class="mt-5 flex gap-2"><input aria-label="Search media" @bind="search" placeholder="Name or alt text" class="min-w-0 flex-1 rounded border p-2" /><button disabled="@busy" @onclick="SearchAsync" class="rounded border px-3">Search</button></div>
-@if (busy) { <div class="mt-5 h-24 animate-pulse rounded bg-slate-200" aria-label="Loading media"></div> }
-<label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="unusedOnly" @bind:after="SearchAsync" disabled="@busy" /> Unused images only</label>
-<div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-    @foreach (var item in data?.Items ?? [])
-    {
-        <article @key="item.Id" class="rounded-xl border bg-white p-4"><p class="break-all font-medium">@item.OriginalName</p><p class="mt-1 text-sm text-slate-600">@item.AltText</p><p class="text-xs text-slate-500">@item.Width × @item.Height · @item.SizeBytes bytes</p><p class="mt-2 text-xs text-slate-500">@(item.IsReferenced?"Referenced by article/history":"Unused")</p><div class="mt-2 flex flex-wrap gap-3"><button disabled="@busy" @onclick="() => PreviewAsync(item)" class="text-sm font-medium text-red-700">Preview</button><button disabled="@busy" @onclick="() => OpenCropAsync(item)" class="text-sm font-medium text-slate-700">Crop copy</button><button disabled="@(busy || item.IsReferenced)" @onclick="() => deleteId=item.Id" class="text-sm text-red-700 disabled:opacity-40">Delete unused</button></div></article>
-    }
-</div>
-@if (data is not null) { <div class="mt-4 flex gap-3 text-sm"><button disabled="@(busy || page <= 1)" @onclick="PreviousAsync">Previous</button><span>@data.Total images · Page @(page)</span><button disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="NextAsync">Next</button></div> }
+<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Editorial assets</p><h1 class="mt-1 text-2xl font-bold">Media library</h1><p class="mt-1 text-sm text-slate-600">Manage images for news articles and social posts.</p></div><button type="button" disabled="@busy" @onclick="OpenUpload" class="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><UiIcon Name="plus"/> Upload image</button></div>
+@if(error is not null){<p role="alert" class="kw-auth-alert mt-4">@error</p>}
+<div class="kw-table-toolbar mt-5 flex flex-wrap gap-3"><input aria-label="Search media" @bind="search" placeholder="Search name or alt text" class="kw-filter-input min-w-0 flex-1"/><button type="button" disabled="@busy" @onclick="SearchAsync" class="kw-secondary-button">Search</button><label class="flex items-center gap-2 text-sm"><input type="checkbox" @bind="unusedOnly" @bind:after="SearchAsync" disabled="@busy"/> Unused images only</label><span class="ml-auto text-xs text-slate-500">@(data?.Total.ToString("N0")??"—") images</span></div>
+@if(loading){<div role="status" aria-label="Loading media" class="kw-media-grid mt-4">@for(var i=0;i<6;i++){<div class="overflow-hidden rounded-xl border bg-white"><div class="aspect-video animate-pulse bg-slate-200"></div><div class="space-y-3 p-4"><div class="h-4 w-3/4 animate-pulse rounded bg-slate-200"></div><div class="h-3 w-1/2 animate-pulse rounded bg-slate-100"></div><div class="h-8 animate-pulse rounded bg-slate-100"></div></div></div>}</div>}
+else if(data is null||data.Items.Count==0){<div class="kw-media-empty mt-5"><UiIcon Name="image"/><p class="font-semibold">@(data is null?"Media unavailable":"No images found")</p><p class="text-xs text-slate-500">@(data is null?"Try refreshing the library.":"Upload an image or change your filters.")</p><button type="button" disabled="@busy" @onclick="SearchAsync" class="kw-secondary-button">Refresh</button></div>}
+else
+{
+    <div class="kw-media-grid mt-4">
+        @foreach(var item in data.Items)
+        {
+            <article @key="item.Id" class="kw-media-card">
+                <button type="button" aria-label="@($"Preview {item.OriginalName}")" disabled="@busy" @onclick="()=>PreviewAsync(item)" class="relative block w-full overflow-hidden bg-slate-100 text-left"><MediaThumbnail Id="@item.Id" Alt="@item.AltText"/><span class="absolute bottom-2 right-2 rounded bg-slate-900/75 px-2 py-1 text-[10px] font-medium text-white">WEBP</span></button>
+                <div class="min-w-0 p-4"><div class="flex items-start justify-between gap-2"><p class="min-w-0 truncate font-semibold text-slate-900" title="@item.OriginalName">@item.OriginalName</p><span class="shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold @(item.IsReferenced?"bg-amber-50 text-amber-800":"bg-emerald-50 text-emerald-800")">@(item.IsReferenced?"Referenced":"Unused")</span></div><p class="mt-2 line-clamp-2 min-h-10 text-xs leading-5 text-slate-600">@item.AltText</p><p class="mt-2 text-xs text-slate-500">@item.Width × @item.Height px · @FormatSize(item.SizeBytes)</p><div class="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3"><button type="button" disabled="@busy" @onclick="()=>PreviewAsync(item)" class="kw-secondary-button">Preview</button><button type="button" disabled="@busy" @onclick="()=>OpenCropAsync(item)" class="kw-secondary-button">Crop copy</button><button type="button" disabled="@(busy||item.IsReferenced)" title="@(item.IsReferenced?"Referenced by article or history":"Delete unused image")" @onclick="()=>deleteId=item.Id" class="kw-secondary-button text-red-700">Delete unused</button></div></div>
+            </article>
+        }
+    </div>
+    <div class="mt-4 rounded-xl border bg-white"><TablePager Page="@data.Page" PageSize="@data.PageSize" Total="@data.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/></div>
+}
+<UiDialog Open="@uploadOpen" OpenChanged="CloseUpload" Title="Upload image" Drawer="true" Busy="@busy">
+    <div class="space-y-4">
+        <p class="text-xs text-slate-500">JPEG, PNG or WebP · Maximum 5 MiB. Provide alt text and confirm image usage rights.</p>
+        <div class="kw-media-upload-zone">
+            @if(uploadPreview is not null){<img src="@uploadPreview" alt="Selected file preview" class="max-h-56 w-full rounded-lg object-contain"/>}
+            else{<UiIcon Name="image"/><p class="font-semibold">Choose an image</p>}
+            <InputFile @key="uploadInputKey" id="media-upload" OnChange="ChooseFile" accept="image/jpeg,image/png,image/webp" disabled="@busy" class="block w-full min-w-0 text-xs"/>
+            @if(file is not null){<p class="break-all text-xs text-slate-600">@file.Name · @FormatSize(file.Size)</p>}
+        </div>
+        <label class="kw-field-label">Alt text<input @bind="alt" maxlength="300" disabled="@busy" class="kw-auth-input mt-1" placeholder="Describe what the image shows"/></label>
+        <label class="kw-field-label">Photo credit<input @bind="credit" maxlength="300" disabled="@busy" class="kw-auth-input mt-1" placeholder="Photographer or source"/></label>
+        <label class="kw-field-label">Rights / license note<textarea @bind="rights" maxlength="500" disabled="@busy" rows="3" class="kw-auth-input mt-1" placeholder="Permission, license or own image"></textarea></label>
+        @if(uploadError is not null){<p role="alert" class="kw-auth-alert">@uploadError</p>}
+        <button type="button" disabled="@(busy||file is null)" @onclick="UploadAsync" class="kw-auth-submit">@(busy?"Uploading…":"Upload")</button>
+    </div>
+</UiDialog>
 <UiDialog Open="@showPreview" OpenChanged="ClosePreview" Title="Image preview">
-    @if (preview is not null) { <img src="@preview" alt="@previewAlt" class="max-h-[60vh] w-full object-contain" /> }
+    @if(preview is not null&&previewItem is { } selected){<img src="@preview" alt="@selected.AltText" class="max-h-[48vh] w-full rounded-lg bg-slate-100 object-contain"/><dl class="mt-4 grid gap-3 text-sm"><div><dt class="text-xs text-slate-500">Filename</dt><dd class="break-all font-semibold">@selected.OriginalName</dd></div><div><dt class="text-xs text-slate-500">Dimensions / size</dt><dd>@selected.Width × @selected.Height px · @FormatSize(selected.SizeBytes)</dd></div><div><dt class="text-xs text-slate-500">Alt text</dt><dd class="break-words">@selected.AltText</dd></div><div><dt class="text-xs text-slate-500">Credit</dt><dd class="break-words">@selected.Credit</dd></div><div><dt class="text-xs text-slate-500">Rights / license</dt><dd class="break-words">@selected.RightsNote</dd></div></dl>}
 </UiDialog>
 <UiDialog Open="@(cropItem is not null)" OpenChanged="CloseCrop" Title="Crop image copy" Busy="@busy">
     @if(cropItem is not null)
@@ -39,6 +52,7 @@
         {
             <div class="relative mt-3 overflow-hidden bg-slate-100"><img src="@cropPreview" alt="@cropItem.AltText" class="block h-auto w-full" /><div aria-hidden="true" class="pointer-events-none absolute border-2 border-red-600 bg-white/10" style="@CropStyle"></div></div>
         }
+        <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Crop aspect ratio"><button type="button" disabled="@busy" @onclick="()=>SetRatio(0,0)" class="kw-secondary-button">Original</button><button type="button" disabled="@busy" @onclick="()=>SetRatio(1,1)" class="kw-secondary-button">1:1</button><button type="button" disabled="@busy" @onclick="()=>SetRatio(16,9)" class="kw-secondary-button">16:9</button><button type="button" disabled="@busy" @onclick="()=>SetRatio(4,3)" class="kw-secondary-button">4:3</button><button type="button" disabled="@busy" @onclick="()=>SetRatio(4,5)" class="kw-secondary-button">4:5</button></div>
         <div class="mt-3 grid grid-cols-2 gap-2">
             <label class="text-sm">X (px)<input type="number" min="0" @bind="cropX" @bind:event="oninput" class="block w-full rounded border p-2"/></label>
             <label class="text-sm">Y (px)<input type="number" min="0" @bind="cropY" @bind:event="oninput" class="block w-full rounded border p-2"/></label>
@@ -46,6 +60,7 @@
             <label class="text-sm">Height (px)<input type="number" min="1" @bind="cropHeight" @bind:event="oninput" class="block w-full rounded border p-2"/></label>
         </div>
         @if(cropError is not null){<p role="alert" class="mt-2 text-sm text-red-700">@cropError</p>}
+        @if(!ValidCrop){<p role="status" class="mt-2 text-xs text-red-700">Crop must stay within original image dimensions.</p>}
         <button disabled="@(busy || !ValidCrop)" @onclick="CropAsync" class="mt-3 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Save cropped copy</button>
     }
 </UiDialog>
@@ -57,7 +72,11 @@
     private readonly CancellationTokenSource stop = new();
     private IBrowserFile? file;
     private MediaPage? data;
-    private string alt="", credit="", rights="", search="", previewAlt="";
+    private string alt="", credit="", rights="", search="";
+    private string? uploadPreview,uploadError;
+    private bool uploadOpen,loading;
+    private int uploadInputKey;
+    private MediaItem? previewItem;
     private string? error, preview;
     private bool busy, showPreview, unusedOnly;
     private MediaItem? cropItem;
@@ -69,13 +88,34 @@
     private string CropStyle=>!ValidCrop?"display:none":FormattableString.Invariant($"left:{100d*cropX/cropItem!.Width}%;top:{100d*cropY/cropItem.Height}%;width:{100d*cropWidth/cropItem.Width}%;height:{100d*cropHeight/cropItem.Height}%");
     private int page=1;
     protected override Task OnInitializedAsync() => LoadAsync();
-    private void ChooseFile(InputFileChangeEventArgs e) { file=e.File; error=null; }
+    private static string FormatSize(long bytes)=>bytes>=1048576?$"{bytes/1048576d:F1} MiB":$"{bytes/1024d:F1} KiB";
+    private void OpenUpload(){uploadOpen=true;uploadError=null;}
+    private void CloseUpload(bool open){if(!open&&!busy){uploadOpen=false;ResetUpload();}}
+    private void ResetUpload(){file=null;uploadPreview=uploadError=null;alt=credit=rights="";uploadInputKey++;}
+    private async Task ChooseFile(InputFileChangeEventArgs e)
+    {
+        file=null;uploadPreview=uploadError=null;
+        var selected=e.File;
+        if(selected.Size is <1 or >5242880||selected.ContentType is not ("image/jpeg" or "image/png" or "image/webp")){uploadError="Choose a JPEG, PNG or WebP image up to 5 MiB.";return;}
+        busy=true;
+        try{await using var stream=selected.OpenReadStream(5242880,stop.Token);using var buffer=new MemoryStream();await stream.CopyToAsync(buffer,stop.Token);uploadPreview=$"data:{selected.ContentType};base64,{Convert.ToBase64String(buffer.ToArray())}";file=selected;}
+        catch(Exception ex)when(ex is IOException or InvalidOperationException or OperationCanceledException){uploadError="Could not read the selected file.";}
+        finally{busy=false;}
+    }
+    private void SetRatio(int w,int h)
+    {
+        if(cropItem is not { } item)return;
+        if(w==0||h==0){cropX=cropY=0;cropWidth=item.Width;cropHeight=item.Height;return;}
+        var units=Math.Min(item.Width/w,item.Height/h);
+        if(units<1){cropError="The image is too small for this aspect ratio.";return;}
+        cropWidth=units*w;cropHeight=units*h;cropX=(item.Width-cropWidth)/2;cropY=(item.Height-cropHeight)/2;cropError=null;
+    }
     private async Task LoadAsync()
     {
-        busy=true;
+        busy=true;loading=true;error=null;
         try { data=await Api.ListMediaAsync(search,page,stop.Token,unusedOnly); }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException) { error="Could not load media."; }
-        finally { busy=false; }
+        finally { busy=false;loading=false; }
     }
     private Task SearchAsync() { page=1; return LoadAsync(); }
     private Task PreviousAsync() { page--; return LoadAsync(); }
@@ -83,26 +123,26 @@
     private async Task UploadAsync()
     {
         if (busy || file is null) return;
-        if (file.Size > 5*1024*1024 || string.IsNullOrWhiteSpace(alt) || string.IsNullOrWhiteSpace(rights)) { error="Choose an image up to 5 MiB and provide alt text and rights information."; return; }
-        busy=true; error=null;
+        if (file.Size > 5*1024*1024 || string.IsNullOrWhiteSpace(alt) || string.IsNullOrWhiteSpace(rights)) { uploadError="Choose an image up to 5 MiB and provide alt text and rights information."; return; }
+        busy=true; uploadError=null;
         try
         {
             await using var stream=file.OpenReadStream(5*1024*1024,stop.Token);
             await Api.UploadMediaAsync(stream,file.Name,alt,credit,rights,stop.Token);
-            file=null; alt=credit=rights=""; page=1; search="";
+            ResetUpload();uploadOpen=false;page=1;search="";unusedOnly=false;
             Toasts.Success("Image uploaded."); await LoadAsync();
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or OperationCanceledException) { error="Upload failed. Check the image format, dimensions and metadata."; }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or OperationCanceledException) { uploadError="Upload failed. Check the image format, dimensions and metadata."; }
         finally { busy=false; }
     }
     private async Task PreviewAsync(MediaItem item)
     {
         busy=true; error=null;
-        try { preview=await Api.GetMediaPreviewAsync(item.Id,stop.Token); previewAlt=item.AltText; showPreview=true; }
+        try { preview=await Api.GetMediaPreviewAsync(item.Id,stop.Token); previewItem=item; showPreview=true; }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException) { error="Could not load preview."; }
         finally { busy=false; }
     }
-    private void ClosePreview(bool open) { showPreview=open; if (!open) preview=null; }
+    private void ClosePreview(bool open) { showPreview=open; if (!open){preview=null;previewItem=null;} }
     private async Task OpenCropAsync(MediaItem item)
     {
         busy=true;cropError=null;cropPreview=null;

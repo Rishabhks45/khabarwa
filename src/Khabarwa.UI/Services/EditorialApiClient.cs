@@ -132,9 +132,11 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         using var response=await http.SendAsync(request,ct);
         response.EnsureSuccessStatusCode();
     }
-    public async Task<string> GetMediaPreviewAsync(Guid id, CancellationToken ct)
+    public Task<string> GetMediaThumbnailAsync(Guid id,CancellationToken ct)=>ReadMediaImageAsync(id,"thumbnail",ct);
+    public Task<string> GetMediaPreviewAsync(Guid id,CancellationToken ct)=>ReadMediaImageAsync(id,"content",ct);
+    private async Task<string> ReadMediaImageAsync(Guid id,string variant,CancellationToken ct)
     {
-        using var request = await RequestAsync(HttpMethod.Get, $"api/v1/editorial/media/{id}/content", ct);
+        using var request = await RequestAsync(HttpMethod.Get, $"api/v1/editorial/media/{id}/{variant}", ct);
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentType?.MediaType != "image/webp") throw new InvalidOperationException("Invalid media response.");
