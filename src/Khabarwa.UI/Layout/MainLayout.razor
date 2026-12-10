@@ -13,7 +13,17 @@
             <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6"><span>बिहार की स्थानीय खबरें</span><div class="flex items-center gap-3"><ThemeSwitcher Hindi="true" OnDarkSurface="true"/><a href="login" class="text-slate-200 hover:text-white">संपादकीय लॉगिन</a></div></div>
         </div>
         <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-5">
-            <a href="/" aria-label="खबरवा होम" class="flex items-center gap-3"><span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-700 text-2xl font-black text-white sm:size-12 sm:text-3xl">ख</span><span><span class="block break-words text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">@profile.BrandName</span><span class="block text-xs font-medium text-red-700">@profile.Tagline</span></span></a>
+            <a href="/" aria-label="@($"{profile.BrandName} होम")" class="kw-public-brand flex min-w-0 max-w-full items-center gap-3">
+                @if (profile.BrandName == SiteProfile.Default.BrandName)
+                {
+                    <BrandLogo />
+                }
+                else
+                {
+                    <BrandLogo MarkOnly="true" />
+                    <span class="min-w-0 break-words text-2xl font-black text-slate-950">@profile.BrandName</span>
+                }
+            </a>
             <form role="search" class="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1 sm:max-w-sm" @onsubmit="Search" @onsubmit:preventDefault><div class="relative min-w-0 flex-1"><svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input type="search" aria-label="खबर खोजें" maxlength="200" @bind="search" placeholder="खबर खोजें..." class="w-full min-w-0 rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm focus:bg-white"/></div><button type="submit" class="min-h-10 shrink-0 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-700">खोजें</button></form>
         </div>
         <nav class="border-t border-slate-200 bg-red-700 text-white" aria-label="मुख्य नेविगेशन">
@@ -42,7 +52,20 @@
     <footer class="mt-10 bg-slate-950 px-4 py-10 text-slate-200 sm:px-6">
         <div class="mx-auto max-w-7xl">
             <div class="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-                <div><a href="/" class="flex items-center gap-2 text-2xl font-black text-white"><span class="flex size-9 items-center justify-center rounded bg-red-700 text-xl">ख</span>@profile.BrandName</a><p class="mt-3 text-sm leading-7 text-slate-400">@profile.Tagline</p></div>
+                <div>
+                    <a href="/" aria-label="@($"{profile.BrandName} होम")" class="flex min-w-0 items-center gap-2">
+                        @if (profile.BrandName == SiteProfile.Default.BrandName)
+                        {
+                            <BrandLogo OnDarkSurface="true" />
+                        }
+                        else
+                        {
+                            <BrandLogo MarkOnly="true" OnDarkSurface="true" />
+                            <span class="min-w-0 break-words text-2xl font-black text-white">@profile.BrandName</span>
+                        }
+                    </a>
+                    <p class="mt-3 text-sm leading-7 text-slate-400">@profile.Tagline</p>
+                </div>
                 <div><h2 class="text-sm font-semibold text-white">खबरें</h2><div class="mt-3 grid gap-2 text-sm text-slate-300"><a href="latest">ताज़ा खबरें</a><a href="breaking">ब्रेकिंग</a><a href="trending">चर्चित खबरें</a><a href="local-news">स्थानीय खबरें</a></div></div>
                 <div><h2 class="text-sm font-semibold text-white">खबरवा के बारे में</h2><div class="mt-3 grid gap-2 text-sm text-slate-300"><a href="about">हमारे बारे में</a><a href="editorial-policy">संपादकीय प्रक्रिया</a><a href="contact">संपर्क</a>@foreach(var policy in policies){<a href="@policy">@PolicyLabel(policy)</a>}</div></div>
                 <div><h2 class="text-sm font-semibold text-white">जुड़ें</h2><div class="mt-3 grid gap-2 text-sm text-slate-300"><a href="login">संपादकीय लॉगिन</a>@if(!string.IsNullOrWhiteSpace(profile.FacebookUrl)){<a href="@profile.FacebookUrl" target="_blank" rel="noopener noreferrer">Facebook</a>}@if(!string.IsNullOrWhiteSpace(profile.InstagramUrl)){<a href="@profile.InstagramUrl" target="_blank" rel="noopener noreferrer">Instagram</a>}</div></div>

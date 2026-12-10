@@ -521,3 +521,29 @@ test('public grievance submission and private reference tracking',async({page})=
   await page.route('**/api/v1/grievances/track',r=>{expect(r.request().postDataJSON().reference).toBe(ref);return r.fulfill({json:{status:'InReview',createdAt:now,updatedAt:now}})});
   await page.goto('/grievances?article=audit-news');await expect(page.getByLabel('ईमेल',{exact:true})).toBeVisible();await page.getByLabel('ईमेल',{exact:true}).fill('reader@example.test');await page.getByLabel('विवरण',{exact:true}).fill('This is a correction request for the published story.');await page.getByRole('checkbox').check();await page.getByRole('button',{name:'शिकायत भेजें'}).click();await expect(page.getByLabel('Complaint reference')).toHaveValue(ref);await page.getByRole('button',{name:'स्थिति देखें',exact:true}).last().click();await page.getByRole('button',{name:'स्थिति देखें',exact:true}).last().click();await expect(page.getByText('InReview',{exact:true})).toBeVisible();expect(page.url()).not.toContain(ref);
 });
+
+test('approved branding loads in public light/dark themes, footer, and login', async ({page,request})=>{
+  await page.setViewportSize({width:375,height:812});
+  await page.goto('/');
+  const header=page.locator('.kw-public-brand');
+  const picker=page.getByRole('combobox',{name:'रंग थीम'});
+  await picker.selectOption('light');
+  const light=header.locator('img.kw-brand-logo__light');
+  await expect(light).toBeVisible();
+  await expect.poll(()=>light.evaluate((image: HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
+  expect((await light.boundingBox())?.width).toBeLessThan(240);
+  await picker.selectOption('dark');
+  const dark=header.locator('img.kw-brand-logo__dark');
+  await expect(light).toBeHidden();
+  await expect(dark).toBeVisible();
+  await expect.poll(()=>dark.evaluate((image: HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator('footer img.kw-brand-logo__dark')).toBeVisible();
+  await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute('href','brand/favicon.svg');
+  for (const [path,type] of [['favicon.svg','image/svg+xml'],['header.webp','image/webp']]) {
+    const response=await request.get('/brand/'+path);
+    expect(response.ok()).toBeTruthy();
+    expect(response.headers()['content-type']).toContain(type);
+  }
+  await page.goto('/login');
+  await expect(page.locator('.kw-auth-mobile-brand img.kw-brand-logo__dark')).toBeVisible();
+});

@@ -12,8 +12,14 @@
     <aside id="editorial-sidebar" class="@SidebarClass" aria-label="Editorial sidebar">
         <div class="kw-admin-brand flex items-center gap-3 px-3">
             <a href="/" class="flex min-w-0 flex-1 items-center gap-2" aria-label="Khabarwa home">
-                <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-700 text-xl font-bold text-white">ख</span>
-                <span class="@(CollapsedDesktop ? "sr-only" : "")"><span class="block text-xl font-bold text-slate-950">खबरवा</span><span class="block text-[10px] uppercase tracking-wider text-slate-500">Editorial workspace</span></span>
+                @if (CollapsedDesktop)
+                {
+                    <BrandLogo MarkOnly="true" />
+                }
+                else
+                {
+                    <span class="min-w-0"><BrandLogo /><span class="block text-[10px] uppercase tracking-wider text-slate-500">Editorial workspace</span></span>
+                }
             </a>
             <button type="button" aria-label="Close navigation" class="rounded p-2 text-slate-600 lg:hidden" @onclick="CloseMobile"><UiIcon Name="close" /></button>
         </div>

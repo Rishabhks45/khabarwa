@@ -1,0 +1,11 @@
+<span class="kw-brand-logo @(MarkOnly ? "kw-brand-logo--mark" : "") @(OnDarkSurface ? "kw-brand-logo--on-dark" : "")" aria-hidden="true">
+    <img class="kw-brand-logo__light" src="@(MarkOnly ? "brand/avatar.svg" : "brand/header.svg")" alt="" width="@LogoWidth" height="@LogoHeight" />
+    <img class="kw-brand-logo__dark" src="@(MarkOnly ? "brand/avatar-dark.svg" : "brand/header-dark.svg")" alt="" width="@LogoWidth" height="@LogoHeight" />
+</span>
+
+@code {
+    [Parameter] public bool MarkOnly { get; set; }
+    [Parameter] public bool OnDarkSurface { get; set; }
+    private int LogoWidth => MarkOnly ? 340 : 721;
+    private int LogoHeight => MarkOnly ? 340 : 191;
+}
