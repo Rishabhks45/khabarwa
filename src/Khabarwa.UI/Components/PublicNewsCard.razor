@@ -5,7 +5,7 @@
         @if(Item.FeaturedMediaId is Guid id)
         {
             <div class="relative overflow-hidden bg-slate-100">
-                <img src="@(Lead?Api.PublicImageUrl(id):Api.PublicThumbnailUrl(id))" alt="@(Item.ImageAlt ?? "")" loading="@(Lead?"eager":"lazy")" class="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-[1.025]" />
+                <img src="@(Lead?Api.PublicImageUrl(id):Api.PublicThumbnailUrl(id))" alt="@(Item.ImageAlt ?? "")" loading="@(Lead?"eager":"lazy")" decoding="async" fetchpriority="@(Lead?"high":"auto")" width="480" height="270" class="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-[1.025]" />
                 @if(Item.IsBreakingNews){<span class="absolute left-3 top-3 rounded-md bg-red-700 px-2.5 py-1 text-xs font-bold text-white">ब्रेकिंग</span>}
             </div>
         }

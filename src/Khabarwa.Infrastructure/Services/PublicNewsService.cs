@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Khabarwa.Infrastructure.Services;
 
-public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPublicNewsService
+public sealed class PublicNewsService(AppDbContext db, TimeProvider clock, MediaVariantCache? variants = null) : IPublicNewsService
 {
     private IQueryable<NewsArticle> Published()
     {
@@ -51,7 +51,7 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         var featured=await Cards(query.Where(x=>x.IsFeatured).OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(5)).ToListAsync(ct);
         var breaking=await Cards(query.Where(x=>x.IsBreakingNews).OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(8)).ToListAsync(ct);
         var latest=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(24)).ToListAsync(ct);
-        return new PublicHome(featured,breaking,latest,(await TrendingAsync(1,8,ct)).Items);
+        return new PublicHome(featured,breaking,latest,(await TrendingCoreAsync(1,8,false,ct)).Items);
     }
     public async Task<PublicNewsPage> ListAsync(string? categorySlug,string? districtSlug,string? search,bool breaking,int page,int pageSize,CancellationToken ct)
     {
@@ -70,6 +70,7 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         }
         if(breaking)query=query.Where(x=>x.IsBreakingNews);
         var total=await query.CountAsync(ct);
+        if(total==0||(long)(page-1)*pageSize>=total)return new PublicNewsPage([],total,page,pageSize);
         var rows=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
         return new PublicNewsPage(rows,total,page,pageSize);
     }
@@ -78,6 +79,7 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         page=Math.Clamp(page,1,100000);pageSize=Math.Clamp(pageSize,1,50);
         var query=Published().Where(x=>block?x.BlockId==id:x.SubdivisionId==id);
         var total=await query.CountAsync(ct);
+        if(total==0||(long)(page-1)*pageSize>=total)return new PublicNewsPage([],total,page,pageSize);
         var cards=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
         return new PublicNewsPage(cards,total,page,pageSize);
     }
@@ -90,11 +92,13 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         var query=Published().Where(x=>(x.DistrictId.HasValue && districts.Contains(x.DistrictId.Value))
             || db.NewsArticleDistricts.Any(link=>link.ArticleId==x.Id && districts.Contains(link.DistrictId)));
         var total=await query.CountAsync(ct);
+        if(total==0||(long)(page-1)*pageSize>=total)return new PublicNewsPage([],total,page,pageSize);
         var cards=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
         return new PublicNewsPage(cards,total,page,pageSize);
     }
 
-    public async Task<PublicNewsPage> TrendingAsync(int page,int pageSize,CancellationToken ct)
+    public Task<PublicNewsPage> TrendingAsync(int page,int pageSize,CancellationToken ct)=>TrendingCoreAsync(page,pageSize,true,ct);
+    private async Task<PublicNewsPage> TrendingCoreAsync(int page,int pageSize,bool count,CancellationToken ct)
     {
         page=Math.Clamp(page,1,100000);pageSize=Math.Clamp(pageSize,1,50);
         var day=DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromMinutes(330)).DateTime);
@@ -106,12 +110,14 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         var ranked=from a in Published() join v in counts on a.Id equals v.ArticleId
                    where v.Views>0
                    select new {a.Id,a.Slug,a.PublishedAt,v.Views};
-        var total=await ranked.CountAsync(ct);
+        var total=count?await ranked.CountAsync(ct):0;
+        if(count&&total==0)return new PublicNewsPage([],0,page,pageSize);
         var slugs=await ranked.OrderByDescending(x=>x.Views).ThenByDescending(x=>x.PublishedAt)
             .ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize).Select(x=>x.Slug).ToListAsync(ct);
+        if(slugs.Count==0)return new PublicNewsPage([],total,page,pageSize);
         var cards=await Cards(Published().Where(x=>slugs.Contains(x.Slug))).ToListAsync(ct);
         var bySlug=cards.ToDictionary(x=>x.Slug);
-        return new PublicNewsPage(slugs.Where(bySlug.ContainsKey).Select(x=>bySlug[x]).ToList(),total,page,pageSize);
+        return new PublicNewsPage(slugs.Where(bySlug.ContainsKey).Select(x=>bySlug[x]).ToList(),count?total:cards.Count,page,pageSize);
     }
     public async Task<bool> RecordViewAsync(string slug,CancellationToken ct)
     {
@@ -145,15 +151,21 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         return new PublicArticle(card,article.Content,article.SeoTitle,article.SeoDescription,article.EventAt,article.UpdatedAt,
             credit,article.Tags,sources,related,corrections,english);
     }
-    public async Task<MediaContent?> SocialImageAsync(Guid id,CancellationToken ct)
+    public Task<MediaContent?> SocialImageAsync(Guid id,CancellationToken ct)=>VariantAsync(id,true,ct);
+    public Task<MediaContent?> ThumbnailAsync(Guid id,CancellationToken ct)=>VariantAsync(id,false,ct);
+    private async Task<MediaContent?> VariantAsync(Guid id,bool social,CancellationToken ct)
     {
-        var image=await MediaAsync(id,ct);
-        return image is null?null:await MediaService.CreateSocialImageAsync(image,ct);
-    }
-    public async Task<MediaContent?> ThumbnailAsync(Guid id,CancellationToken ct)
-    {
-        var image=await MediaAsync(id,ct);
-        return image is null?null:await MediaService.CreateThumbnailAsync(image,ct);
+        // Media rows are immutable: cropping creates a separate ID. Never cache visibility.
+        if(variants?.Get(id,social) is { } cached)
+        {
+            var visible=await db.MediaFiles.AnyAsync(x=>x.Id==id&&Published().Any(a=>a.FeaturedMediaId==x.Id),ct);
+            return visible?cached:null;
+        }
+        var original=await MediaAsync(id,ct);
+        if(original is null)return null;
+        var result=social?await MediaService.CreateSocialImageAsync(original,ct):await MediaService.CreateThumbnailAsync(original,ct);
+        if(result is not null)variants?.Set(id,social,result);
+        return result;
     }
     public Task<MediaContent?> MediaAsync(Guid id,CancellationToken ct)=>
         db.MediaFiles.AsNoTracking().Where(x=>x.Id==id && Published().Any(a=>a.FeaturedMediaId==x.Id))

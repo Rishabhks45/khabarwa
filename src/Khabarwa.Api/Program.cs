@@ -4,6 +4,8 @@ using Khabarwa.Api.Auth;
 using Khabarwa.Api.Seo;
 using Khabarwa.Api.Security;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.ResponseCompression;
+using System.IO.Compression;
 using Microsoft.AspNetCore.Authentication;
 using Khabarwa.Infrastructure.Auth;
 using Khabarwa.Infrastructure.Data;
@@ -17,6 +19,13 @@ if (maintenance.Length > 1)
     throw new InvalidOperationException("Run one maintenance command at a time.");
 var builder = WebApplication.CreateBuilder(args.Except(maintenance).ToArray());
 builder.Services.AddProductionSecurity(builder.Configuration);
+builder.Services.AddResponseCompression(options=>
+{
+    options.EnableForHttps=true;
+    options.MimeTypes=ResponseCompressionDefaults.MimeTypes.Concat(["application/wasm","application/octet-stream"]);
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options=>options.Level=CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(options=>options.Level=CompressionLevel.Fastest);
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -116,6 +125,16 @@ if(app.Environment.IsProduction())app.UseHsts();
 app.UseSecurityHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+// Compress only selected public GET responses; auth, admin, grievance and integration
+// responses never pass through this branch, even over HTTPS.
+app.UseWhen(context=>HttpMethods.IsGet(context.Request.Method)&&
+    (context.Request.Path.StartsWithSegments("/_framework")||
+     context.Request.Path.StartsWithSegments("/css")||
+     context.Request.Path.StartsWithSegments("/js")||
+     context.Request.Path.StartsWithSegments("/api/v1/news")||
+     context.Request.Path.StartsWithSegments("/api/v1/masters")||
+     context.Request.Path.Equals(new PathString("/api/v1/homepage"))),
+    branch=>branch.UseResponseCompression());
 if(app.Configuration.GetValue<bool>("Seo:HostWasm"))
     app.UseStaticFiles();
 app.UseRouting();

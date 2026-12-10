@@ -184,6 +184,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasIndex("Slug").IsUnique();
             b.HasIndex("Fingerprint").IsUnique();
             b.HasIndex("Status", "UpdatedAt");
+            b.HasIndex("Status", "PublishedAt", "Id").IsDescending(false,true,false);
+            b.HasIndex("CategoryId", "Status", "PublishedAt", "Id").IsDescending(false,false,true,false);
             b.HasIndex("SubdivisionId");
             b.HasIndex("BlockId");
             b.HasIndex("FeaturedMediaId");

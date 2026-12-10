@@ -3,7 +3,7 @@
 <article class="min-w-0">
     <a href="@($"news/{Item.Slug}")" class="group flex min-w-0 items-start gap-3 py-4">
         <div class="min-w-0 flex-1"><p class="text-xs font-semibold text-red-700">@Item.Category</p><h3 class="mt-1 line-clamp-3 break-words text-[15px] font-bold leading-relaxed group-hover:text-red-700">@Item.Title</h3><time class="mt-2 block text-[11px] text-slate-500" datetime="@Item.PublishedAt.ToString("O")">@Item.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM, HH:mm") IST</time></div>
-        @if(Item.FeaturedMediaId is Guid id){<div class="w-24 shrink-0 overflow-hidden rounded-lg bg-slate-100"><img src="@Api.PublicThumbnailUrl(id)" alt="@(Item.ImageAlt??"")" loading="lazy" class="aspect-[4/3] w-full object-cover transition-transform group-hover:scale-105"/></div>}
+        @if(Item.FeaturedMediaId is Guid id){<div class="w-24 shrink-0 overflow-hidden rounded-lg bg-slate-100"><img src="@Api.PublicThumbnailUrl(id)" alt="@(Item.ImageAlt??"")" loading="lazy" decoding="async" width="96" height="72" class="aspect-[4/3] w-full object-cover transition-transform group-hover:scale-105"/></div>}
     </a>
 </article>
 @code{[Parameter,EditorRequired]public PublicNewsItem Item{get;set;}=default!;}

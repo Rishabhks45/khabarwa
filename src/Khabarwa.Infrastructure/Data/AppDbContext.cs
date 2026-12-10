@@ -146,6 +146,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(x => x.Slug).IsUnique();
             entity.HasIndex(x => x.Fingerprint).IsUnique();
             entity.HasIndex(x => new { x.Status, x.UpdatedAt });
+            entity.HasIndex(x => new { x.Status, x.PublishedAt, x.Id }).IsDescending(false,true,false);
+            entity.HasIndex(x => new { x.CategoryId, x.Status, x.PublishedAt, x.Id }).IsDescending(false,false,true,false);
             entity.HasOne<User>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<NewsCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<District>().WithMany().HasForeignKey(x => x.DistrictId).OnDelete(DeleteBehavior.Restrict);
