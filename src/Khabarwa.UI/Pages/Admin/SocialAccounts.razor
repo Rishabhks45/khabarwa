@@ -1,0 +1,70 @@
+@page "/admin/social/accounts"
+@layout EditorialLayout
+@attribute [Authorize(Roles="SuperAdmin")]
+@using Khabarwa.Application.Contracts.Social
+@inject EditorialApiClient Api
+@inject ToastService Toasts
+@implements IDisposable
+
+<PageTitle>Social Accounts | Khabarwa</PageTitle>
+<div class="flex flex-wrap items-center justify-between gap-3">
+    <div><h1 class="text-2xl font-bold">Social accounts</h1><p class="mt-1 text-sm text-slate-600">Configure publishing destinations using existing Meta credentials.</p></div>
+    <button disabled="@busy" @onclick="OpenAdd" class="rounded-lg bg-red-700 px-4 py-2 text-sm text-white">Add account</button>
+</div>
+<div class="mt-4 rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">Manual setup requires a Facebook Page ID or Instagram professional account ID and an appropriate Meta access token. An active local account is not proof of verified platform permissions.</div>
+@if(error is not null){<p role="alert" class="mt-4 rounded bg-red-50 p-3 text-sm text-red-800">@error</p>}
+@if(busy && accounts.Count==0){<div class="mt-4 h-24 animate-pulse rounded bg-slate-200" role="status" aria-label="Loading accounts"></div>}
+<div class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    @foreach(var account in accounts)
+    {
+        <article @key="account.Id" class="rounded-xl border border-slate-200 bg-white p-5">
+            <div class="flex items-center justify-between gap-2"><span class="rounded bg-slate-100 px-2 py-1 text-xs font-semibold">@account.Platform</span><span class="text-xs font-medium @(account.IsActive?"text-emerald-700":"text-slate-500")">@(account.IsActive?"Enabled":"Disabled")</span></div>
+            <h2 class="mt-3 break-words font-semibold">@account.Name</h2><p class="mt-1 break-all text-sm text-slate-500">Platform ID: @account.ExternalId</p><p class="mt-2 text-xs text-slate-500">Token stored encrypted · never displayed</p>
+            <div class="mt-4 flex flex-wrap gap-2"><button disabled="@busy" @onclick="()=>OpenRotate(account)" class="rounded border px-3 py-2 text-sm">Replace token</button><button disabled="@(busy||!account.IsActive)" @onclick="()=>disableAccount=account" class="rounded border px-3 py-2 text-sm text-red-700 disabled:opacity-40">Disable</button></div>
+        </article>
+    }
+</div>
+@if(!busy && accounts.Count==0){<p class="mt-4 rounded-lg border bg-white p-6 text-sm text-slate-500">No publishing accounts configured.</p>}
+<UiDialog Open="@editing" OpenChanged="CloseEdit" Title="@(rotating is null?"Add social account":"Replace access token")" Drawer="true" Busy="@busy">
+    @if(rotating is null)
+    {
+        <label class="block text-sm">Platform<select @bind="platform" class="mt-1 block w-full rounded border p-2"><option>Facebook</option><option>Instagram</option></select></label>
+        <label class="mt-3 block text-sm">Account name<input @bind="name" maxlength="120" class="mt-1 block w-full rounded border p-2"/></label>
+        <label class="mt-3 block text-sm">External account ID<input @bind="externalId" inputmode="numeric" maxlength="64" class="mt-1 block w-full rounded border p-2"/></label>
+    }
+    else{<p class="text-sm">Replace token for @rotating.Name. Saving enables the account again.</p>}
+    <label class="mt-3 block text-sm">Access token<input type="password" autocomplete="off" spellcheck="false" @bind="token" maxlength="2048" class="mt-1 block w-full rounded border p-2"/></label>
+    <p class="mt-2 text-xs text-slate-500">Never enter a token in a public chat or commit it to source control.</p>
+    @if(dialogError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@dialogError</p>}
+    <button disabled="@busy" @onclick="SaveAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white">Save account</button>
+</UiDialog>
+<UiDialog Open="@(disableAccount is not null)" OpenChanged="CloseDisable" Title="Disable account" Busy="@busy">
+    <p class="text-sm">Disable @disableAccount?.Name for future delivery? Existing platform posts remain unchanged.</p>
+    <button disabled="@busy" @onclick="DisableAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white">Confirm disable</button>
+</UiDialog>
+@code {
+    private readonly CancellationTokenSource stop=new();
+    private List<SocialAccountItem> accounts=[];
+    private SocialAccountItem? rotating,disableAccount;
+    private string platform="Facebook",name="",externalId="",token="";
+    private string? error,dialogError;
+    private bool busy,editing;
+    protected override Task OnInitializedAsync()=>LoadAsync();
+    private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
+    private async Task LoadAsync(){busy=true;try{accounts=await Api.ListSocialAccountsAsync(stop.Token);}catch(Exception ex) when(Expected(ex)){error="Could not load social accounts.";}finally{busy=false;}}
+    private void OpenAdd(){rotating=null;platform="Facebook";name=externalId=token="";dialogError=null;editing=true;}
+    private void OpenRotate(SocialAccountItem item){rotating=item;token="";dialogError=null;editing=true;}
+    private void CloseEdit(bool open){if(!open&&!busy){editing=false;token="";rotating=null;dialogError=null;}}
+    private void CloseDisable(bool open){if(!open&&!busy)disableAccount=null;}
+    private async Task SaveAsync()
+    {
+        if(busy)return;
+        if(string.IsNullOrWhiteSpace(token)||token.Length>2048||token.Any(char.IsWhiteSpace)|| (rotating is null&&(string.IsNullOrWhiteSpace(name)||!System.Text.RegularExpressions.Regex.IsMatch(externalId,@"^[0-9]{1,64}$")))){dialogError="Provide a valid account ID, name and token.";return;}
+        busy=true;dialogError=null;error=null;
+        try{if(rotating is null)await Api.AddSocialAccountAsync(new(platform,externalId,name.Trim(),token),stop.Token);else await Api.RotateSocialTokenAsync(rotating.Id,new(token),stop.Token);editing=false;rotating=null;Toasts.Success("Account configuration saved.");await LoadAsync();}
+        catch(Exception ex) when(Expected(ex)){dialogError="Could not save account. Check the configuration, duplicate ID and server encryption settings. Re-enter token to retry.";}
+        finally{token="";busy=false;}
+    }
+    private async Task DisableAsync(){if(busy||disableAccount is null)return;busy=true;error=null;try{await Api.DisableSocialAccountAsync(disableAccount.Id,stop.Token);disableAccount=null;Toasts.Success("Account disabled.");await LoadAsync();}catch(Exception ex) when(Expected(ex)){disableAccount=null;error="Could not confirm account disable.";}finally{busy=false;}}
+    public void Dispose(){token="";stop.Cancel();stop.Dispose();}
+}

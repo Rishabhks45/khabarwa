@@ -6,6 +6,7 @@ using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
 
@@ -100,4 +101,11 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(PublicArticle))]
 [JsonSerializable(typeof(PublicNewsPage))]
 [JsonSerializable(typeof(MediaCropRequest))]
+[JsonSerializable(typeof(List<SocialAccountItem>))]
+[JsonSerializable(typeof(SocialAccountItem))]
+[JsonSerializable(typeof(SocialAccountRequest))]
+[JsonSerializable(typeof(SocialTokenRequest))]
+[JsonSerializable(typeof(SocialPostRequest))]
+[JsonSerializable(typeof(SocialPostItem))]
+[JsonSerializable(typeof(SocialPostPage))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

@@ -5,6 +5,7 @@ using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.UI.Auth;
@@ -186,6 +187,42 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         using var request=await RequestAsync(HttpMethod.Post,$"api/v1/admin/integration/keys/{id}/revoke",ct);
         using var response=await http.SendAsync(request,ct);
         response.EnsureSuccessStatusCode();
+    }
+
+    public Task<List<SocialAccountItem>> ListSocialAccountsAsync(CancellationToken ct) =>
+        ReadAsync("api/v1/admin/social/accounts",ApiJsonContext.Default.ListSocialAccountItem,ct);
+    public Task<SocialPostPage> ListSocialPostsAsync(int page,CancellationToken ct) =>
+        ReadAsync($"api/v1/admin/social/posts?page={page}",ApiJsonContext.Default.SocialPostPage,ct);
+    public async Task<SocialAccountItem> AddSocialAccountAsync(SocialAccountRequest value,CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Post,"api/v1/admin/social/accounts",ct);
+        request.Content=JsonContent.Create(value,ApiJsonContext.Default.SocialAccountRequest);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.SocialAccountItem,ct) ?? throw new InvalidOperationException("Missing social account.");
+    }
+    public Task RotateSocialTokenAsync(Guid id,SocialTokenRequest value,CancellationToken ct) =>
+        SendAsync(HttpMethod.Put,$"api/v1/admin/social/accounts/{id}/token",value,ApiJsonContext.Default.SocialTokenRequest,ct);
+    public async Task DisableSocialAccountAsync(Guid id,CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Post,$"api/v1/admin/social/accounts/{id}/disable",ct);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+    }
+    public async Task<SocialPostItem> CreateSocialPostAsync(SocialPostRequest value,CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Post,"api/v1/admin/social/posts",ct);
+        request.Content=JsonContent.Create(value,ApiJsonContext.Default.SocialPostRequest);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.SocialPostItem,ct) ?? throw new InvalidOperationException("Missing social post.");
+    }
+    public async Task<SocialPostItem> DeliverSocialPostAsync(Guid id,CancellationToken ct)
+    {
+        using var request=await RequestAsync(HttpMethod.Post,$"api/v1/admin/social/posts/{id}/deliver",ct);
+        using var response=await http.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.SocialPostItem,ct) ?? throw new InvalidOperationException("Missing delivery outcome.");
     }
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)

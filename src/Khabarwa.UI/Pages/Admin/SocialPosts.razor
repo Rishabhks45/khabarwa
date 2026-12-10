@@ -1,0 +1,151 @@
+@page "/admin/social/posts"
+@layout EditorialLayout
+@attribute [Authorize(Roles="SuperAdmin")]
+@using Khabarwa.Application.Contracts.Social
+@using Khabarwa.Application.Contracts.News
+@inject EditorialApiClient Api
+@inject ToastService Toasts
+@implements IDisposable
+
+<PageTitle>Social Posts | Khabarwa</PageTitle>
+<div class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="text-2xl font-bold">Social publishing</h1><p class="mt-1 text-sm text-slate-600">Prepare and deliver posts for published articles only.</p></div><div class="flex gap-2"><button disabled="@busy" @onclick="RefreshAsync" class="rounded border bg-white px-3 py-2 text-sm">Refresh</button><button disabled="@busy" @onclick="OpenComposeAsync" class="rounded bg-red-700 px-4 py-2 text-sm text-white">Prepare post</button></div></div>
+<div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Unknown or interrupted deliveries must be checked on the platform before any retry. Instagram caption links may not be clickable.</div>
+@if(error is not null){<p role="alert" class="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">@error</p>}
+<section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table class="w-full text-left text-sm"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Destination</th><th class="p-3">Caption</th><th class="p-3">Delivery</th><th class="p-3">Attempts</th><th class="p-3">Updated (IST)</th><th class="p-3">Action</th></tr></thead><tbody>
+    @if(busy && posts is null){@for(var i=0;i<4;i++){<tr><td colspan="6" class="p-4"><div class="h-6 animate-pulse rounded bg-slate-100"></div></td></tr>}}
+    @foreach(var post in posts?.Items??[])
+    {
+        <tr @key="post.Id" class="border-t border-slate-100 align-top"><td class="p-3 font-medium">@post.Platform<span class="block text-xs text-slate-500">@AccountName(post.AccountId)</span></td><td class="max-w-72 p-3"><p class="line-clamp-3 whitespace-pre-wrap break-words">@post.Caption</p><a href="@post.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs text-blue-700">Open article</a></td><td class="p-3"><span class="rounded bg-slate-100 px-2 py-1 text-xs font-semibold">@post.Status</span>@if(!string.IsNullOrEmpty(post.ErrorCode)){<p class="mt-1 text-xs text-red-700">@post.ErrorCode</p>}</td><td class="p-3">@post.Attempts</td><td class="whitespace-nowrap p-3 text-xs">@FormatDate(post.UpdatedAt)</td><td class="p-3"><button disabled="@busy" @onclick="()=>Inspect(post)" class="text-sm font-semibold text-red-700">View / manage</button></td></tr>
+    }
+    @if(!busy && (posts is null||posts.Total==0)){<tr><td colspan="6" class="p-8 text-center text-slate-500">No social posts prepared.</td></tr>}
+    </tbody></table>
+    @if(posts is not null){<div class="flex justify-between border-t p-3 text-sm"><span>@posts.Total posts · Page @(page)</span><div class="flex gap-3"><button disabled="@(busy||page<=1)" @onclick="PreviousAsync">Previous</button><button disabled="@(busy||page*posts.PageSize>=posts.Total)" @onclick="NextAsync">Next</button></div></div>}
+</section>
+<UiDialog Open="@composing" OpenChanged="CloseCompose" Title="Prepare social post" Drawer="true" Busy="@busy">
+    <p class="text-sm text-slate-600">Choose a published article and one enabled destination. Saving creates a local post, not a platform publication.</p>
+    <div class="mt-3 flex gap-2"><input aria-label="Search published articles" @bind="search" class="min-w-0 flex-1 rounded border p-2 text-sm"/><button disabled="@busy" @onclick="SearchArticlesAsync" class="rounded border px-3 text-sm">Search</button></div>
+    <label class="mt-3 block text-sm">Published article<select aria-label="Published article" @bind="articleId" @bind:after="ArticleChangedAsync" disabled="@busy" class="mt-1 block w-full rounded border p-2"><option value="">Select article</option>@foreach(var article in articles){<option value="@article.Id">@article.Title</option>}</select></label>
+    @if(articlePage is { } results){<div class="mt-2 flex justify-between text-xs"><button disabled="@(busy||newsPage<=1)" @onclick="PreviousArticlesAsync">Previous</button><span>Page @newsPage · @results.Total articles</span><button disabled="@(busy||newsPage*results.PageSize>=results.Total)" @onclick="NextArticlesAsync">Next</button></div>}
+    <label class="mt-3 block text-sm">Destination<select aria-label="Destination" @bind="accountId" class="mt-1 block w-full rounded border p-2"><option value="">Select account</option>@foreach(var account in accounts.Where(x=>x.IsActive)){<option value="@account.Id">@account.Platform — @account.Name</option>}</select></label>
+    @if(accounts.All(x=>!x.IsActive)){<p class="mt-2 text-sm text-red-700">No enabled destinations. <a href="admin/social/accounts" class="underline">Configure accounts</a>.</p>}
+    @if(selectedArticle is not null)
+    {
+        <div class="mt-4 rounded-lg border p-3"><p class="font-semibold">@selectedArticle.Article.Title</p>@if(articleImage is not null){<img src="@articleImage" alt="Featured image preview" class="mt-2 aspect-video w-full rounded object-contain bg-slate-100"/>}<p class="mt-2 text-xs text-slate-500">Instagram requires a featured image; its final rendition is square.</p></div>
+    }
+    <label class="mt-3 block text-sm">Custom caption (optional)<textarea @bind="caption" @bind:event="oninput" maxlength="1800" rows="5" class="mt-1 block w-full rounded border p-2"></textarea></label><p class="mt-1 text-xs text-slate-500">@caption.Length / 1800 · Leave blank to use the saved article caption or headline and summary.</p>
+    @if(composeError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@composeError</p>}
+    <button disabled="@(busy||selectedArticle is null||accountId is null)" @onclick="CreateAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Save prepared post</button>
+</UiDialog>
+<UiDialog Open="@(inspected is not null)" OpenChanged="CloseInspect" Title="Post preview and delivery" Drawer="true" Busy="@busy">
+    @if(inspected is { } current)
+    {
+        <p class="text-sm font-semibold">@current.Platform — @AccountName(current.AccountId)</p><p class="mt-1 text-xs text-slate-500">Status: @current.Status · Attempts: @current.Attempts</p>
+        @if(!string.IsNullOrEmpty(current.ImageUrl)){<img src="@current.ImageUrl" alt="Prepared Instagram image" class="mt-3 aspect-square w-full rounded bg-slate-100 object-contain"/>}
+        <p class="mt-3 whitespace-pre-wrap break-words rounded border p-3 text-sm">@current.Caption</p>
+        <a href="@current.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-sm text-blue-700">@current.ArticleUrl</a>
+        @if(!string.IsNullOrEmpty(current.ContainerId)){<p class="mt-3 break-all text-xs">Container ID: @current.ContainerId</p>}
+        @if(!string.IsNullOrEmpty(current.ExternalPostId)){<p class="mt-2 break-all text-xs">Platform post ID: @current.ExternalPostId</p>}
+        @if(current.PublishedAt.HasValue){<p class="mt-2 text-xs">Published: @FormatDate(current.PublishedAt.Value) IST</p>}
+        @if(!string.IsNullOrEmpty(current.ErrorCode)){<p class="mt-2 text-sm text-red-700">Outcome: @current.ErrorCode</p>}
+        @if(current.Status is "Ready" or "ContainerReady")
+        {
+            <p class="mt-4 text-sm">@(current.Platform=="Instagram"&&current.Status=="Ready"?"First create the remote media container. This does not publish the post yet.":"Confirm this destination and caption before publishing.")</p>
+            <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I confirm this delivery action.</label>
+            <button disabled="@(busy||!confirmed)" @onclick="DeliverAsync" class="mt-3 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">@(current.Platform=="Instagram"&&current.Status=="Ready"?"Create Instagram container":current.Platform=="Instagram"?"Check and publish":"Publish to Facebook")</button>
+        }
+        else if(current.Status is "Unknown" or "Sending" or "Failed"){<p class="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-900">Automatic retry is blocked. Verify the platform outcome; reconciliation is not yet supported in this screen.</p>}
+        @if(deliveryError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@deliveryError</p>}
+    }
+</UiDialog>
+@code {
+    [SupplyParameterFromQuery(Name="articleId")]public Guid? InitialArticleId{get;set;}
+    private readonly CancellationTokenSource stop=new();
+    private List<SocialAccountItem> accounts=[];
+    private SocialPostPage? posts;
+    private ArticlePage? articlePage;
+    private List<ArticleListItem> articles=[];
+    private ArticleDetail? selectedArticle;
+    private SocialPostItem? inspected;
+    private Guid? articleId,accountId;
+    private string search="",caption="";
+    private string? articleImage,error,composeError,deliveryError;
+    private bool busy,composing,confirmed,initialHandled;
+    private int page=1,newsPage=1;
+    protected override async Task OnParametersSetAsync(){if(initialHandled)return;initialHandled=true;await RefreshAsync();if(InitialArticleId.HasValue)await OpenComposeAsync();}
+    private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
+    private static string FormatDate(DateTimeOffset value)=>value.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm");
+    private string AccountName(Guid id)=>accounts.FirstOrDefault(x=>x.Id==id)?.Name??id.ToString();
+    private async Task RefreshAsync(){busy=true;error=null;try{accounts=await Api.ListSocialAccountsAsync(stop.Token);posts=await Api.ListSocialPostsAsync(page,stop.Token);}catch(Exception ex) when(Expected(ex)){error="Could not load social publishing data.";}finally{busy=false;}}
+    private Task PreviousAsync(){page--;return RefreshAsync();}
+    private Task NextAsync(){page++;return RefreshAsync();}
+    private async Task OpenComposeAsync()
+    {
+        composing=true;articleId=InitialArticleId;accountId=null;selectedArticle=null;articleImage=null;composeError=null;search=caption="";newsPage=1;
+        await LoadArticlesAsync();
+        if(articleId.HasValue)await ArticleChangedAsync();
+    }
+    private async Task LoadArticlesAsync()
+    {
+        busy=true;
+        try{articlePage=await Api.ListNewsAsync(search,"Published",newsPage,stop.Token);articles=articlePage.Items.ToList();}
+        catch(Exception ex) when(Expected(ex)){composeError="Could not load published articles.";}
+        finally{busy=false;}
+    }
+    private Task SearchArticlesAsync(){newsPage=1;return LoadArticlesAsync();}
+    private Task PreviousArticlesAsync(){newsPage--;return LoadArticlesAsync();}
+    private Task NextArticlesAsync(){newsPage++;return LoadArticlesAsync();}
+    private async Task ArticleChangedAsync()
+    {
+        selectedArticle=null;articleImage=null;composeError=null;
+        if(articleId is not Guid id)return;
+        busy=true;
+        try
+        {
+            var detail=await Api.GetNewsAsync(id,stop.Token);
+            if(detail.Status!="Published"){composeError="Only published articles are eligible.";return;}
+            selectedArticle=detail;
+            if(articles.All(x=>x.Id!=id))articles.Insert(0,new ArticleListItem(detail.Id,detail.Article.Title,detail.Article.Slug,detail.Status,detail.Origin,detail.Article.CategoryId,detail.Article.DistrictId,detail.Article.IsBreakingNews,detail.Article.IsFeatured,detail.UpdatedAt,detail.Article.Version));
+            if(detail.Article.FeaturedMediaId is Guid media){try{articleImage=await Api.GetMediaPreviewAsync(media,stop.Token);}catch(Exception ex) when(Expected(ex)){}}
+        }
+        catch(Exception ex) when(Expected(ex)){composeError="Could not load article preview.";}
+        finally{busy=false;}
+    }
+    private void CloseCompose(bool open){if(!open&&!busy){composing=false;selectedArticle=null;articleImage=null;}}
+    private void Inspect(SocialPostItem value){inspected=value;confirmed=false;deliveryError=null;}
+    private void CloseInspect(bool open){if(!open&&!busy){inspected=null;confirmed=false;deliveryError=null;}}
+    private async Task CreateAsync()
+    {
+        if(busy||selectedArticle is null||accountId is not Guid account)return;
+        if(accounts.FirstOrDefault(x=>x.Id==account)?.Platform=="Instagram"&&selectedArticle.Article.FeaturedMediaId is null){composeError="Instagram requires a featured image.";return;}
+        busy=true;composeError=null;
+        try{var result=await Api.CreateSocialPostAsync(new(selectedArticle.Id,account,string.IsNullOrWhiteSpace(caption)?null:caption.Trim()),stop.Token);composing=false;selectedArticle=null;articleImage=null;page=1;Toasts.Success("Post prepared locally.");await RefreshAsync();Inspect(result);}
+        catch(HttpRequestException ex) when(ex.StatusCode==System.Net.HttpStatusCode.Conflict){composeError="This article already has a post for this destination.";}
+        catch(Exception ex) when(Expected(ex)){composeError="Could not prepare post. Verify article visibility, caption length and configured HTTPS origins.";}
+        finally{busy=false;}
+    }
+    private async Task DeliverAsync()
+    {
+        if(busy||!confirmed||inspected is null||inspected.Status is not ("Ready" or "ContainerReady"))return;
+        busy=true;confirmed=false;deliveryError=null;
+        try
+        {
+            var result=await Api.DeliverSocialPostAsync(inspected.Id,stop.Token);
+            inspected=result;
+            if(result.Status=="Published")Toasts.Success("Platform publication confirmed.");
+            else if(result.Status=="ContainerReady")Toasts.Success("Container available. Check readiness before publishing.");
+            else deliveryError="Publication was not confirmed. Review the recorded delivery state.";
+            await RefreshAsync();
+        }
+        catch(Exception ex) when(Expected(ex))
+        {
+            var id=inspected.Id;inspected=null;
+            await RefreshAsync();
+            var updated=posts?.Items.FirstOrDefault(x=>x.Id==id);
+            if(updated is not null){Inspect(updated with { Status=updated.Status is "Ready" or "ContainerReady"?"Unknown":updated.Status });deliveryError="Delivery request was not confirmed. Refresh and verify the persisted state before proceeding.";}
+            else error="Delivery request was not confirmed. Refresh and inspect the post before proceeding.";
+        }
+        finally{busy=false;}
+    }
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}
