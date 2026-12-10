@@ -6,6 +6,9 @@
     <ProjectReference Include="../Khabarwa.Application/Khabarwa.Application.csproj" />
     <Content Remove="wwwroot/css/site.css" />
     <Content Include="wwwroot/css/site.css" />
+    <!-- Production WASM uses public appsettings.json only; never publish local or server secrets. -->
+    <Content Remove="wwwroot/appsettings.Production.json;wwwroot/appsettings.Production.local.json;wwwroot/appsettings.Local.json" />
+    <Content Update="wwwroot/appsettings.Development.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
   <Target Name="RestoreTailwind" BeforeTargets="BuildTailwind" Condition="'$(DesignTimeBuild)' != 'true'"
           Inputs="package.json;package-lock.json" Outputs="node_modules/.package-lock.json">

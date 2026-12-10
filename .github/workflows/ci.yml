@@ -72,6 +72,10 @@ jobs:
           test -s artifacts/deploy/wwwroot/css/site.css
           test -d artifacts/deploy/wwwroot/_framework
           test -s artifacts/deploy/web.config
+          test ! -e artifacts/deploy/appsettings.Production.json
+          test ! -e artifacts/deploy/wwwroot/appsettings.Production.json
+          test ! -e artifacts/deploy/appsettings.Local.json
+          test ! -e artifacts/deploy/wwwroot/appsettings.Local.json
           rm -f artifacts/deploy/appsettings.Development.json artifacts/deploy/wwwroot/appsettings.Development.json
       - name: Validate published deployment in Production mode
         env:
@@ -113,8 +117,15 @@ jobs:
           # while its ordinary PATH does not expose that SDK.
           $sdkHostDir = Split-Path $dotnet
           $env:PATH = (($env:PATH -split ';') | Where-Object { $_.TrimEnd('\') -ne $sdkHostDir.TrimEnd('\') }) -join ';'
+          # Non-secret sentinels prove that an ignored local settings file is not published.
+          Set-Content src/Khabarwa.Api/appsettings.Production.json '{"CIOnly":true}'
+          Set-Content src/Khabarwa.UI/wwwroot/appsettings.Production.json '{"CIOnly":true}'
           & $dotnet publish src/Khabarwa.Api/Khabarwa.Api.csproj -c Release -o artifacts/windows-deploy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($file in @('Khabarwa.Api.dll','web.config','wwwroot/index.html','wwwroot/css/site.css','wwwroot/_framework/blazor.webassembly.js')) {
             if (!(Test-Path "artifacts/windows-deploy/$file" -PathType Leaf)) { throw "Missing published file: $file" }
           }
+          foreach ($file in @('appsettings.Production.json','wwwroot/appsettings.Production.json')) {
+            if (Test-Path "artifacts/windows-deploy/$file") { throw "Server-only configuration leaked into publish output: $file" }
+          }
+          Remove-Item src/Khabarwa.Api/appsettings.Production.json,src/Khabarwa.UI/wwwroot/appsettings.Production.json

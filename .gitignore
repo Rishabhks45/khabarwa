@@ -3,6 +3,8 @@
 **/node_modules/
 **/TestResults/
 **/appsettings.Local.json
+**/appsettings.Production.json
+**/appsettings.Production.local.json
 **/launchSettings.local.json
 src/Khabarwa.UI/wwwroot/css/site.css
 .env

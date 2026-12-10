@@ -11,7 +11,7 @@
   <!-- A single API publish produces the complete same-origin deployment.
        The frontend stays a standalone WASM project; no runtime reference is added. -->
   <ItemGroup>
-    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+    <Content Update="appsettings.Development.json;appsettings.Production.json;appsettings.Production.local.json;appsettings.Local.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
   <Target Name="IncludePublishedKhabarwaUi" AfterTargets="ComputeFilesToPublish"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(PublishKhabarwaUi)' != 'false'">
@@ -36,7 +36,7 @@
            Text="Combined deployment is incomplete: WASM publish did not produce the required frontend files." />
     <ItemGroup>
       <_KhabarwaUiPublishFiles Include="$(_UiPublishDir)/wwwroot/**/*"
-                              Exclude="$(_UiPublishDir)/wwwroot/appsettings.Development.json" />
+                              Exclude="$(_UiPublishDir)/wwwroot/appsettings.Development.json;$(_UiPublishDir)/wwwroot/appsettings.Production.json;$(_UiPublishDir)/wwwroot/appsettings.Production.local.json;$(_UiPublishDir)/wwwroot/appsettings.Local.json" />
       <ResolvedFileToPublish Include="@(_KhabarwaUiPublishFiles)">
         <RelativePath>wwwroot/%(_KhabarwaUiPublishFiles.RecursiveDir)%(_KhabarwaUiPublishFiles.Filename)%(_KhabarwaUiPublishFiles.Extension)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
