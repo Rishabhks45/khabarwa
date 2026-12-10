@@ -152,3 +152,6 @@ Selectors and calendars now use browser top-layer popovers with viewport-aware p
 
 ### Public UI redesign increment 2
 Mobile bottom navigation, compact logo/search and district bar, active category links, structured footer, section header and compact headline components, ranked trending cards and a non-fabricated empty homepage. Browser coverage checks the 390px mobile viewport and bottom navigation. Existing API contracts and database remain unchanged.
+
+### Article reader redesign
+Responsive typography, three font sizes, client-side reading progress, estimated reading time, compact sharing, published/updated timestamps, breadcrumb links, related compact stories, matched skeleton and correction notices in both WASM and initial SEO HTML. Translation remains opt-in, correction notices display in their original language. Progress is local to the article viewport and no new analytics events are sent. No database changes.

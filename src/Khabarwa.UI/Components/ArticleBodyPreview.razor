@@ -1,4 +1,4 @@
-<div class="space-y-3 break-words text-sm leading-7 text-slate-800" lang="hi">
+<div class="@(ReadingMode?"kw-article-body break-words text-slate-800":"space-y-3 break-words text-sm leading-7 text-slate-800")" lang="@Language">
     @foreach (var line in Content.Replace("\r\n", "\n").Split('\n'))
     {
         var value = line.Trim();
@@ -9,5 +9,7 @@
     }
 </div>
 @code {
+    [Parameter] public string Language {get;set;}="hi";
+    [Parameter] public bool ReadingMode {get;set;}
     [Parameter] public string Content { get; set; } = "";
 }

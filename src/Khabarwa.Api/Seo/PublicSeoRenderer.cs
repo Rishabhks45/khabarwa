@@ -50,6 +50,12 @@ public sealed class PublicSeoRenderer(Uri origin,string publisher)
             if(line.StartsWith("## "))body.Append("<h2 class=\"mt-4 text-xl font-bold\">").Append(E(line[3..])).Append("</h2>");
             else body.Append("<p class=\"mt-3\">").Append(E(line)).Append("</p>");
         }
+        if(article.Corrections is {Count:>0} corrections)
+        {
+            body.Append("<section aria-label=\"Correction notices\"><h2>सुधार एवं स्पष्टीकरण</h2>");
+            foreach(var correction in corrections)body.Append("<time datetime=\"").Append(E(correction.CreatedAt.ToString("O"))).Append("\">").Append(E(correction.CreatedAt.ToString("O"))).Append("</time><p>").Append(E(correction.Notice)).Append("</p>");
+            body.Append("</section>");
+        }
         if(article.Sources.Count>0)
         {
             body.Append("<h2>समाचार स्रोत</h2><ul>");

@@ -1,50 +1,83 @@
 @page "/news/{Slug}"
 @using Khabarwa.Application.Contracts.News
+@using Microsoft.JSInterop
 @inject ApiClient Api
-@implements IDisposable
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 <PageTitle>@(english ? article?.English?.Title ?? "News" : article?.News.Title ?? "खबर") | खबरवा</PageTitle>
-@if(loading){<div class="h-72 animate-pulse rounded bg-slate-100" role="status" aria-label="खबर लोड हो रही है"></div>}
-else if(failed){<p role="alert">खबर लोड नहीं हो सकी। <button @onclick="LoadAsync" class="text-red-700 underline">फिर कोशिश करें</button></p>}
-else if(article is null){<h1 class="text-2xl font-bold">खबर उपलब्ध नहीं है।</h1><a href="/" class="text-red-700">होम पर लौटें</a>}
+@if(loading){<ArticleSkeleton/>}
+else if(failed){<div role="alert" class="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-red-800"><p>खबर लोड नहीं हो सकी।</p><button type="button" @onclick="LoadAsync" class="mt-3 rounded-lg border border-red-200 bg-white px-4 py-2 font-semibold">फिर कोशिश करें</button></div>}
+else if(article is null){<div class="rounded-xl border border-slate-200 p-8 text-center"><h1 class="text-2xl font-bold">खबर उपलब्ध नहीं है।</h1><a href="/" class="mt-4 inline-block text-red-700">होम पर लौटें</a></div>}
 else
 {
-    <div class="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <article class="min-w-0" lang="@(english?"en":"hi")">
-            <div class="mb-4 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Article language">
-                <button type="button" aria-pressed="@(!english)" @onclick="()=>english=false" class="@LanguageClass(!english)">हिंदी</button>
-                <button type="button" aria-pressed="@english" disabled="@(article.English is null)" @onclick="()=>english=true" class="@LanguageClass(english)">English</button>
-                @if(article.English is null){<span class="text-xs text-slate-500">English translation unavailable</span>}
+    <nav aria-label="Breadcrumb" class="mb-5 flex flex-wrap items-center gap-2 text-xs text-slate-500"><a href="/" class="hover:text-red-700">होम</a><span aria-hidden="true">/</span><a href="@($"category/{article.News.CategorySlug}")" class="hover:text-red-700">@article.News.Category</a>@if(article.News.DistrictSlug is not null){<span aria-hidden="true">/</span><a href="@($"district/{article.News.DistrictSlug}")" class="hover:text-red-700">@article.News.District</a>}</nav>
+    <div class="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(240px,320px)] xl:gap-12">
+        <article @ref="articleElement" class="min-w-0">
+            <div @ref="progressElement" class="kw-reading-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+            <div class="flex flex-wrap items-center gap-2 text-xs font-semibold"><a href="@($"category/{article.News.CategorySlug}")" class="rounded-md bg-red-50 px-2.5 py-1.5 text-red-800">@article.News.Category</a>@if(article.News.IsBreakingNews){<span class="rounded-md bg-red-700 px-2.5 py-1.5 text-white">ब्रेकिंग</span>}</div>
+            <h1 lang="@(english?"en":"hi")" class="mt-4 break-words text-3xl font-bold leading-tight tracking-tight sm:text-4xl lg:text-[2.75rem]">@(english?article.English!.Title:article.News.Title)</h1>
+            <p lang="@(english?"en":"hi")" class="mt-4 border-l-2 border-slate-300 pl-4 text-lg leading-relaxed text-slate-600 sm:text-xl">@(english?article.English!.Summary:article.News.Summary)</p>
+            <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-200 pb-4 text-xs text-slate-500"><span>प्रकाशित: <time datetime="@article.News.PublishedAt.ToString("O")">@FormatDate(article.News.PublishedAt)</time></span><span>लगभग @ReadingMinutes मिनट का पठन</span>@if(article.UpdatedAt>article.News.PublishedAt.AddMinutes(1)){<span>अपडेट: <time datetime="@article.UpdatedAt.ToString("O")">@FormatDate(article.UpdatedAt)</time></span>}</div>
+            <div class="kw-reader-toolbar sticky top-0 z-10 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm">
+                <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Article language"><button type="button" aria-pressed="@(!english)" @onclick="()=>english=false" class="@LanguageClass(!english)">हिंदी</button><button type="button" aria-pressed="@english" disabled="@(article.English is null)" @onclick="()=>english=true" class="@LanguageClass(english)">English</button></div>
+                <div class="flex items-center gap-1" role="group" aria-label="Text size"><button type="button" aria-label="Decrease text size" disabled="@(fontSize<=0)" @onclick="()=>fontSize--" class="kw-reader-button">A−</button><button type="button" aria-label="Reset text size" @onclick="()=>fontSize=1" class="kw-reader-button">A</button><button type="button" aria-label="Increase text size" disabled="@(fontSize>=2)" @onclick="()=>fontSize++" class="kw-reader-button">A+</button></div>
+                <ShareArticle @key="article.News.Slug" Slug="@article.News.Slug" Headline="@(english?article.English!.Title:article.News.Title)" Compact="true"/>
             </div>
-            <p class="text-sm font-semibold text-red-700"><a href="@($"category/{article.News.CategorySlug}")">@article.News.Category</a> @if(article.News.DistrictSlug is not null){<span>· <a href="@($"district/{article.News.DistrictSlug}")">@article.News.District</a></span>}</p>
-            <h1 class="mt-3 text-3xl font-black leading-tight sm:text-4xl">@(english?article.English!.Title:article.News.Title)</h1>
-            <p class="mt-3 text-lg leading-relaxed text-slate-600">@(english?article.English!.Summary:article.News.Summary)</p>
-            <p class="mt-3 border-b pb-4 text-xs text-slate-500">प्रकाशित: @article.News.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd/MM/yyyy HH:mm") IST</p>
-            @if(article.News.FeaturedMediaId is Guid id){<figure class="mt-5"><img src="@Api.PublicImageUrl(id)" alt="@(article.News.ImageAlt??"")" class="max-h-[550px] w-full rounded-lg object-contain bg-slate-100" />@if(!string.IsNullOrWhiteSpace(article.ImageCredit)){<figcaption class="mt-1 text-xs text-slate-500">फोटो: @article.ImageCredit</figcaption>}</figure>}
-            <ShareArticle Slug="@article.News.Slug" Headline="@article.News.Title" />
+            @if(article.English is null){<p class="mt-2 text-xs text-slate-500">English translation unavailable</p>}
+            @if(article.News.FeaturedMediaId is Guid id){<figure class="mt-5"><img src="@Api.PublicImageUrl(id)" alt="@(article.News.ImageAlt??"")" class="max-h-[560px] w-full rounded-xl bg-slate-100 object-contain" />@if(!string.IsNullOrWhiteSpace(article.ImageCredit)){<figcaption class="mt-2 text-xs text-slate-500">फोटो: @article.ImageCredit</figcaption>}</figure>}
             <AdSlot @key="@($"before-{article.News.Slug}")" Placement="article-before-body" />
-            <div class="mt-6"><ArticleBodyPreview Content="@(english?article.English!.Content:article.Content)" /></div>
+            <div class="@($"kw-reading-content kw-reading-size-{fontSize} mt-7")"><ArticleBodyPreview Content="@CurrentContent" Language="@(english?"en":"hi")" ReadingMode="true"/></div>
+            @if(article.Corrections is {Count:>0} corrections)
+            {
+                <section aria-label="Correction notices" class="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-5"><h2 class="text-base font-bold text-amber-950">सुधार एवं स्पष्टीकरण</h2>@foreach(var correction in corrections){<div class="mt-3 border-t border-amber-200 pt-3"><time class="text-xs text-amber-900" datetime="@correction.CreatedAt.ToString("O")">@FormatDate(correction.CreatedAt)</time><p lang="hi" class="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-slate-800">@correction.Notice</p></div>}</section>
+            }
             <AdSlot @key="@($"after-{article.News.Slug}")" Placement="article-after-body" />
-            @if(article.Tags.Count>0){<div class="mt-6 flex flex-wrap gap-2">@foreach(var tag in article.Tags){<a href="@($"search?q={Uri.EscapeDataString(tag)}")" class="rounded bg-slate-100 px-3 py-1 text-sm">@tag</a>}</div>}
-            @if(article.Sources.Count>0){<section class="mt-6 border-t pt-4"><h2 class="font-bold">समाचार स्रोत</h2>@foreach(var source in article.Sources){<p class="mt-2 break-words text-sm"><a href="@source.Url" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">@source.Name</a></p>}</section>}
+            @if(article.Tags.Count>0){<section class="mt-7"><h2 class="mb-3 text-sm font-bold text-slate-700">विषय</h2><div class="flex flex-wrap gap-2">@foreach(var tag in article.Tags){<a href="@($"search?q={Uri.EscapeDataString(tag)}")" class="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm hover:border-red-200 hover:text-red-700"># @tag</a>}</div></section>}
+            @if(article.Sources.Count>0){<section class="mt-7 rounded-xl border border-slate-200 bg-slate-50 p-5"><h2 class="font-bold">समाचार स्रोत</h2>@foreach(var source in article.Sources){<p class="mt-3 break-words text-sm"><a href="@source.Url" target="_blank" rel="noopener noreferrer" class="font-medium text-blue-700 underline underline-offset-2">@source.Name <span aria-hidden="true">↗</span></a></p>}</section>}
+            <div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-sm"><a href="contact" class="text-red-700 hover:underline">खबर में त्रुटि की जानकारी दें</a><a href="latest" class="font-semibold text-red-700">और खबरें पढ़ें →</a></div>
         </article>
-        <aside><h2 class="mb-3 border-l-4 border-red-700 pl-3 text-xl font-bold">संबंधित खबरें</h2><div class="space-y-3">@foreach(var item in article.Related){<PublicNewsCard Item="@item" ShowSummary="false" />}</div></aside>
+        @if(article.Related.Count>0){<aside class="min-w-0"><NewsSectionHeader Title="संबंधित खबरें" Href="latest"/><div class="divide-y divide-slate-200">@foreach(var item in article.Related){<CompactNewsItem @key="item.Slug" Item="@item"/>}</div></aside>}
     </div>
 }
 @code {
     [Parameter]public string Slug{get;set;}="";
     private readonly CancellationTokenSource stop=new();
+    private CancellationTokenSource? request;
     private PublicArticle? article;
-    private bool loading=true,failed,english;
-    private static string LanguageClass(bool active)=>"rounded-lg border px-3 py-2 font-medium disabled:opacity-40 "+(active?"border-red-700 bg-red-700 text-white":"border-slate-300 bg-white text-slate-700");
-    private string? recordedSlug;
+    private bool loading=true,failed,english,disposed;
+    private int fontSize=1;
+    private string? recordedSlug,observedSlug;
+    private ElementReference articleElement,progressElement;
+    private IJSObjectReference? module;
+    private string CurrentContent=>english?article?.English?.Content??"":article?.Content??"";
+    private int ReadingMinutes=>Math.Max(1,(int)Math.Ceiling(CurrentContent.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Length/180d));
+    private static string FormatDate(DateTimeOffset time)=>time.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy, HH:mm")+" IST";
+    private static string LanguageClass(bool active)=>"rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-40 "+(active?"bg-red-50 text-red-800":"text-slate-600 hover:bg-slate-50");
     protected override Task OnParametersSetAsync()=>LoadAsync();
-    private async Task LoadAsync(){loading=true;failed=false;english=false;article=null;try{article=await Api.GetPublicArticleAsync(Slug,stop.Token);}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){failed=true;}finally{loading=false;}}
+    private async Task LoadAsync()
+    {
+        request?.Cancel();request?.Dispose();
+        request=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        var token=request.Token;var slug=Slug;
+        loading=true;failed=false;english=false;article=null;observedSlug=null;
+        try{var value=await Api.GetPublicArticleAsync(slug,token);if(!token.IsCancellationRequested)article=value;}
+        catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){if(!token.IsCancellationRequested)failed=true;}
+        finally{if(!token.IsCancellationRequested)loading=false;}
+    }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if(article is null || recordedSlug==article.News.Slug)return;
-        recordedSlug=article.News.Slug;
-        try{await Api.RecordViewAsync(recordedSlug,stop.Token);}
+        if(disposed||article is null)return;
+        var slug=article.News.Slug;
+        if(observedSlug!=slug)
+        {
+            observedSlug=slug;
+            try{module??=await JS.InvokeAsync<IJSObjectReference>("import",stop.Token,"./js/article-reading.js");if(!disposed&&article?.News.Slug==slug)await module.InvokeVoidAsync("observe",stop.Token,articleElement,progressElement);}
+            catch(Exception ex)when(ex is JSException or OperationCanceledException){}
+        }
+        if(recordedSlug==slug)return;
+        recordedSlug=slug;
+        try{await Api.RecordViewAsync(slug,stop.Token);}
         catch(Exception ex) when(ex is HttpRequestException or OperationCanceledException){}
     }
-    public void Dispose(){stop.Cancel();stop.Dispose();}
+    public async ValueTask DisposeAsync(){disposed=true;stop.Cancel();request?.Cancel();request?.Dispose();stop.Dispose();if(module is not null){try{await module.InvokeVoidAsync("disconnect");await module.DisposeAsync();}catch(JSException){}}}
 }

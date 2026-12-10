@@ -325,3 +325,26 @@ test('public mobile navigation fits the viewport and routes to latest news', asy
   await expect(page).toHaveURL(/\/latest$/);
   await expect(nav.getByRole('link',{name:'ताज़ा',exact:true})).toHaveClass(/active/);
 });
+
+
+test('article reader switches language, scales text and displays published corrections', async ({page})=>{
+  const now=new Date().toISOString();
+  const news={slug:'reading-test',title:'हिंदी शीर्षक',summary:'हिंदी सारांश',category:'राजनीति',categorySlug:'politics',district:null,districtSlug:null,featuredMediaId:null,imageAlt:null,publishedAt:now,isBreakingNews:false,isFeatured:false};
+  await page.route('**/api/v1/masters/**',r=>r.fulfill({json:[]}));
+  await page.route('**/api/v1/site/settings',r=>r.fulfill({json:{profile:{brandName:'खबरवा',tagline:'अपनी मिट्टी, अपनी खबर।',publisherName:'',contactEmail:'',grievanceEmail:'',grievanceOfficer:'',officeAddress:'',facebookUrl:'',instagramUrl:'',version:0},publishedPolicyKeys:[]}}));
+  await page.route('**/api/v1/advertisements/active',r=>r.fulfill({json:[]}));
+  await page.route('**/api/v1/news/reading-test/view',r=>r.fulfill({status:204}));
+  await page.route('**/api/v1/news/reading-test',r=>r.fulfill({json:{news,content:'मूल समाचार का विवरण।',seoTitle:'',seoDescription:'',eventAt:null,updatedAt:now,imageCredit:null,tags:[],sources:[],related:[],corrections:[{notice:'प्रकाशित सुधार सूचना।',createdAt:now}],english:{title:'English headline',summary:'English summary',content:'English article body.'}}}));
+  await page.goto('/news/reading-test');
+  await expect(page.getByRole('heading',{level:1})).toHaveText(news.title);
+  await expect(page.getByText('प्रकाशित सुधार सूचना।',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'English',exact:true}).click();
+  await expect(page.getByRole('heading',{level:1})).toHaveText('English headline');
+  await expect(page.locator('.kw-article-body')).toHaveAttribute('lang','en');
+  await page.getByRole('button',{name:'Increase text size'}).click();
+  await expect(page.locator('.kw-reading-content')).toHaveClass(/kw-reading-size-2/);
+  await expect(page.getByRole('button',{name:'Increase text size'})).toBeDisabled();
+  await page.getByRole('button',{name:'Reset text size'}).click();
+  await expect(page.locator('.kw-reading-content')).toHaveClass(/kw-reading-size-1/);
+  await expect(page.getByRole('progressbar',{name:'Reading progress'})).toBeAttached();
+});

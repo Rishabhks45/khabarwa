@@ -35,3 +35,14 @@ html { font-family:system-ui,"Nirmala UI","Noto Sans Devanagari",sans-serif; }
 .kw-category-strip > a { flex-shrink:0; }
 .kw-mobile-nav { display:none; }
 @media(max-width:639px){ .kw-public {padding-bottom:calc(66px + env(safe-area-inset-bottom,0px));} .kw-mobile-nav {position:fixed; bottom:0; left:0; right:0; z-index:30; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:white; border-top:1px solid var(--kw-border); box-shadow:0 -5px 20px rgb(15 23 42 / .06); padding:4px 6px calc(5px + env(safe-area-inset-bottom,0px));} .kw-mobile-nav a {display:flex; flex-direction:column; gap:3px; align-items:center; justify-content:center; min-height:54px; color:var(--kw-muted); font-size:.75rem; font-weight:600; border-radius:9px;} .kw-mobile-nav svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;} .kw-mobile-nav a.active {color:var(--kw-brand); background:#fef2f2;} }
+
+/* Article reading system: comfortable measure, responsive type and compact tools. */
+.kw-reading-progress{position:fixed;inset:0 0 auto;height:3px;z-index:45;pointer-events:none;background:transparent;}
+.kw-reading-progress span{display:block;height:100%;background:var(--kw-brand);transform:scaleX(0);transform-origin:left;}
+.kw-reader-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:34px;min-height:36px;padding:6px 8px;border:1px solid var(--kw-border);border-radius:8px;background:white;font-size:.8125rem;font-weight:600;}
+.kw-reader-button:hover:not(:disabled){background:#f8fafc;border-color:#94a3b8;}
+.kw-reader-button:disabled{opacity:.4;cursor:not-allowed;}
+.kw-reading-size-0{font-size:16px;}.kw-reading-size-1{font-size:19px;}.kw-reading-size-2{font-size:22px;}
+.kw-article-body{line-height:1.95;max-width:76ch;overflow-wrap:anywhere;}.kw-article-body p{margin-block:0 1em;}.kw-article-body h2{font-size:1.25em;line-height:1.45;margin-block:1.4em .65em;}
+.kw-reader-toolbar{top:0;}
+@media(max-width:639px){.kw-reading-size-0{font-size:15px;}.kw-reading-size-1{font-size:18px;}.kw-reading-size-2{font-size:21px;}.kw-reader-button{min-height:38px;}.kw-reader-toolbar{position:static;}}

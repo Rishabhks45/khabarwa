@@ -1,23 +1,19 @@
 @using Microsoft.JSInterop
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
-<div class="mt-4 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
-    <span class="text-sm font-semibold">शेयर करें</span>
-    <a href="@WhatsAppUrl" target="_blank" rel="noopener noreferrer" class="rounded border px-3 py-2 text-sm text-emerald-700">WhatsApp</a>
-    <a href="@FacebookUrl" target="_blank" rel="noopener noreferrer" class="rounded border px-3 py-2 text-sm text-blue-700">Facebook</a>
-    <button type="button" @onclick="CopyAsync" class="rounded border px-3 py-2 text-sm">लिंक कॉपी करें</button>
-    @if(message is not null){<span role="status" class="text-xs text-slate-600">@message</span>}
+<div class="@(Compact?"flex flex-wrap items-center gap-1":"mt-4 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4")" role="group" aria-label="Share article">
+    <a href="@WhatsAppUrl" aria-label="Share on WhatsApp" title="WhatsApp" target="_blank" rel="noopener noreferrer" class="kw-reader-button text-emerald-700"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-11.9 7L4 20l1.4-4A8 8 0 1 1 20 11.5Z"/><path d="M9 8c0 4 3 7 7 7"/></svg>@if(!Compact){<span>WhatsApp</span>}</a>
+    <a href="@FacebookUrl" aria-label="Share on Facebook" title="Facebook" target="_blank" rel="noopener noreferrer" class="kw-reader-button text-blue-700"><svg class="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 21v-8h3l.5-4H14V7c0-1 .5-2 2-2h2V2.5A19 19 0 0 0 15 2c-3 0-5 2-5 5v2H7v4h3v8z"/></svg>@if(!Compact){<span>Facebook</span>}</a>
+    <button type="button" aria-label="Copy article link" title="लिंक कॉपी करें" @onclick="CopyAsync" class="kw-reader-button"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>@if(!Compact){<span>लिंक कॉपी करें</span>}</button>
+    @if(message is not null){<span role="status" class="basis-full text-xs text-slate-600">@message</span>}
 </div>
-@code {
+@code{
     [Parameter,EditorRequired]public string Slug{get;set;}="";
     [Parameter,EditorRequired]public string Headline{get;set;}="";
+    [Parameter]public bool Compact{get;set;}
     private string? message;
     private string Url=>Navigation.ToAbsoluteUri("news/"+Uri.EscapeDataString(Slug)).AbsoluteUri;
     private string WhatsAppUrl=>"https://wa.me/?text="+Uri.EscapeDataString(Headline+" "+Url);
     private string FacebookUrl=>"https://www.facebook.com/sharer/sharer.php?u="+Uri.EscapeDataString(Url);
-    private async Task CopyAsync()
-    {
-        try{await JS.InvokeVoidAsync("navigator.clipboard.writeText",Url);message="लिंक कॉपी हो गया।";}
-        catch(JSException){message="लिंक कॉपी नहीं हुआ। ब्राउज़र के एड्रेस बार से कॉपी करें।";}
-    }
+    private async Task CopyAsync(){try{await JS.InvokeVoidAsync("navigator.clipboard.writeText",Url);message="लिंक कॉपी हो गया।";}catch(JSException){message="लिंक कॉपी नहीं हुआ। एड्रेस बार से कॉपी करें।";}}
 }
