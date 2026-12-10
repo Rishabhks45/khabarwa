@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Khabarwa External News Integration",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Research and submit source-backed original Hindi news for human approval. Never publishes articles."
   },
   "servers": [
@@ -309,6 +309,63 @@
           },
           "400": {
             "description": "Invalid request"
+          },
+          "401": {
+            "description": "Invalid API key"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        }
+      }
+    },
+    "/api/v1/integration/regions/{level}": {
+      "get": {
+        "operationId": "listRegionChildren",
+        "summary": "Discover active states or child regions",
+        "description": "State requires no parentId. Division, District, Subdivision and Block require the ID of the immediately preceding level. Empty lists are valid; never guess missing IDs.",
+        "parameters": [
+          {
+            "name": "level",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "State",
+                "Division",
+                "District",
+                "Subdivision",
+                "Block"
+              ]
+            }
+          },
+          {
+            "name": "parentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active regions with active ancestors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Region"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid level or missing/invalid parent"
           },
           "401": {
             "description": "Invalid API key"

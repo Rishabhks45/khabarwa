@@ -20,6 +20,23 @@ public sealed class NewsIntegrationController(INewsIntegrationService news, IMas
     [HttpGet("regions")]
     public Task<IReadOnlyList<RegionItem>> Regions([FromQuery] Guid? divisionId, CancellationToken ct) =>
         masters.RegionsAsync(RegionLevel.District, divisionId, false, ct);
+    // Existing /regions remains backward compatible. Child discovery requires a parent
+    // to prevent unbounded lower-level queries and ambiguous geographical matching.
+    [HttpGet("regions/{level}")]
+    public async Task<IActionResult> RegionHierarchy(string level,[FromQuery] Guid? parentId,CancellationToken ct)
+    {
+        RegionLevel? regionLevel=level.ToLowerInvariant() switch
+        {
+            "state"=>RegionLevel.State,"division"=>RegionLevel.Division,"district"=>RegionLevel.District,
+            "subdivision"=>RegionLevel.Subdivision,"block"=>RegionLevel.Block,_=>null
+        };
+        if(regionLevel is null||parentId==Guid.Empty||
+            (regionLevel==RegionLevel.State&&parentId.HasValue)||
+            (regionLevel!=RegionLevel.State&&!parentId.HasValue))
+            return BadRequest(new ProblemDetails{Title="Select a valid region level and its parent ID."});
+        return Ok(await masters.RegionsAsync(regionLevel.Value,parentId,false,ct));
+    }
+
     [HttpGet("categories")]
     public Task<IReadOnlyList<CategoryItem>> Categories(CancellationToken ct) => masters.CategoriesAsync(false, ct);
 
