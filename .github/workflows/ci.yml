@@ -107,7 +107,13 @@ jobs:
       - name: Publish API project from a fresh checkout (including frontend restore)
         shell: pwsh
         run: |
-          dotnet publish src/Khabarwa.Api/Khabarwa.Api.csproj -c Release -o artifacts/windows-deploy
+          $dotnet = (Get-Command dotnet -CommandType Application).Source
+          & $dotnet --info
+          # Simulate a hosting worker that launches its SDK by absolute path
+          # while its ordinary PATH does not expose that SDK.
+          $sdkHostDir = Split-Path $dotnet
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_.TrimEnd('\') -ne $sdkHostDir.TrimEnd('\') }) -join ';'
+          & $dotnet publish src/Khabarwa.Api/Khabarwa.Api.csproj -c Release -o artifacts/windows-deploy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($file in @('Khabarwa.Api.dll','web.config','wwwroot/index.html','wwwroot/css/site.css','wwwroot/_framework/blazor.webassembly.js')) {
             if (!(Test-Path "artifacts/windows-deploy/$file" -PathType Leaf)) { throw "Missing published file: $file" }

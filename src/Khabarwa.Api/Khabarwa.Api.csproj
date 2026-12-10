@@ -20,17 +20,18 @@
       <_UiPublishDir>$(MSBuildProjectDirectory)/obj/khabarwa-ui-publish/$(Configuration)</_UiPublishDir>
     </PropertyGroup>
     <RemoveDir Directories="$(_UiPublishDir)" />
-    <!-- Reuse the already-running SDK/MSBuild instead of launching dotnet from PATH.
-         Hosting builders may invoke an SDK by absolute path while PATH has only a runtime. -->
+    <!-- NuGet-generated WASM imports must be loaded in a fresh evaluation after restore.
+         Use the exact SDK host, not the possibly runtime-only dotnet on PATH. -->
     <PropertyGroup>
-      <_UiInheritedProperties>RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSelfContained;PublishSingleFile;PublishReadyToRun;PublishAot;PublishTrimmed;PublishDir;PublishUrl;PublishProfile;PublishProfileFullPath;WebPublishMethod;DeployOnBuild;NoBuild;NoRestore;OutputPath;OutDir;BaseOutputPath;BaseIntermediateOutputPath;IntermediateOutputPath;MSBuildProjectExtensionsPath;TargetFramework;TargetFrameworks</_UiInheritedProperties>
+      <_UiDotNetHost Condition="'$(DOTNET_HOST_PATH)' != '' and Exists('$(DOTNET_HOST_PATH)')">$(DOTNET_HOST_PATH)</_UiDotNetHost>
+      <_UiDotNetHost Condition="'$(_UiDotNetHost)' == '' and Exists('$(MSBuildToolsPath)/../../dotnet.exe')">$([System.IO.Path]::GetFullPath('$(MSBuildToolsPath)/../../dotnet.exe'))</_UiDotNetHost>
+      <_UiDotNetHost Condition="'$(_UiDotNetHost)' == '' and Exists('$(MSBuildToolsPath)/../../dotnet')">$([System.IO.Path]::GetFullPath('$(MSBuildToolsPath)/../../dotnet'))</_UiDotNetHost>
     </PropertyGroup>
-    <MSBuild Projects="$(_UiProject)" Targets="Restore"
-             Properties="Configuration=$(Configuration)"
-             RemoveProperties="$(_UiInheritedProperties)" BuildInParallel="false" />
-    <MSBuild Projects="$(_UiProject)" Targets="Publish"
-             Properties="Configuration=$(Configuration);PublishDir=$(_UiPublishDir)/"
-             RemoveProperties="$(_UiInheritedProperties)" BuildInParallel="false" />
+    <Error Condition="'$(_UiDotNetHost)' == '' or !Exists('$(MSBuildToolsPath)/MSBuild.dll')"
+           Text="Combined WASM publish requires a usable .NET SDK host. Publish using the CI deployment artifact if this host does not expose its SDK." />
+    <Exec Command="&quot;$(_UiDotNetHost)&quot; &quot;$(MSBuildToolsPath)/MSBuild.dll&quot; &quot;$(_UiProject)&quot; -restore -t:Publish -p:Configuration=&quot;$(Configuration)&quot; -p:PublishDir=&quot;$(_UiPublishDir)&quot; -nr:false -m:1 -nologo"
+          EnvironmentVariables="DOTNET_HOST_PATH=$(_UiDotNetHost)"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
     <Error Condition="!Exists('$(_UiPublishDir)/wwwroot/index.html') Or !Exists('$(_UiPublishDir)/wwwroot/css/site.css') Or !Exists('$(_UiPublishDir)/wwwroot/_framework/blazor.webassembly.js')"
            Text="Combined deployment is incomplete: WASM publish did not produce the required frontend files." />
     <ItemGroup>
