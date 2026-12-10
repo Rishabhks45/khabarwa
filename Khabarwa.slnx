@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Khabarwa.Api/Khabarwa.Api.csproj" />
+    <Project Path="src/Khabarwa.Application/Khabarwa.Application.csproj" />
+    <Project Path="src/Khabarwa.Domain/Khabarwa.Domain.csproj" />
+    <Project Path="src/Khabarwa.Infrastructure/Khabarwa.Infrastructure.csproj" />
+    <Project Path="src/Khabarwa.UI/Khabarwa.UI.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Khabarwa.Tests/Khabarwa.Tests.csproj" />
+  </Folder>
+</Solution>

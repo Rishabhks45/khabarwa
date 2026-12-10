@@ -1,0 +1,11 @@
+{
+  "name": "khabarwa-ui",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./Styles/input.css -o ./wwwroot/css/app.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "4.1.17",
+    "@tailwindcss/cli": "4.1.17"
+  }
+}

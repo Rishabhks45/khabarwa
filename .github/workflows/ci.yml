@@ -1,0 +1,25 @@
+name: CI
+on:
+  push:
+    branches: [main, develop, 'feature/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+        working-directory: src/Khabarwa.UI
+      - run: npm run build:css
+        working-directory: src/Khabarwa.UI
+      - run: dotnet restore Khabarwa.slnx
+      - run: dotnet build Khabarwa.slnx --configuration Release --no-restore
+      - run: dotnet test Khabarwa.slnx --configuration Release --no-build
