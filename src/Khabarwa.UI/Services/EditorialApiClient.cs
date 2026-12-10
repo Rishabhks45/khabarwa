@@ -6,6 +6,7 @@ using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Advertising;
+using Khabarwa.Application.Contracts.Analytics;
 using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
@@ -238,6 +239,9 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.AdvertisementPlacementItem,ct) ?? throw new InvalidOperationException("Missing placement response.");
     }
+
+    public Task<AnalyticsReport> GetAnalyticsAsync(int days,CancellationToken ct) =>
+        ReadAsync($"api/v1/admin/analytics?days={days}",ApiJsonContext.Default.AnalyticsReport,ct);
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {

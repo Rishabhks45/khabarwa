@@ -86,6 +86,7 @@ public sealed class PublicSeoHttpTests
                 Assert.Single(news.Descendants(ns+"url"));
                 Assert.Equal("google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n",await client.GetStringAsync("/ads.txt"));
                 Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync("/api/v1/admin/advertisements/placements")).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync("/api/v1/admin/analytics")).StatusCode);
                 Assert.Equal("[]",await client.GetStringAsync("/api/v1/advertisements/active"));
                 var robots=await client.GetStringAsync("/robots.txt");
                 Assert.Contains("https://news.example.test/sitemap.xml",robots);

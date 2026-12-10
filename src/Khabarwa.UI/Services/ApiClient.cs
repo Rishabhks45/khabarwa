@@ -7,6 +7,7 @@ using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Advertising;
+using Khabarwa.Application.Contracts.Analytics;
 using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
@@ -116,4 +117,5 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(AdvertisementPlacementItem))]
 [JsonSerializable(typeof(AdvertisementSettings))]
 [JsonSerializable(typeof(SaveAdvertisementRequest))]
+[JsonSerializable(typeof(AnalyticsReport))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

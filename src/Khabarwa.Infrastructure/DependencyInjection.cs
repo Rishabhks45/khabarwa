@@ -44,6 +44,7 @@ public static class DependencyInjection
             .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
         services.AddScoped<ISocialPublishingService,SocialPublishingService>();
         services.AddScoped<IAdvertisementService,AdvertisementService>();
+        services.AddScoped<IAnalyticsService,AnalyticsService>();
         return services;
     }
 }
