@@ -204,3 +204,6 @@ Added migration `20261211001600_PublicFeedIndexes` with mixed-direction composit
 
 ### Operations readiness
 See [operations guide](docs/OPERATIONS.md). Request telemetry adds server-generated request IDs, structured route-template logging and .NET counter/histogram instruments without raw URL or request bodies. Readiness checks known migrations as well as database connectivity with a bounded deadline. PostgreSQL custom-format backup and new-database-only restore scripts verify archive/checksum; CI exercises a disposable restore and refusal to overwrite. No real backup schedule or monitoring collector is configured. No new migration.
+
+### Release package smoke gate
+CI now tests the combined published API/WASM package in Production mode against a newly migrated disposable PostgreSQL database. It checks actual HTTP endpoints and Chromium sign-in, session restoration and profile; no API mocks in this release smoke test. Development appsettings files are excluded from the deployment package. See [deployment guide](docs/PRODUCTION-DEPLOYMENT.md). No new migration.

@@ -76,6 +76,20 @@ jobs:
           test -s artifacts/deploy/wwwroot/css/site.css
           test -d artifacts/deploy/wwwroot/_framework
           test -s artifacts/deploy/web.config
+          rm -f artifacts/deploy/appsettings.Development.json artifacts/deploy/wwwroot/appsettings.Development.json
+      - name: Validate published deployment in Production mode
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/verify-release.sh artifacts/deploy
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-smoke-evidence
+          path: |
+            artifacts/release-evidence
+            tests/browser/release-results
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: khabarwa-deployment

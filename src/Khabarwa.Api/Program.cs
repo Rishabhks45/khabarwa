@@ -6,6 +6,7 @@ using Khabarwa.Api.Security;
 using Khabarwa.Api.Operations;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.AspNetCore.StaticFiles;
 using System.IO.Compression;
 using Microsoft.AspNetCore.Authentication;
 using Khabarwa.Infrastructure.Auth;
@@ -139,7 +140,23 @@ app.UseWhen(context=>HttpMethods.IsGet(context.Request.Method)&&
      context.Request.Path.Equals(new PathString("/api/v1/homepage"))),
     branch=>branch.UseResponseCompression());
 if(app.Configuration.GetValue<bool>("Seo:HostWasm"))
+{
+    // Published WASM runtime assets can include ICU data and WebCIL files.
+    // Extend known MIME types only for the framework directory, not arbitrary files.
+    var frameworkTypes=new FileExtensionContentTypeProvider();
+    frameworkTypes.Mappings[".wasm"]="application/wasm";
+    frameworkTypes.Mappings[".dat"]="application/octet-stream";
+    frameworkTypes.Mappings[".blat"]="application/octet-stream";
+    frameworkTypes.Mappings[".webcil"]="application/octet-stream";
+    var frameworkPath=Path.Combine(app.Environment.WebRootPath??Path.Combine(app.Environment.ContentRootPath,"wwwroot"),"_framework");
+    if(Directory.Exists(frameworkPath))app.UseStaticFiles(new StaticFileOptions
+    {
+        RequestPath="/_framework",
+        FileProvider=new Microsoft.Extensions.FileProviders.PhysicalFileProvider(frameworkPath),
+        ContentTypeProvider=frameworkTypes
+    });
     app.UseStaticFiles();
+}
 app.UseRouting();
 app.UseCors("WebUi");
 app.UseRateLimiter();

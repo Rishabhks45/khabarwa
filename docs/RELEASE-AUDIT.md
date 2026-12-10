@@ -21,3 +21,6 @@ Baseline reviewed: 26c23efbc88666e9704f6c31487e821a3f415bf4, feature/editorial-c
 
 ## Scope limits
 This audit inspected project manifests, route/controller structure, selected implementation files, current docs, repository filename inventory and CI results. No demo/placeholder-named production files were found in the inventory; this is not proof that every string, dead branch, or unreachable code path has been eliminated. Static editorial content and environment examples are legitimate; test fixtures are intentionally synthetic. No full WYSIWYG, automatic translation, live ad revenue, or additional provider service is assumed. No production credentials, hosting access or live measurements were available. No new schema migration is introduced in this increment.
+
+## Release package validation increment
+Added an automated package-level production-mode smoke gate using a disposable migrated PostgreSQL database, random ephemeral credentials and real Chromium UI/API interactions. HTTP assertions cover health, static assets, public masters, SEO and protected routes. CI publishes smoke evidence; the deployment artifact requires this gate to pass. The smoke gate is not a live deployment or provider verification.

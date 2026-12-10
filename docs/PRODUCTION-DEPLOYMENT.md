@@ -31,3 +31,6 @@ Production refuses to start with missing DB configuration or invalid JWT config.
 
 ## Release acceptance
 No live server or domain is provisioned by CI. Do not enable real AI news submissions, social delivery, ads or grievances until the applicable production checks, editorial/legal review, and credentials are completed.
+
+## CI package smoke verification
+The release job starts the published DLL from its final directory in Production mode against an isolated fresh PostgreSQL database, migrates and provisions a temporary SuperAdmin, verifies HTTP endpoints, then runs a real Chromium login/reload/profile scenario without API mocks. Only successful jobs upload the deployment artifact. Development settings are removed from the combined package. CI uses loopback HTTP and a synthetic canonical HTTPS origin; real IIS/TLS, DNS and third-party providers are not exercised.
