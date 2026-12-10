@@ -137,8 +137,10 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         var credit=await db.MediaFiles.Where(x=>x.Id==article.FeaturedMediaId).Select(x=>x.Credit).SingleOrDefaultAsync(ct);
         var related=await Cards(Published().Where(x=>x.Id!=article.Id && x.CategoryId==article.CategoryId)
             .OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Take(6)).ToListAsync(ct);
+        var corrections=await db.ArticleCorrections.AsNoTracking().Where(x=>x.ArticleId==article.Id)
+            .OrderByDescending(x=>x.CreatedAt).ThenBy(x=>x.Id).Select(x=>new PublicCorrection(x.Notice,x.CreatedAt)).ToListAsync(ct);
         return new PublicArticle(card,article.Content,article.SeoTitle,article.SeoDescription,article.EventAt,article.UpdatedAt,
-            credit,article.Tags,sources,related);
+            credit,article.Tags,sources,related,corrections);
     }
     public async Task<MediaContent?> SocialImageAsync(Guid id,CancellationToken ct)
     {

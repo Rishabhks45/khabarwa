@@ -434,5 +434,63 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasKey("Key");
             b.ToTable("SitePolicies");
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Grievance", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid?>("ArticleId").HasColumnType("uuid");
+            b.Property<string>("ReferenceHash").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+            b.Property<string>("Email").IsRequired().HasMaxLength(254).HasColumnType("character varying(254)");
+            b.Property<string>("Kind").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+            b.Property<string>("Message").IsRequired().HasMaxLength(4000).HasColumnType("character varying(4000)");
+            b.Property<string>("Status").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+            b.Property<string>("Resolution").IsRequired().HasMaxLength(2000).HasColumnType("character varying(2000)");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
+            b.Property<int>("Version").IsConcurrencyToken().HasColumnType("integer");
+            b.HasKey("Id");
+            b.HasIndex("ReferenceHash").IsUnique();
+            b.HasIndex("ArticleId");
+            b.HasIndex("Status","CreatedAt");
+            b.ToTable("Grievances");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.GrievanceEvent", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("GrievanceId").HasColumnType("uuid");
+            b.Property<Guid>("ActorId").HasColumnType("uuid");
+            b.Property<string>("Status").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+            b.Property<string>("Note").IsRequired().HasMaxLength(2000).HasColumnType("character varying(2000)");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("GrievanceId","CreatedAt");
+            b.HasIndex("ActorId");
+            b.ToTable("GrievanceEvents");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.ArticleCorrection", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("ArticleId").HasColumnType("uuid");
+            b.Property<Guid>("ActorId").HasColumnType("uuid");
+            b.Property<string>("Notice").IsRequired().HasMaxLength(2000).HasColumnType("character varying(2000)");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("ArticleId","CreatedAt");
+            b.HasIndex("ActorId");
+            b.ToTable("ArticleCorrections");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.Grievance", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.NewsArticle",null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.GrievanceEvent", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.Grievance",null).WithMany().HasForeignKey("GrievanceId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            b.HasOne("Khabarwa.Domain.Entities.User",null).WithMany().HasForeignKey("ActorId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.ArticleCorrection", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.NewsArticle",null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            b.HasOne("Khabarwa.Domain.Entities.User",null).WithMany().HasForeignKey("ActorId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
     }
 }

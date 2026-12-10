@@ -41,6 +41,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<SiteSettings> SiteSettings => Set<SiteSettings>();
     public DbSet<SitePolicy> SitePolicies => Set<SitePolicy>();
 
+    public DbSet<Grievance> Grievances => Set<Grievance>();
+    public DbSet<GrievanceEvent> GrievanceEvents => Set<GrievanceEvent>();
+    public DbSet<ArticleCorrection> ArticleCorrections => Set<ArticleCorrection>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -278,6 +282,39 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x=>x.Title).HasMaxLength(160).IsRequired();
             entity.Property(x=>x.Body).HasMaxLength(30000).IsRequired();
             entity.Property(x=>x.Version).IsConcurrencyToken();
+        });
+        model.Entity<Grievance>(entity =>
+        {
+            entity.Property(x=>x.ReferenceHash).HasMaxLength(64).IsRequired();
+            entity.Property(x=>x.Email).HasMaxLength(254).IsRequired();
+            entity.Property(x=>x.Kind).HasMaxLength(20).IsRequired();
+            entity.Property(x=>x.Message).HasMaxLength(4000).IsRequired();
+            entity.Property(x=>x.Status).HasMaxLength(20).IsRequired();
+            entity.Property(x=>x.Resolution).HasMaxLength(2000).IsRequired();
+            entity.Property(x=>x.Version).IsConcurrencyToken();
+            entity.HasIndex(x=>x.ReferenceHash).IsUnique();
+            entity.HasIndex(x=>x.ArticleId);
+            entity.HasIndex(x=>new {x.Status,x.CreatedAt});
+            entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x=>x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<GrievanceEvent>(entity =>
+        {
+            entity.Property(x=>x.Status).HasMaxLength(20).IsRequired();
+            entity.Property(x=>x.Note).HasMaxLength(2000).IsRequired();
+
+            entity.HasIndex(x=>new {x.GrievanceId,x.CreatedAt});
+            entity.HasIndex(x=>x.ActorId);
+            entity.HasOne<Grievance>().WithMany().HasForeignKey(x=>x.GrievanceId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<User>().WithMany().HasForeignKey(x=>x.ActorId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<ArticleCorrection>(entity =>
+        {
+            entity.Property(x=>x.Notice).HasMaxLength(2000).IsRequired();
+
+            entity.HasIndex(x=>new {x.ArticleId,x.CreatedAt});
+            entity.HasIndex(x=>x.ActorId);
+            entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x=>x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<User>().WithMany().HasForeignKey(x=>x.ActorId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
