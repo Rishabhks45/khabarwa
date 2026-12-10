@@ -7,7 +7,7 @@
     <h1 class="border-l-4 border-red-700 pl-4 text-3xl font-bold">संपर्क</h1>
     <a href="grievances" class="inline-flex rounded-lg border px-4 py-2 text-sm font-semibold text-red-700">शिकायत दर्ज करें या स्थिति देखें →</a>
     @if(loading){<div role="status" class="h-32 animate-pulse rounded bg-slate-100"></div>}
-    else if(error){<p role="alert">संपर्क विवरण लोड नहीं हो सके।</p>}
+    else if(error){<div role="alert" class="kw-auth-alert">संपर्क विवरण लोड नहीं हो सके। <button type="button" class="font-semibold underline" @onclick="LoadAsync">फिर कोशिश करें</button></div>}
     else if(profile is { } item)
     {
         @if(item.PublisherName.Length>0){<p>प्रकाशक: @item.PublisherName</p>}
@@ -22,6 +22,7 @@
     private readonly CancellationTokenSource stop=new();
     private SiteProfile? profile;
     private bool loading=true,error;
-    protected override async Task OnInitializedAsync(){try{profile=(await Api.GetSiteSettingsAsync(stop.Token))?.Profile;}catch(Exception ex)when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){error=true;}finally{loading=false;}}
+    protected override Task OnInitializedAsync()=>LoadAsync();
+    private async Task LoadAsync(){loading=true;error=false;try{profile=(await Api.GetSiteSettingsAsync(stop.Token))?.Profile;error=profile is null;}catch(Exception ex)when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){error=true;}finally{loading=false;}}
     public void Dispose(){stop.Cancel();stop.Dispose();}
 }

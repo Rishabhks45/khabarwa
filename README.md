@@ -2,18 +2,18 @@
 
 अपनी मिट्टी, अपनी खबर।
 
-Phase 1 is the .NET 10 foundation for a Hindi news platform. No demo news or publishing workflow is included. Authentication backend is under development.
+Khabarwa is a Hindi news platform with an editorial CMS, human approval workflow, public website, external news ingestion, media, social distribution, advertising, analytics and compliance tooling. See [current release audit](docs/RELEASE-AUDIT.md) for implemented functionality and outstanding deployment gates. The project has not been verified on a live production host.
 
 ## Architecture
 
 - `Khabarwa.UI`: standalone Blazor WebAssembly, a centralized HTTP client and locally compiled Tailwind CSS.
 - `Khabarwa.Api`: ASP.NET Core controllers, Problem Details and development OpenAPI.
 - `Khabarwa.Application`: service contracts and transport DTOs.
-- `Khabarwa.Domain`: dependency-free home for domain entities and rules when the first feature lands.
+- `Khabarwa.Domain`: dependency-free home for domain entities and rules.
 - `Khabarwa.Infrastructure`: service implementations, PostgreSQL/EF Core and DI.
 - `Khabarwa.Tests`: xUnit integration tests; CI provisions an isolated PostgreSQL instance.
 
-Request path: **Controller → Application interface → Infrastructure service → EF Core → PostgreSQL**, following the [WASM reference](https://github.com/Rishabhks45/WEB_WSAM-PROJECT-SETUP). No CQRS, MediatR or generic repository layer. API and UI publish independently; this phase does not deploy either.
+Request path: **Controller → Application interface → Infrastructure service → EF Core → PostgreSQL**, following the [WASM reference](https://github.com/Rishabhks45/WEB_WSAM-PROJECT-SETUP). No CQRS, MediatR or generic repository layer. API and UI can publish independently; CI also produces a combined same-origin deployment artifact.
 
 ## Run locally
 
@@ -26,7 +26,7 @@ dotnet run --project src/Khabarwa.Api --launch-profile http
 dotnet run --project src/Khabarwa.UI --launch-profile http
 ```
 
-Open `http://localhost:5101`. The existing HTTPS profiles remain at 7100 (API) and 7101 (UI); trust the .NET development certificate to use them. The API is on `http://localhost:5100`; use `/health/live`, `/health/ready`, or `/openapi/v1.json` in Development. Readiness is HTTP 503 when the database is missing or unavailable. The API never migrates or seeds a database implicitly on normal startup.
+Open `http://localhost:5101`. The existing HTTPS profiles remain at 7100 (API) and 7101 (UI); trust the .NET development certificate to use them. The API is on `http://localhost:5100`; use `/health/live`, `/health/ready`, or `/openapi/v1.json` in Development. Readiness is HTTP 503 when the database is missing, unavailable or has pending known migrations. The API never migrates or seeds a database implicitly on normal startup.
 
 For deployment, inject `ConnectionStrings__DefaultConnection` server-side. The UI defaults to same-origin requests; serve it behind a same-origin proxy or set `ApiBaseUrl` in its public settings to your API's HTTPS URL and configure the matching `Cors__AllowedOrigins__0` on the API. Use TLS at the deployment boundary.
 
@@ -40,7 +40,11 @@ dotnet publish src/Khabarwa.UI -c Release -o artifacts/ui
 
 Set `KHABARWA_TEST_POSTGRES` to a disposable PostgreSQL instance and run without the filter for full coverage. CI runs all tests, checks the API and generated Tailwind in Chromium, and verifies the published WASM stylesheet. To run Chromium tests locally after the Release build, run `npm ci`, `npx playwright install chromium` and `npm test` from `tests/browser`. Stop any local app instances on ports 5100 and 5101 first.
 
-## Authentication API (backend scaffold)
+## Historical implementation notes
+
+The following sections record successive development increments. Earlier statements about pending features describe their status at that increment, not current release status. Consult the current release audit above for the authoritative checklist.
+
+### Authentication API (initial implementation)
 
 Configure a base64-encoded random signing key of at least 32 bytes via `Jwt__SigningKey` or development user secrets. Do not commit keys. Login, refresh and logout are under `/api/v1/auth`. Auth is unavailable without the signing key and configured database. Explicit database migration and initial administrator provisioning commands are available. UI login and end-to-end verification are still required before deployment.
 

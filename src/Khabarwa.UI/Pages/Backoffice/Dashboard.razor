@@ -3,7 +3,8 @@
 @attribute [Authorize(Roles = "BackOfficeUser")]
 
 <PageTitle>Backoffice Dashboard | Khabarwa</PageTitle>
-<p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Editorial workspace</p>
+<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Editorial workspace</p>
 <h1 class="mt-1 text-2xl font-bold text-slate-900">Backoffice dashboard</h1>
-<p class="mt-1 text-sm text-slate-600">Overview of the active news coverage area.</p>
+<p class="mt-1 text-sm text-slate-600">Overview of the active news coverage area.</p></div><a href="editorial/news/create" class="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white"><UiIcon Name="plus"/> Create news</a></div>
+<div class="mt-5 grid gap-3 sm:grid-cols-2"><a href="editorial/news" class="kw-distribution-card flex items-center gap-3 p-4"><span class="kw-auth-symbol"><UiIcon Name="news"/></span><div><p class="font-semibold">My news articles</p><p class="mt-1 text-xs text-slate-500">Manage your drafts and submissions</p></div></a><a href="editorial/media" class="kw-distribution-card flex items-center gap-3 p-4"><span class="kw-auth-symbol"><UiIcon Name="image"/></span><div><p class="font-semibold">Media library</p><p class="mt-1 text-xs text-slate-500">Upload and manage your editorial images</p></div></a></div>
 <EditorialOverviewPanel />
