@@ -1,0 +1,13 @@
+<UiDialog Open="@Open" OpenChanged="@OpenChanged" Title="@Title" Busy="@Busy">
+    <ChildContent><div class="flex items-start gap-3"><span class="kw-confirm-symbol"><UiIcon Name="lock"/></span><p class="min-w-0 break-words text-sm leading-6 text-slate-600">@Message</p></div></ChildContent>
+    <Footer><button type="button" disabled="@Busy" autofocus @onclick="()=>OpenChanged.InvokeAsync(false)" class="kw-secondary-button">Cancel</button><button type="button" disabled="@Busy" @onclick="Confirm" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">@(Busy?"Working…":ConfirmLabel)</button></Footer>
+</UiDialog>
+@code{
+    [Parameter]public bool Open{get;set;}
+    [Parameter]public EventCallback<bool> OpenChanged{get;set;}
+    [Parameter,EditorRequired]public string Title{get;set;}="";
+    [Parameter,EditorRequired]public string Message{get;set;}="";
+    [Parameter]public string ConfirmLabel{get;set;}="Confirm";
+    [Parameter]public bool Busy{get;set;}
+    [Parameter]public EventCallback Confirm{get;set;}
+}

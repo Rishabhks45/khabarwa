@@ -126,6 +126,8 @@ test('admin dashboard shows API metrics and responsive navigation', async ({ pag
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.getByRole('heading', { name: 'Updated Admin' })).toBeVisible();
   await expect(page.getByText('Profile updated.', { exact: true })).toBeVisible();
+  await page.getByRole('button',{name:'Dismiss notification'}).click();
+  await expect(page.getByText('Profile updated.',{exact:true})).toHaveCount(0);
 });
 
 test('editor creates a Hindi draft with sources and reads revision history', async ({ page }) => {

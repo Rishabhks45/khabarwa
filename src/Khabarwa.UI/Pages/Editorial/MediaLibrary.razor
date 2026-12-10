@@ -64,10 +64,7 @@ else
         <button disabled="@(busy || !ValidCrop)" @onclick="CropAsync" class="mt-3 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Save cropped copy</button>
     }
 </UiDialog>
-<UiDialog Open="@(deleteId.HasValue)" OpenChanged="CloseDelete" Title="Delete unused image" Busy="@busy">
-    <p class="text-sm">Delete this unused image permanently? Images referenced by current or previous articles cannot be deleted.</p>
-    <button disabled="@busy" @onclick="DeleteAsync" class="mt-3 rounded bg-red-700 px-4 py-2 text-sm text-white">Confirm delete</button>
-</UiDialog>
+<ConfirmDialog Open="@(deleteId.HasValue)" OpenChanged="CloseDelete" Title="Delete unused image" Message="Delete this unused image permanently? Images referenced by current or previous articles cannot be deleted." ConfirmLabel="Confirm delete" Busy="@busy" Confirm="DeleteAsync"/>
 @code {
     private readonly CancellationTokenSource stop = new();
     private IBrowserFile? file;

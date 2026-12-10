@@ -173,3 +173,6 @@ Authenticated WebP thumbnails use the existing private thumbnail endpoint with a
 
 ### Distribution and advertisement UI refinement
 Social account overview counts are local configuration counts, not Meta connectivity checks. Account search and filters operate on the returned full account list. Social post metrics explicitly distinguish all prepared posts from current-page delivery counts. Shared platform badges, status pills, table paging, confirmation and campaign preview styles preserve existing delivery guards, token handling, IST schedules and consent gate. No provider calls, new analytics data, database changes or live AdSense preview are introduced.
+
+### Settings, integrations and feedback UI
+Grouped public settings, live brand preview, unsaved profile indicator, versioned policy table and editor; saving a policy no longer reloads and discards unsaved profile fields. Integration key search, status pills, shared table pagination and key creation drawer retain one-time secret behavior. Shared ConfirmDialog handles key revocation, image deletion and account disabling with explicit Cancel/Confirm. Success toasts expire after eight seconds; errors remain dismissible; timers are cancelled on disposal. Existing API contracts, authorization and migrations are unchanged. No new legal or provider integrations are enabled.

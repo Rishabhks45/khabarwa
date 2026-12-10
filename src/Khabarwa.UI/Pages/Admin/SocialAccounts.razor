@@ -40,10 +40,7 @@
     @if(dialogError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@dialogError</p>}
     <button disabled="@busy" @onclick="SaveAsync" class="kw-auth-submit mt-4">Save account</button>
 </UiDialog>
-<UiDialog Open="@(disableAccount is not null)" OpenChanged="CloseDisable" Title="Disable account" Busy="@busy">
-    <p class="text-sm">Disable @disableAccount?.Name for future delivery? Existing platform posts remain unchanged.</p>
-    <button disabled="@busy" @onclick="DisableAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white">Confirm disable</button>
-</UiDialog>
+<ConfirmDialog Open="@(disableAccount is not null)" OpenChanged="CloseDisable" Title="Disable account" Message="@($"Disable {disableAccount?.Name} for future delivery? Existing platform posts remain unchanged.")" ConfirmLabel="Confirm disable" Busy="@busy" Confirm="DisableAsync"/>
 @code {
     private readonly CancellationTokenSource stop=new();
     private List<SocialAccountItem> accounts=[];
