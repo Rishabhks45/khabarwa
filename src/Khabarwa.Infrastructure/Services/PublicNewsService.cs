@@ -36,6 +36,15 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
             article.FeaturedMediaId, media == null ? null : media.AltText, article.PublishedAt!.Value,
             article.IsBreakingNews, article.IsFeatured);
 
+    public Task<int> SitemapCountAsync(CancellationToken ct)=>Published().CountAsync(ct);
+    public async Task<IReadOnlyList<SitemapArticle>> SitemapAsync(bool newsOnly,int offset,int limit,CancellationToken ct)
+    {
+        var query=Published();
+        if(newsOnly){var cutoff=clock.GetUtcNow().AddDays(-2);query=query.Where(x=>x.PublishedAt>=cutoff);}
+        return await query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id)
+            .Skip(Math.Max(0,offset)).Take(Math.Clamp(limit,1,1000))
+            .Select(x=>new SitemapArticle(x.Slug,x.Title,x.PublishedAt!.Value,x.UpdatedAt)).ToListAsync(ct);
+    }
     public async Task<PublicHome> HomeAsync(CancellationToken ct)
     {
         var query=Published();

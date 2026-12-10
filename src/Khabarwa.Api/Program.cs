@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using Khabarwa.Infrastructure;
 using Khabarwa.Api.Auth;
+using Khabarwa.Api.Seo;
 using Microsoft.AspNetCore.Authentication;
 using Khabarwa.Infrastructure.Auth;
 using Khabarwa.Infrastructure.Data;
@@ -101,6 +102,8 @@ if (maintenance.Length == 1)
 }
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+if(app.Configuration.GetValue<bool>("Seo:HostWasm"))
+    app.UseStaticFiles();
 app.UseRouting();
 app.UseCors("WebUi");
 app.UseRateLimiter();
@@ -109,6 +112,9 @@ app.UseAuthorization();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 app.MapControllers();
+app.MapPublicSeo();
+if(app.Configuration.GetValue<bool>("Seo:HostWasm"))
+    app.MapFallbackToFile("index.html");
 app.Run();
 
 public partial class Program;

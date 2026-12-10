@@ -41,6 +41,9 @@ public sealed class PublicNewsTests
             await db.SaveChangesAsync();
             Assert.NotNull(await service.ArticleAsync(article.Slug,default));
             Assert.Single((await service.HomeAsync(default)).Latest);
+            Assert.Equal(1,await service.SitemapCountAsync(default));
+            Assert.Single(await service.SitemapAsync(true,0,1000,default));
+            Assert.Single(await service.SitemapAsync(false,0,1000,default));
             Assert.Empty((await service.TrendingAsync(1,20,default)).Items);
             Assert.True(await service.RecordViewAsync(article.Slug,default));
             Assert.True(await service.RecordViewAsync(article.Slug,default));
@@ -57,6 +60,8 @@ public sealed class PublicNewsTests
             article.Status=NewsStatus.Archived;await db.SaveChangesAsync();
             Assert.False(await service.RecordViewAsync(article.Slug,default));
             Assert.Empty((await service.TrendingAsync(1,20,default)).Items);
+            Assert.Equal(0,await service.SitemapCountAsync(default));
+            Assert.Empty(await service.SitemapAsync(true,0,1000,default));
             Assert.Null(await service.ArticleAsync(article.Slug,default));
             Assert.Empty((await service.HomeAsync(default)).Latest);
         }

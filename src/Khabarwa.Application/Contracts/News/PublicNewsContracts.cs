@@ -8,3 +8,5 @@ public sealed record PublicHome(IReadOnlyList<PublicNewsItem> Featured, IReadOnl
 public sealed record PublicArticle(PublicNewsItem News, string Content, string SeoTitle, string SeoDescription,
     DateTimeOffset? EventAt, DateTimeOffset UpdatedAt, string? ImageCredit, IReadOnlyList<string> Tags,
     IReadOnlyList<ArticleSourceInput> Sources, IReadOnlyList<PublicNewsItem> Related);
+
+public sealed record SitemapArticle(string Slug,string Title,DateTimeOffset PublishedAt,DateTimeOffset UpdatedAt);
