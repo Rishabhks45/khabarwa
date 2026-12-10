@@ -12,17 +12,17 @@
     <div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Editorial CMS</p><h1 class="mt-1 text-2xl font-bold">News articles</h1><p class="mt-1 text-sm text-slate-600">Manage drafts, source references and revisions.</p></div>
     <a href="editorial/news/create" class="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white"><UiIcon Name="plus" /> Create news</a>
 </div>
-<div class="mt-5 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-4">
-    <input aria-label="Search news" @bind="search" placeholder="Search headline or summary" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+<div class="kw-table-toolbar mt-5 flex flex-wrap gap-2">
+    <input aria-label="Search news" @bind="search" placeholder="Search headline or summary" class="kw-filter-input min-w-0 flex-1" />
     <CustomSelect TValue="string" Label="News status" @bind-Value="status" Options="@(Statuses.Select(x=>new SelectChoice<string>(x,x)))" Placeholder="All statuses" ClearValue="@string.Empty" Class="min-w-36" />
-    <button type="button" disabled="@busy" @onclick="SearchAsync" class="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Search</button>
+    <button type="button" disabled="@busy" @onclick="SearchAsync" class="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Search</button><button type="button" disabled="@busy" @onclick="ResetFiltersAsync" class="kw-secondary-button">Reset</button>
 </div>
 @if (error is not null) { <p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p> }
-<div class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table class="w-full text-left text-sm">
+<div class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white kw-table-panel">
+    <table class="kw-data-table">
         <thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-4">Headline</th><th class="p-4">Category / District</th><th class="p-4">Status</th><th class="p-4">Updated (IST)</th><th class="p-4">Action</th></tr></thead>
         <tbody>
-            @if (busy) { @for (var i=0;i<5;i++) { <tr><td colspan="5" class="p-4"><div class="h-5 animate-pulse rounded bg-slate-100"></div></td></tr> } }
+            @if (busy) { <TableSkeleton Columns="5"/> }
             else if (data is null || data.Items.Count == 0) { <tr><td colspan="5" class="p-8 text-center text-slate-500">No news articles found.</td></tr> }
             else
             {
@@ -34,7 +34,7 @@
                             @if (item.IsFeatured) { <span class="text-xs text-slate-600">Featured</span> }
                         </td>
                         <td class="p-4">@CategoryName(item.CategoryId)<p class="text-xs text-slate-500">@DistrictName(item.DistrictId)</p></td>
-                        <td class="p-4"><span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs">@item.Status</span></td>
+                        <td class="p-4"><StatusPill Value="@item.Status"/></td>
                         <td class="whitespace-nowrap p-4 text-slate-600">@item.UpdatedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm")</td>
                         <td class="whitespace-nowrap p-4"><a href="@($"editorial/news/{item.Id}")" class="font-medium text-red-700">@(item.Status is "Draft" or "Rejected" ? "Edit" : "View")</a><a href="@($"editorial/news/{item.Id}/workflow")" class="ml-3 text-slate-600">Workflow</a><a href="@($"editorial/news/{item.Id}/revisions")" class="ml-3 text-slate-600">History</a></td>
                     </tr>
@@ -42,9 +42,9 @@
             }
         </tbody>
     </table>
-    @if (data is not null)
+    @if(data is not null)
     {
-        <div class="flex items-center justify-between gap-2 border-t p-4 text-sm"><span>@data.Total articles · Page @data.Page</span><div class="flex gap-2"><button disabled="@(busy || page <= 1)" @onclick="PreviousAsync" class="rounded border px-3 py-1 disabled:opacity-40">Previous</button><button disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="NextAsync" class="rounded border px-3 py-1 disabled:opacity-40">Next</button></div></div>
+        <TablePager Page="@data.Page" PageSize="@data.PageSize" Total="@data.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>
     }
 </div>
 @code {
@@ -72,6 +72,7 @@
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException) { data = null; error = "Could not load articles."; }
         finally { busy = false; }
     }
+    private Task ResetFiltersAsync(){search="";status="";return SearchAsync();}
     private Task SearchAsync() { page = 1; return LoadAsync(); }
     private Task PreviousAsync() { page--; return LoadAsync(); }
     private Task NextAsync() { page++; return LoadAsync(); }

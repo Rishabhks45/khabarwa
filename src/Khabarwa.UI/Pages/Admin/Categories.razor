@@ -10,9 +10,9 @@
     <div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Master data</p><h1 class="mt-1 text-2xl font-bold">News categories</h1><p class="mt-1 text-sm text-slate-600">Manage editorial categories and navigation order.</p></div>
     <button disabled="@busy" @onclick="OpenNew" class="rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">+ Add category</button>
 </div>
-<div class="mt-5 flex flex-wrap gap-2">
+<div class="kw-table-toolbar mt-5 flex flex-wrap gap-2">
     <input aria-label="Search categories" @bind="search" @bind:event="oninput" placeholder="Search name or slug" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
-    <select aria-label="Category status" @bind="status" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+    <CustomSelect TValue="string" Label="Category status" @bind-Value="status" Options="@(new SelectChoice<string>[]{new("all","All statuses"),new("active","Active"),new("inactive","Inactive")})" Class="min-w-40" AllowClear="false"/>
 </div>
 @if (message is not null) { <p role="status" class="mt-4 rounded-lg border bg-white p-3 text-sm">@message</p> }
 <UiDialog Open="@editing" OpenChanged="OnDrawerChanged" Title="@(editId.HasValue ? "Edit category" : "Add category")" Drawer="true" Busy="@busy">
@@ -28,17 +28,17 @@
         </EditForm>
     }
 </UiDialog>
-<section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table class="w-full text-left text-sm">
+<section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white kw-table-panel">
+    <table class="kw-data-table">
         <thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-4">Order</th><th class="p-4">English name</th><th class="p-4">Hindi name</th><th class="p-4">Slug</th><th class="p-4">Status</th><th class="p-4">Action</th></tr></thead>
         <tbody>
-            @if (busy && rows.Count == 0) { @for (var i = 0; i < 5; i++) { <tr class="border-t"><td colspan="6" class="p-4"><div class="h-5 animate-pulse rounded bg-slate-100"></div></td></tr> } }
+            @if (busy && rows.Count == 0) { <TableSkeleton Columns="6"/> }
             else if (!Filtered.Any()) { <tr><td colspan="6" class="p-8 text-center text-slate-500">No categories found.</td></tr> }
             else
             {
                 @foreach (var row in Filtered)
                 {
-                    <tr @key="row.Id" class="border-t border-slate-100 hover:bg-slate-50"><td class="p-4 text-slate-500">@row.SortOrder</td><td class="p-4 font-medium">@row.Name</td><td class="p-4">@row.NameHindi</td><td class="p-4 text-slate-500">@row.Slug</td><td class="p-4"><span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs">@(row.IsActive ? "Active" : "Inactive")</span></td><td class="p-4"><button disabled="@busy" @onclick="() => OpenEdit(row)" class="font-medium text-red-700">Edit</button></td></tr>
+                    <tr @key="row.Id" class="border-t border-slate-100 hover:bg-slate-50"><td class="p-4 text-slate-500">@row.SortOrder</td><td class="p-4 font-medium">@row.Name</td><td class="p-4">@row.NameHindi</td><td class="p-4 text-slate-500">@row.Slug</td><td class="p-4"><StatusPill Value="@(row.IsActive?"Active":"Inactive")"/></td><td class="p-4"><button disabled="@busy" @onclick="() => OpenEdit(row)" class="font-medium text-red-700">Edit</button></td></tr>
                 }
             }
         </tbody>

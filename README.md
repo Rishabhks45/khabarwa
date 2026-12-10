@@ -158,3 +158,6 @@ Responsive typography, three font sizes, client-side reading progress, estimated
 
 ### Elvorysa-inspired admin design
 Reference: Elvorysa WebServer AdminLayout and portal CSS at commit 4e51b7f. Khabarwa retains its own branding, authorization and route structure. Light 240/72px sidebar, collapsible navigation groups, 62px toolbar, independently scrolling workspace and menu, compact metrics and API-backed dashboard chart/top articles. No backend or database changes. No Elvorysa dependencies copied.
+
+### Admin UI refinement and startup shell
+Shared compact table, pager, semantic status pill and per-cell skeleton components now cover articles, approval queue, staff, categories and regions. Staff edit/reset moves to the existing modal drawer. Category filters use CustomSelect. The initial WASM shell has a branded loading indicator driven by Blazor progress CSS, a delayed retry option and startup failure feedback. SEO template markers are preserved; production server-rendered article content is not replaced by a loader. No schema changes. Other admin modules still require individual refinement.

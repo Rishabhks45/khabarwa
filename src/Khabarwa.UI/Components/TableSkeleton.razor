@@ -1,0 +1,2 @@
+@for(var row=0;row<Rows;row++){<tr aria-hidden="true">@for(var column=0;column<Columns;column++){<td><div class="h-4 w-4/5 animate-pulse rounded bg-slate-200/70"></div></td>}</tr>}
+@code{[Parameter]public int Columns{get;set;}=4;[Parameter]public int Rows{get;set;}=5;}

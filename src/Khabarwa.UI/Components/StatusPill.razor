@@ -1,0 +1,6 @@
+<span class="@($"kw-status-pill kw-status-{Tone}")"><span class="kw-status-dot" aria-hidden="true"></span>@Display</span>
+@code{
+ [Parameter,EditorRequired] public string Value{get;set;}="";
+ private string Display=>Value switch{"PendingApproval"=>"Pending approval","UnderReview"=>"Under review",_=>Value};
+ private string Tone=>Value switch{"Published" or "Active" or "Approved" or "Resolved"=>"green","PendingApproval" or "UnderReview" or "Scheduled"=>"amber","Rejected" or "Failed" or "Inactive"=>"red",_=>"neutral"};
+}

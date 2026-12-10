@@ -110,7 +110,7 @@ test('admin dashboard shows API metrics and responsive navigation', async ({ pag
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Admin dashboard' })).toBeVisible();
   await expect(page.getByText('38', { exact: true })).toBeVisible();
-  await expect(page.getByText('42', { exact: true })).toBeVisible();
+  await expect(page.locator('article').filter({hasText:'Article views'}).getByText('42', { exact: true })).toBeVisible();
   await expect(page.getByRole('img',{name:'Dashboard daily article views'})).toBeVisible();
   await expect(page.getByRole('complementary',{name:'Editorial sidebar'})).toHaveCSS('background-color','rgb(255, 255, 255)');
   await page.getByRole('button', { name: 'Toggle sidebar' }).click();
