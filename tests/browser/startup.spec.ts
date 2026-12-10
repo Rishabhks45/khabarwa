@@ -85,8 +85,10 @@ test('superadmin manages categories and navigates dependent region selectors', a
   await page.getByRole('link', { name: 'Regions', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'Bihar', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'District', exact: true }).click();
-  await page.getByLabel('State', { exact: true }).selectOption(id);
-  await page.getByLabel('Division', { exact: true }).selectOption(divisionId);
+  await page.getByRole('button', { name: 'State', exact: true }).click();
+  await page.locator('[role="option"][data-option-value="'+id+'"]').click();
+  await page.getByRole('button', { name: 'Division', exact: true }).click();
+  await page.locator('[role="option"][data-option-value="'+divisionId+'"]').click();
   await expect(page.getByRole('cell', { name: 'Nalanda', exact: true })).toBeVisible();
 });
 
@@ -162,8 +164,16 @@ test('editor creates a Hindi draft with sources and reads revision history', asy
   await page.getByLabel('URL slug').fill('patna-test');
   await page.getByLabel('Summary', { exact: true }).fill('परीक्षण सारांश');
   await page.getByLabel('Article body').fill('परीक्षण समाचार का विवरण।');
-  await page.getByLabel('Category', { exact: true }).selectOption(categoryId);
-  await page.getByLabel('District', { exact: true }).selectOption(districtId);
+  await page.getByRole('button', { name: 'Category', exact: true }).click();
+  await page.locator('[role="option"][data-option-value="'+categoryId+'"]').click();
+  await page.getByRole('button', { name: 'District', exact: true }).click();
+  await page.locator('[role="option"][data-option-value="'+districtId+'"]').click();
+  await page.getByRole('button',{name:'Event date and time (IST)',exact:true}).click();
+  await page.getByRole('button',{name:'Today',exact:true}).click();
+  await page.getByLabel('Hour (IST)',{exact:true}).fill('10');
+  await page.getByLabel('Minute',{exact:true}).fill('30');
+  await page.getByRole('button',{name:'Apply',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Event date and time (IST)',exact:true})).toContainText('10:30');
   await page.getByLabel('Tags (comma-separated)').fill('बिहार, स्थानीय');
   await page.getByRole('button', { name: 'Heading', exact: true }).click();
   await page.getByText('Article preview', { exact: true }).click();
@@ -270,4 +280,25 @@ test('superadmin saves sponsor placement and public homepage renders only active
   // A second configured placement must not send an ad request without a CMP.
   await expect(page.locator('script[src*="adsbygoogle.js"]')).toHaveCount(0);
   expect(googleRequests).toBe(0);
+});
+
+
+test('custom public district selector supports search and keyboard dismissal', async ({ page }) => {
+  const district = { id: '00000000-0000-4000-3000-000000000001', parentId: null, name: 'Patna', nameHindi: 'पटना', slug: 'patna', isActive: true };
+  await page.route('**/api/v1/masters/**', route => route.fulfill({ json: route.request().url().endsWith('/District') ? [district] : [] }));
+  await page.route('**/api/v1/site/settings', route => route.fulfill({json:{profile:{brandName:'खबरवा',tagline:'अपनी मिट्टी, अपनी खबर।',publisherName:'',contactEmail:'',grievanceEmail:'',grievanceOfficer:'',officeAddress:'',facebookUrl:'',instagramUrl:'',version:0},publishedPolicyKeys:[]}}));
+  await page.route('**/api/v1/homepage', route => route.fulfill({json:{featured:[],breaking:[],latest:[]}}));
+  await page.route('**/api/v1/news/district/patna**', route => route.fulfill({json:{items:[],total:0,page:1,pageSize:20}}));
+  await page.goto('/');
+  const selector = page.getByRole('button',{name:'जिला चुनें',exact:true});
+  await selector.click();
+  const search=page.getByRole('searchbox',{name:'Search जिला चुनें'});
+  await search.fill('पटना');
+  await expect(page.getByRole('option',{name:'पटना',exact:true})).toBeVisible();
+  await search.press('Escape');
+  await expect(search).toHaveCount(0);
+  await selector.click();
+  await search.fill('पटना');
+  await page.getByRole('option',{name:'पटना',exact:true}).click();
+  await expect(page).toHaveURL(/\/district\/patna$/);
 });

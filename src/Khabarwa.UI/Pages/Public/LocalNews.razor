@@ -7,9 +7,9 @@
 <h1 class="border-l-4 border-red-700 pl-3 text-2xl font-bold">अपने इलाके की खबरें</h1>
 <p class="mt-2 text-sm text-slate-600">जिला, अनुमंडल और प्रखंड चुनें।</p>
 <div class="mt-5 grid gap-4 rounded-lg border p-4 sm:grid-cols-3">
-    <label class="text-sm">जिला<select aria-label="जिला" @bind="district" @bind:after="DistrictChangedAsync" disabled="@busy" class="mt-2 block w-full rounded border p-2"><option value="">जिला चुनें</option>@foreach(var row in districts){<option value="@row.Id">@row.NameHindi</option>}</select></label>
-    <label class="text-sm">अनुमंडल<select aria-label="अनुमंडल" @bind="subdivision" @bind:after="SubdivisionChangedAsync" disabled="@(busy||!district.HasValue)" class="mt-2 block w-full rounded border p-2"><option value="">सभी अनुमंडल</option>@foreach(var row in subdivisions){<option value="@row.Id">@row.NameHindi</option>}</select></label>
-    <label class="text-sm">प्रखंड<select aria-label="प्रखंड" @bind="block" disabled="@(busy||!subdivision.HasValue)" class="mt-2 block w-full rounded border p-2"><option value="">सभी प्रखंड</option>@foreach(var row in blocks){<option value="@row.Id">@row.NameHindi</option>}</select></label>
+    <label class="text-sm">जिला<CustomSelect TValue="Guid?" Label="जिला" @bind-Value="district" @bind-Value:after="DistrictChangedAsync" Disabled="@busy" Options="@(districts.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi)))" Placeholder="जिला चुनें" Class="mt-2" SearchPlaceholder="खोजें…" EmptyText="कोई विकल्प नहीं मिला" /></label>
+    <label class="text-sm">अनुमंडल<CustomSelect TValue="Guid?" Label="अनुमंडल" @bind-Value="subdivision" @bind-Value:after="SubdivisionChangedAsync" Disabled="@(busy||!district.HasValue)" Options="@(subdivisions.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi)))" Placeholder="सभी अनुमंडल" Class="mt-2" SearchPlaceholder="खोजें…" EmptyText="कोई विकल्प नहीं मिला" /></label>
+    <label class="text-sm">प्रखंड<CustomSelect TValue="Guid?" Label="प्रखंड" @bind-Value="block" Disabled="@(busy||!subdivision.HasValue)" Options="@(blocks.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi)))" Placeholder="सभी प्रखंड" Class="mt-2" SearchPlaceholder="खोजें…" EmptyText="कोई विकल्प नहीं मिला" /></label>
     <button disabled="@(busy||!district.HasValue)" @onclick="OpenFeed" class="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-40">खबरें देखें</button>
 </div>
 @if(busy){<p role="status" class="mt-4 text-sm text-slate-500">इलाके लोड हो रहे हैं…</p>}

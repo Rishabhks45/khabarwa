@@ -14,10 +14,7 @@
 </div>
 <div class="mt-5 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-4">
     <input aria-label="Search news" @bind="search" placeholder="Search headline or summary" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-    <select aria-label="News status" @bind="status" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-        <option value="">All statuses</option>
-        @foreach (var item in Statuses) { <option value="@item">@item</option> }
-    </select>
+    <CustomSelect TValue="string" Label="News status" @bind-Value="status" Options="@(Statuses.Select(x=>new SelectChoice<string>(x,x)))" Placeholder="All statuses" ClearValue="@string.Empty" Class="min-w-36" />
     <button type="button" disabled="@busy" @onclick="SearchAsync" class="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Search</button>
 </div>
 @if (error is not null) { <p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p> }

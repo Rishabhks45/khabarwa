@@ -1,0 +1,53 @@
+@typeparam TValue
+@using System.Linq.Expressions
+<div class="@Class" @onkeydown="HandleKey">
+    <button @ref="trigger" id="@Id" type="button" aria-label="@Label" aria-expanded="@(open?"true":"false")" aria-haspopup="listbox" aria-controls="@listId" disabled="@Disabled" @onclick="Toggle" class="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm font-normal text-slate-800 shadow-sm focus-visible:outline-2 focus-visible:outline-red-700 disabled:bg-slate-100 disabled:opacity-60">
+        <span class="min-w-0 truncate">@(SelectedLabel??Placeholder??"Select")</span>
+        <svg class="size-4 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    @if(open&&!Disabled)
+    {
+        <div class="mt-1 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+            <input @ref="searchInput" type="search" aria-label="@($"Search {Label}")" placeholder="@SearchPlaceholder" @bind="search" @bind:event="oninput" class="mb-1 block w-full rounded-md border border-slate-200 px-2 py-2 text-sm focus-visible:outline-red-700"/>
+            <div id="@listId" role="listbox" aria-label="@Label" class="max-h-56 overflow-y-auto overscroll-contain">
+                @if(Placeholder is not null&&string.IsNullOrWhiteSpace(search))
+                {
+                    <button type="button" role="option" aria-selected="@(Equal(Value,ClearValue)?"true":"false")" @onclick="()=>ChooseAsync(ClearValue)" class="@OptionClass(Equal(Value,ClearValue))">@Placeholder</button>
+                }
+                @foreach(var item in Filtered)
+                {
+                    <button type="button" role="option" aria-selected="@(Equal(Value,item.Value)?"true":"false")" data-option-value="@item.Value" @onclick="()=>ChooseAsync(item.Value)" class="@OptionClass(Equal(Value,item.Value))"><span class="min-w-0 break-words">@item.Label</span>@if(Equal(Value,item.Value)){<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>}</button>
+                }
+                @if(!Filtered.Any()){<p class="px-2 py-3 text-xs text-slate-500">@EmptyText</p>}
+            </div>
+        </div>
+    }
+</div>
+@code{
+    [Parameter]public TValue Value{get;set;}=default!;
+    [Parameter]public EventCallback<TValue> ValueChanged{get;set;}
+    [Parameter]public Expression<Func<TValue>>? ValueExpression{get;set;}
+    [CascadingParameter]private EditContext? EditContext{get;set;}
+    [Parameter,EditorRequired]public IEnumerable<SelectChoice<TValue>> Options{get;set;}=[];
+    [Parameter,EditorRequired]public string Label{get;set;}="";
+    [Parameter]public string? Placeholder{get;set;}
+    [Parameter]public TValue ClearValue{get;set;}=default!;
+    [Parameter]public string? Id{get;set;}
+    [Parameter]public string Class{get;set;}="w-full";
+    [Parameter]public bool Disabled{get;set;}
+    [Parameter]public string SearchPlaceholder{get;set;}="Search options…";
+    [Parameter]public string EmptyText{get;set;}="No matching options";
+    private readonly string listId="select-"+Guid.NewGuid().ToString("N");
+    private bool open,focusSearch,focusTrigger;
+    private string search="";
+    private ElementReference trigger,searchInput;
+    private static bool Equal(TValue a,TValue b)=>EqualityComparer<TValue>.Default.Equals(a,b);
+    private string? SelectedLabel=>Options.FirstOrDefault(x=>Equal(x.Value,Value))?.Label;
+    private IEnumerable<SelectChoice<TValue>> Filtered=>Options.Where(x=>string.IsNullOrWhiteSpace(search)||x.Label.Contains(search.Trim(),StringComparison.OrdinalIgnoreCase));
+    private static string OptionClass(bool selected)=>"flex w-full items-center justify-between gap-2 rounded px-2 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-red-700 "+(selected?"bg-red-50 font-semibold text-red-800":"text-slate-700 hover:bg-slate-100");
+    protected override void OnParametersSet(){if(Disabled)open=false;}
+    private void Toggle(){if(Disabled)return;open=!open;search="";focusSearch=open;}
+    private async Task ChooseAsync(TValue value){open=false;search="";focusTrigger=true;await ValueChanged.InvokeAsync(value);if(EditContext is not null&&ValueExpression is not null)EditContext.NotifyFieldChanged(FieldIdentifier.Create(ValueExpression));}
+    private void HandleKey(KeyboardEventArgs e){if(e.Key=="Escape"&&open){open=false;focusTrigger=true;}}
+    protected override async Task OnAfterRenderAsync(bool firstRender){if(focusSearch){focusSearch=false;if(open&&!Disabled)await searchInput.FocusAsync();}if(focusTrigger){focusTrigger=false;if(!Disabled)await trigger.FocusAsync();}}
+}

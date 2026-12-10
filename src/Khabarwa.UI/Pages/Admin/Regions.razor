@@ -24,17 +24,14 @@
             {
                 var index = i;
                 <label class="block text-xs font-semibold text-slate-600">@Levels[index]
-                    <select aria-label="@Levels[index].ToString()" value="@SelectedValue(index)" @onchange="e => ChangeParentAsync(index, e.Value?.ToString())" disabled="@(busy || (index > 0 && selected[index - 1] is null))" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal disabled:bg-slate-100">
-                        <option value="">Select @Levels[index]</option>
-                        @foreach (var parent in options[index]) { <option value="@parent.Id">@parent.Name — @parent.NameHindi@(!parent.IsActive ? " (inactive)" : "")</option> }
-                    </select>
+                    <CustomSelect TValue="string" Label="@Levels[index].ToString()" Value="@SelectedValue(index)" ValueChanged="v=>ChangeParentAsync(index,v)" Options="@(options[index].Select(x=>new SelectChoice<string>(x.Id.ToString(),x.Name+" — "+x.NameHindi+(x.IsActive?"":" (inactive)"))))" Placeholder="@($"Select {Levels[index]}")" ClearValue="@string.Empty" Disabled="@(busy || (index > 0 && selected[index - 1] is null))" Class="mt-1" />
                 </label>
             }
         </div>
     }
     <div class="mt-4 flex flex-wrap gap-2">
         <input aria-label="Search regions" placeholder="Search name or slug" @bind="search" @bind:event="oninput" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-        <select aria-label="Region status" @bind="status" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+        <CustomSelect TValue="string" Label="Region status" @bind-Value="status" Options="@(new SelectChoice<string>[]{new("all","All statuses"),new("active","Active"),new("inactive","Inactive")})" Class="min-w-36" />
     </div>
 </div>
 @if (message is not null) { <p role="status" class="mt-4 rounded-lg border border-slate-200 bg-white p-3 text-sm">@message</p> }

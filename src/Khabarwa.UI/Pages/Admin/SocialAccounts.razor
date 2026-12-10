@@ -28,7 +28,7 @@
 <UiDialog Open="@editing" OpenChanged="CloseEdit" Title="@(rotating is null?"Add social account":"Replace access token")" Drawer="true" Busy="@busy">
     @if(rotating is null)
     {
-        <label class="block text-sm">Platform<select @bind="platform" class="mt-1 block w-full rounded border p-2"><option>Facebook</option><option>Instagram</option></select></label>
+        <label class="block text-sm">Platform<CustomSelect TValue="string" Label="Platform" @bind-Value="platform" Options="@(new SelectChoice<string>[]{new("Facebook","Facebook"),new("Instagram","Instagram")})" Class="mt-1" /></label>
         <label class="mt-3 block text-sm">Account name<input @bind="name" maxlength="120" class="mt-1 block w-full rounded border p-2"/></label>
         <label class="mt-3 block text-sm">External account ID<input @bind="externalId" inputmode="numeric" maxlength="64" class="mt-1 block w-full rounded border p-2"/></label>
     }

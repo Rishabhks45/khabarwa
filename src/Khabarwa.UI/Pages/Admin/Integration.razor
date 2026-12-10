@@ -33,7 +33,7 @@
     <p class="mt-3 text-xs text-slate-500">An issued key also requires an active BackOfficeUser owner. Never paste keys into source code or public messages.</p>
 </section>
 <section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
-    <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold">Ingestion logs</h2><select aria-label="HTTP status filter" @bind="status" @bind:after="FilterAsync" disabled="@busy" class="rounded-lg border p-2 text-sm"><option value="">All status codes</option>@foreach(var statusCode in new[] {200,201,400,403,409,500}) { <option value="@statusCode">@statusCode</option> }</select></div>
+    <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold">Ingestion logs</h2><CustomSelect TValue="int?" Label="HTTP status filter" @bind-Value="status" @bind-Value:after="FilterAsync" Options="@(new[]{200,201,400,403,409,500}.Select(x=>new SelectChoice<int?>(x,x.ToString())))" Placeholder="All status codes" Disabled="@busy" Class="min-w-44" /></div>
     <div class="mt-4 overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Timestamp (IST)</th><th class="p-3">Key name</th><th class="p-3">HTTP status</th><th class="p-3">Duration</th></tr></thead><tbody>
         @foreach (var row in logs?.Items ?? [])
         {
@@ -47,7 +47,7 @@
     <label class="block text-sm">Key name<input @bind="name" maxlength="120" class="mt-1 block w-full rounded border p-2" /></label>
     <label class="mt-3 block text-sm">Search staff<input @bind="staffSearch" class="mt-1 block w-full rounded border p-2" /></label>
     <button disabled="@busy" @onclick="SearchStaffAsync" class="mt-2 rounded border px-3 py-1 text-sm">Search staff</button>
-    <label class="mt-3 block text-sm">Active BackOfficeUser<select aria-label="Key owner" @bind="owner" class="mt-1 block w-full rounded border p-2"><option value="">Select an owner</option>@foreach(var staff in staffRows) { <option value="@staff.Id">@staff.DisplayName — @staff.Email</option> }</select></label>
+    <label class="mt-3 block text-sm">Active BackOfficeUser<CustomSelect TValue="Guid?" Label="Key owner" @bind-Value="owner" Options="@(staffRows.Select(x=>new SelectChoice<Guid?>(x.Id,x.DisplayName+" — "+x.Email)))" Placeholder="Select an owner" Class="mt-1" /></label>
     @if(staffTotal>20) { <p class="mt-1 text-xs text-slate-500">Search by name or email to narrow the first 20 matching staff records.</p> }
     <label class="mt-3 block text-sm">Validity (days)<input type="number" min="1" max="365" @bind="days" class="mt-1 block w-full rounded border p-2" /></label>
     @if(dialogError is not null) { <p role="alert" class="mt-2 text-sm text-red-700">@dialogError</p> }
