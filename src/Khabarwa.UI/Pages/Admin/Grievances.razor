@@ -1,0 +1,47 @@
+@page "/admin/grievances"
+@layout EditorialLayout
+@attribute [Authorize(Roles="SuperAdmin")]
+@using Khabarwa.Application.Contracts.Settings
+@inject EditorialApiClient Api
+@inject ToastService Toasts
+@implements IDisposable
+<PageTitle>Grievances | Khabarwa</PageTitle>
+<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Editorial compliance</p><h1 class="mt-1 text-2xl font-bold">Grievances</h1><p class="mt-1 text-sm text-slate-600">Review reader complaints and correction requests.</p></div><button type="button" disabled="@busy" @onclick="LoadAsync" class="kw-secondary-button">Refresh</button></div>
+<div class="kw-table-toolbar mt-5"><CustomSelect TValue="string" Label="Grievance status" @bind-Value="status" @bind-Value:after="FilterAsync" Options="@(new SelectChoice<string>[]{new("","All statuses"),new("Submitted","Submitted"),new("InReview","In review"),new("Resolved","Resolved"),new("Rejected","Rejected")})" AllowClear="false" Disabled="@busy" Class="max-w-56"/></div>
+@if(error is not null){<p role="alert" class="kw-auth-alert mt-4">@error</p>}
+<div class="kw-table-panel mt-4 overflow-x-auto rounded-xl border bg-white"><table class="kw-data-table"><thead><tr><th>Type / article</th><th>Received (IST)</th><th>Status</th><th>Action</th></tr></thead><tbody>
+@if(busy&&data is null){<TableSkeleton Columns="4"/>}
+@foreach(var item in data?.Items??[]){<tr @key="item.Id"><td><p class="font-semibold">@item.Kind</p><p class="mt-1 text-xs text-slate-500">@(item.ArticleTitle??"General complaint")</p></td><td>@Date(item.CreatedAt)</td><td><StatusPill Value="@item.Status"/></td><td><button type="button" disabled="@busy" @onclick="()=>InspectAsync(item)" class="kw-secondary-button">Review</button></td></tr>}
+@if(!busy&&(data is null||data.Items.Count==0)){<tr><td colspan="4" class="text-center text-slate-500">No grievances found.</td></tr>}
+</tbody></table>@if(data is not null){<TablePager Page="@data.Page" PageSize="@data.PageSize" Total="@data.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>}</div>
+<UiDialog Open="@(selected is not null)" OpenChanged="Close" Title="Review grievance" Drawer="true" Busy="@busy">
+@if(selected is { } item){
+    <div class="space-y-4"><StatusPill Value="@item.Status"/><p class="text-xs text-slate-500">Received @Date(item.CreatedAt) · Version @item.Version</p><p class="break-all text-sm">Reporter email: @item.Email</p><p class="whitespace-pre-wrap break-words rounded-lg border bg-slate-50 p-4 text-sm">@item.Message</p>
+    @if(item.ArticleId is Guid articleId){<a href="@($"editorial/news/{articleId}/workflow")" class="text-sm font-semibold text-red-700">Open related article →</a>}
+    <h3 class="font-semibold">Private review history</h3>@foreach(var entry in history){<div class="border-t pt-2"><StatusPill Value="@entry.Status"/><p class="mt-1 text-xs text-slate-500">@Date(entry.CreatedAt)</p><p class="mt-1 whitespace-pre-wrap break-words text-sm">@entry.Note</p></div>}
+    @if(item.Status is "Submitted" or "InReview"){<CustomSelect TValue="string" Label="Review action" @bind-Value="nextStatus" Options="@Actions(item.Status)" AllowClear="false" Disabled="@busy"/><label class="kw-field-label">Private review note<textarea @bind="note" @bind:event="oninput" maxlength="2000" rows="4" class="kw-auth-input mt-1" disabled="@busy"></textarea></label><button type="button" disabled="@(busy||string.IsNullOrWhiteSpace(note))" @onclick="SaveAsync" class="kw-auth-submit">Save review</button>}
+    @if(dialogError is not null){<p role="alert" class="kw-auth-alert">@dialogError</p>}</div>
+}
+</UiDialog>
+@code{
+    private readonly CancellationTokenSource stop=new();
+    private GrievancePage? data;
+    private GrievanceItem? selected;
+    private List<GrievanceEventItem> history=[];
+    private int page=1;
+    private string status="",nextStatus="",note="";
+    private string? error,dialogError;
+    private bool busy;
+    protected override Task OnInitializedAsync()=>LoadAsync();
+    private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
+    private static string Date(DateTimeOffset time)=>time.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm");
+    private static SelectChoice<string>[] Actions(string state)=>state=="Submitted"?[new("InReview","Start review")]:[new("Resolved","Resolve"),new("Rejected","Reject")];
+    private async Task LoadAsync(){busy=true;error=null;try{data=await Api.ListGrievancesAsync(page,status,stop.Token);}catch(Exception ex)when(Expected(ex)){data=null;error="Could not load grievances.";}finally{busy=false;}}
+    private Task FilterAsync(){page=1;return LoadAsync();}
+    private Task PreviousAsync(){page=Math.Max(1,page-1);return LoadAsync();}
+    private Task NextAsync(){page++;return LoadAsync();}
+    private async Task InspectAsync(GrievanceItem item){selected=item;history=[];dialogError=null;nextStatus=item.Status=="Submitted"?"InReview":"Resolved";note="";busy=true;try{history=await Api.GetGrievanceHistoryAsync(item.Id,stop.Token);}catch(Exception ex)when(Expected(ex)){dialogError="History unavailable.";}finally{busy=false;}}
+    private void Close(bool open){if(!open&&!busy){selected=null;history=[];note="";}}
+    private async Task SaveAsync(){if(busy||selected is not { } item||string.IsNullOrWhiteSpace(note))return;busy=true;dialogError=null;try{await Api.ResolveGrievanceAsync(item.Id,new(nextStatus,note.Trim(),item.Version),stop.Token);selected=null;history=[];note="";Toasts.Success("Grievance review saved.");await LoadAsync();}catch(HttpRequestException ex)when(ex.StatusCode==System.Net.HttpStatusCode.Conflict){dialogError="Grievance changed elsewhere. Close and refresh before retrying.";}catch(Exception ex)when(Expected(ex)){dialogError="Could not save review."; }finally{busy=false;}}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

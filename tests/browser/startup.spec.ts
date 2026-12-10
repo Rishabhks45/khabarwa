@@ -511,3 +511,13 @@ for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:144
     }
   });
 }
+
+
+test('public grievance submission and private reference tracking',async({page})=>{
+  const ref='khb_'+'A'.repeat(64),now=new Date().toISOString();
+  await page.route('**/api/v1/masters/**',r=>r.fulfill({json:[]}));
+  await page.route('**/api/v1/grievances/availability',r=>r.fulfill({json:{enabled:true}}));
+  await page.route('**/api/v1/grievances',r=>{expect(r.request().postDataJSON().articleSlug).toBe('audit-news');return r.fulfill({status:201,json:{reference:ref,status:'Submitted',createdAt:now}})});
+  await page.route('**/api/v1/grievances/track',r=>{expect(r.request().postDataJSON().reference).toBe(ref);return r.fulfill({json:{status:'InReview',createdAt:now,updatedAt:now}})});
+  await page.goto('/grievances?article=audit-news');await expect(page.getByLabel('ईमेल',{exact:true})).toBeVisible();await page.getByLabel('ईमेल',{exact:true}).fill('reader@example.test');await page.getByLabel('विवरण',{exact:true}).fill('This is a correction request for the published story.');await page.getByRole('checkbox').check();await page.getByRole('button',{name:'शिकायत भेजें'}).click();await expect(page.getByLabel('Complaint reference')).toHaveValue(ref);await page.getByRole('button',{name:'स्थिति देखें',exact:true}).last().click();await page.getByRole('button',{name:'स्थिति देखें',exact:true}).last().click();await expect(page.getByText('InReview',{exact:true})).toBeVisible();expect(page.url()).not.toContain(ref);
+});

@@ -1,0 +1,26 @@
+@inject EditorialApiClient Api
+@inject ToastService Toasts
+@implements IDisposable
+<button type="button" disabled="@Disabled" @onclick="Open" class="mt-3 block text-sm font-semibold text-red-700">Publish correction notice</button>
+<UiDialog Open="@open" OpenChanged="Close" Title="Publish correction notice" Drawer="true" Busy="@busy">
+    <p class="kw-auth-alert">This notice is appended publicly to the published article. It does not edit the original body and cannot be withdrawn in this screen. Reviewed English translation may become outdated. Do not include private complaint details.</p>
+    <label class="kw-field-label mt-4">Public correction notice<textarea @bind="notice" @bind:event="oninput" maxlength="2000" rows="6" class="kw-auth-input mt-1" disabled="@busy"></textarea></label><p class="text-xs text-slate-500">@notice.Length / 2000</p>
+    <label class="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I reviewed this notice for public publication.</label>
+    @if(error is not null){<p role="alert" class="kw-auth-alert mt-3">@error</p>}
+    <button type="button" disabled="@(busy||!confirmed||notice.Trim().Length<10)" @onclick="SaveAsync" class="kw-auth-submit mt-4">Publish correction</button>
+</UiDialog>
+@code{
+    [Parameter]public Guid ArticleId{get;set;}
+    [Parameter]public int Version{get;set;}
+    [Parameter]public bool Disabled{get;set;}
+    [Parameter]public EventCallback Saved{get;set;}
+    private readonly CancellationTokenSource stop=new();
+    private bool open,busy,confirmed;
+    private string notice="";
+    private string? error;
+    private int editVersion;
+    private void Open(){if(Disabled)return;editVersion=Version;notice="";confirmed=false;error=null;open=true;}
+    private void Close(bool value){if(!value&&!busy){open=false;notice="";confirmed=false;}}
+    private async Task SaveAsync(){if(busy||!confirmed||notice.Trim().Length<10)return;busy=true;error=null;try{await Api.AddCorrectionAsync(ArticleId,new(notice.Trim(),editVersion),stop.Token);open=false;notice="";Toasts.Success("Public correction notice published.");await Saved.InvokeAsync();}catch(HttpRequestException ex)when(ex.StatusCode==System.Net.HttpStatusCode.Conflict){error="Article version changed. Close and refresh.";}catch(Exception ex)when(ex is HttpRequestException or InvalidOperationException or OperationCanceledException){error="Publication was not confirmed. Refresh and verify before retrying.";}finally{busy=false;}}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

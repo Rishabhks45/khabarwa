@@ -17,6 +17,21 @@ namespace Khabarwa.UI.Services;
 
 public sealed class ApiClient(HttpClient httpClient)
 {
+    public async Task<bool> GrievancesEnabledAsync(CancellationToken ct)=>
+        (await httpClient.GetFromJsonAsync("api/v1/grievances/availability",ApiJsonContext.Default.GrievanceAvailability,ct))?.Enabled==true;
+    public async Task<GrievanceReceipt> SubmitGrievanceAsync(SubmitGrievanceRequest value,CancellationToken ct)
+    {
+        using var response=await httpClient.PostAsJsonAsync("api/v1/grievances",value,ApiJsonContext.Default.SubmitGrievanceRequest,ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.GrievanceReceipt,ct)??throw new InvalidOperationException("Missing receipt.");
+    }
+    public async Task<PublicGrievanceStatus?> TrackGrievanceAsync(string reference,CancellationToken ct)
+    {
+        using var response=await httpClient.PostAsJsonAsync("api/v1/grievances/track",new TrackGrievanceRequest(reference),ApiJsonContext.Default.TrackGrievanceRequest,ct);
+        if(response.StatusCode==HttpStatusCode.NotFound)return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.PublicGrievanceStatus,ct);
+    }
     public async Task<List<PublicAdvertisement>> GetActiveAdvertisementsAsync(CancellationToken ct) =>
         await httpClient.GetFromJsonAsync("api/v1/advertisements/active",ApiJsonContext.Default.ListPublicAdvertisement,ct) ?? [];
     public Task<PublicSiteSettings?> GetSiteSettingsAsync(CancellationToken ct)=>
@@ -76,6 +91,16 @@ public sealed class ApiClient(HttpClient httpClient)
     }
 }
 
+internal sealed record GrievanceAvailability(bool Enabled);
+[JsonSerializable(typeof(GrievanceAvailability))]
+[JsonSerializable(typeof(SubmitGrievanceRequest))]
+[JsonSerializable(typeof(GrievanceReceipt))]
+[JsonSerializable(typeof(TrackGrievanceRequest))]
+[JsonSerializable(typeof(PublicGrievanceStatus))]
+[JsonSerializable(typeof(GrievancePage))]
+[JsonSerializable(typeof(List<GrievanceEventItem>))]
+[JsonSerializable(typeof(ResolveGrievanceRequest))]
+[JsonSerializable(typeof(AddCorrectionRequest))]
 [JsonSourceGenerationOptions(System.Text.Json.JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(HealthResponse))]
 [JsonSerializable(typeof(LoginRequest))]

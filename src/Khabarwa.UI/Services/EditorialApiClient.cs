@@ -254,6 +254,15 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
     public Task<TranslationEditor> GetTranslationAsync(Guid id,CancellationToken ct)=>ReadAsync($"api/v1/admin/news/{id}/translation",ApiJsonContext.Default.TranslationEditor,ct);
     public Task SaveTranslationAsync(Guid id,SaveTranslationRequest value,CancellationToken ct)=>SendAsync(HttpMethod.Put,$"api/v1/admin/news/{id}/translation",value,ApiJsonContext.Default.SaveTranslationRequest,ct);
 
+    public Task<GrievancePage> ListGrievancesAsync(int page,string status,CancellationToken ct)=>
+        ReadAsync($"api/v1/admin/grievances?page={page}"+(string.IsNullOrEmpty(status)?"":"&status="+Uri.EscapeDataString(status)),ApiJsonContext.Default.GrievancePage,ct);
+    public Task<List<GrievanceEventItem>> GetGrievanceHistoryAsync(Guid id,CancellationToken ct)=>
+        ReadAsync($"api/v1/admin/grievances/{id}/history",ApiJsonContext.Default.ListGrievanceEventItem,ct);
+    public Task ResolveGrievanceAsync(Guid id,ResolveGrievanceRequest value,CancellationToken ct)=>
+        SendAsync(HttpMethod.Post,$"api/v1/admin/grievances/{id}/resolve",value,ApiJsonContext.Default.ResolveGrievanceRequest,ct);
+    public Task AddCorrectionAsync(Guid id,AddCorrectionRequest value,CancellationToken ct)=>
+        SendAsync(HttpMethod.Post,$"api/v1/admin/grievances/articles/{id}/corrections",value,ApiJsonContext.Default.AddCorrectionRequest,ct);
+
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {
         var token = await auth.GetAccessTokenAsync(ct) ?? throw new InvalidOperationException("Sign in is required.");

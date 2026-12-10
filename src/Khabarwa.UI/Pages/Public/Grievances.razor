@@ -1,0 +1,50 @@
+@page "/grievances"
+@using Khabarwa.Application.Contracts.Settings
+@inject ApiClient Api
+@implements IDisposable
+<PageTitle>शिकायत और सुधार | खबरवा</PageTitle>
+<section class="mx-auto max-w-3xl space-y-4">
+    <h1 class="border-l-4 border-red-700 pl-3 text-2xl font-bold">शिकायत और सुधार</h1>
+    <p class="text-sm leading-7 text-slate-600">समाचार में गलती या संपादकीय शिकायत की जानकारी दें।</p>
+    <div class="flex flex-wrap gap-2"><button type="button" class="kw-secondary-button" aria-pressed="@(!tracking)" disabled="@busy" @onclick="()=>Switch(false)">शिकायत दर्ज करें</button><button type="button" class="kw-secondary-button" aria-pressed="@tracking" disabled="@busy" @onclick="()=>Switch(true)">स्थिति देखें</button></div>
+    @if(error is not null){<p role="alert" class="kw-auth-alert">@error</p>}
+    @if(tracking)
+    {
+        <section class="kw-settings-panel space-y-4"><h2 class="font-semibold">शिकायत की स्थिति</h2><label class="kw-field-label">Reference code<input @bind="reference" maxlength="68" autocomplete="off" spellcheck="false" class="kw-auth-input mt-1" disabled="@busy"/></label><button type="button" disabled="@busy" @onclick="TrackAsync" class="kw-auth-submit kw-auth-submit-auto">स्थिति देखें</button>
+        @if(result is not null){<div role="status" class="kw-auth-info"><StatusPill Value="@result.Status"/><p class="mt-2">दर्ज: @Date(result.CreatedAt)</p><p>अपडेट: @Date(result.UpdatedAt)</p></div>}</section>
+    }
+    else if(receipt is not null)
+    {
+        <section class="kw-settings-panel space-y-3"><h2 class="font-semibold">शिकायत दर्ज हो गई</h2><p class="text-sm">यह निजी reference code सुरक्षित रखें। इसे बाद में दोबारा प्राप्त नहीं किया जा सकता।</p><textarea readonly aria-label="Complaint reference" rows="3" value="@receipt.Reference" class="kw-auth-input font-mono"></textarea><button type="button" class="kw-secondary-button" @onclick="()=>Switch(true)">स्थिति देखें</button></section>
+    }
+    else if(loading){<div role="status" class="h-40 animate-pulse rounded-xl bg-slate-200"></div>}
+    else if(!enabled){<section class="kw-settings-panel"><p>ऑनलाइन शिकायत सुविधा अभी उपलब्ध नहीं है। <a href="contact" class="text-red-700 underline">संपर्क विवरण देखें</a>।</p><button type="button" class="kw-secondary-button mt-3" @onclick="CheckAsync">फिर कोशिश करें</button></section>}
+    else
+    {
+        <section class="kw-settings-panel space-y-4">
+            <label class="kw-field-label">शिकायत का प्रकार</label><CustomSelect TValue="string" Label="शिकायत का प्रकार" @bind-Value="kind" Options="@(new SelectChoice<string>[]{new("Grievance","संपादकीय शिकायत"),new("Correction","समाचार में सुधार")})" AllowClear="false" Disabled="@busy"/>
+            <label class="kw-field-label">ईमेल<input type="email" @bind="email" maxlength="254" autocomplete="email" class="kw-auth-input mt-1" disabled="@busy"/></label>
+            <label class="kw-field-label">समाचार का URL slug @(kind=="Correction"?"(आवश्यक)":"(वैकल्पिक)")<input @bind="slug" maxlength="200" class="kw-auth-input mt-1" disabled="@busy"/></label>
+            <label class="kw-field-label">विवरण<textarea @bind="message" @bind:event="oninput" maxlength="4000" rows="7" class="kw-auth-input mt-1" disabled="@busy"></textarea></label><p class="text-xs text-slate-500">@message.Length / 4000 · कम से कम 20 अक्षर</p>
+            <label class="flex items-start gap-2 text-sm"><input type="checkbox" @bind="consent" disabled="@busy"/> <span>मैंने <a href="privacy-policy" target="_blank" rel="noopener" class="text-red-700 underline">गोपनीयता नीति</a> और <a href="grievance-policy" target="_blank" rel="noopener" class="text-red-700 underline">शिकायत नीति</a> पढ़ी है।</span></label>
+            <button type="button" disabled="@(busy||!consent)" @onclick="SubmitAsync" class="kw-auth-submit kw-auth-submit-auto">@(busy?"भेज रहे हैं…":"शिकायत भेजें")</button>
+        </section>
+    }
+</section>
+@code{
+    [SupplyParameterFromQuery(Name="article")]public string? ArticleSlug{get;set;}
+    private readonly CancellationTokenSource stop=new();
+    private string kind="Grievance",email="",slug="",message="",reference="";
+    private bool tracking,busy,enabled,loading=true,consent;
+    private string? error;
+    private GrievanceReceipt? receipt;
+    private PublicGrievanceStatus? result;
+    private static bool Expected(Exception ex)=>ex is HttpRequestException or System.Text.Json.JsonException or InvalidOperationException or OperationCanceledException;
+    private static string Date(DateTimeOffset date)=>date.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm")+" IST";
+    protected override async Task OnInitializedAsync(){if(!string.IsNullOrWhiteSpace(ArticleSlug)){slug=ArticleSlug;kind="Correction";}await CheckAsync();}
+    private async Task CheckAsync(){loading=true;error=null;try{enabled=await Api.GrievancesEnabledAsync(stop.Token);}catch(Exception ex)when(Expected(ex)){enabled=false;error="सुविधा की स्थिति पता नहीं चल सकी।";}finally{loading=false;}}
+    private void Switch(bool value){tracking=value;error=null;result=null;if(value&&receipt is not null)reference=receipt.Reference;}
+    private async Task SubmitAsync(){if(busy||!enabled||!consent)return;error=null;if(!System.Net.Mail.MailAddress.TryCreate(email.Trim(),out var address)||address.Address!=email.Trim()||message.Trim().Length<20||(kind=="Correction"&&string.IsNullOrWhiteSpace(slug))){error="सही ईमेल, समाचार slug और पूरा विवरण दें।";return;}busy=true;try{receipt=await Api.SubmitGrievanceAsync(new(email.Trim(),kind,message.Trim(),string.IsNullOrWhiteSpace(slug)?null:slug.Trim()),stop.Token);email=message="";consent=false;}catch(Exception ex)when(Expected(ex)){error="शिकायत दर्ज होने की पुष्टि नहीं हुई। विवरण जाँचें या बाद में संपर्क करें।";}finally{busy=false;}}
+    private async Task TrackAsync(){if(busy)return;error=null;result=null;var code=reference.Trim();if(code.Length!=68||!code.StartsWith("khb_",StringComparison.Ordinal)||!code[4..].All(Uri.IsHexDigit)){error="सही reference code डालें।";return;}busy=true;try{result=await Api.TrackGrievanceAsync(code,stop.Token);if(result is null)error="शिकायत नहीं मिली।";}catch(Exception ex)when(Expected(ex)){error="स्थिति नहीं मिल सकी। फिर कोशिश करें।";}finally{busy=false;}}
+    public void Dispose(){email=message=reference="";receipt=null;stop.Cancel();stop.Dispose();}
+}
