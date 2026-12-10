@@ -39,3 +39,7 @@ dotnet publish src/Khabarwa.UI -c Release -o artifacts/ui
 ```
 
 Set `KHABARWA_TEST_POSTGRES` to a disposable PostgreSQL instance and run without the filter for full coverage. CI runs all tests, checks the API and generated Tailwind in Chromium, and verifies the published WASM stylesheet. To run Chromium tests locally after the Release build, run `npm ci`, `npx playwright install chromium` and `npm test` from `tests/browser`. Stop any local app instances on ports 5100 and 5101 first.
+
+## Authentication API (backend scaffold)
+
+Configure a base64-encoded random signing key of at least 32 bytes via `Jwt__SigningKey` or development user secrets. Do not commit keys. Login, refresh and logout are under `/api/v1/auth`. Auth is unavailable without the signing key and configured database. Schema migrations, initial admin provisioning, UI login, and database-backed authentication tests are still required before deployment.

@@ -1,4 +1,8 @@
 using Khabarwa.Application.Interfaces;
+using Khabarwa.Application.Services;
+using Khabarwa.Domain.Entities;
+using Khabarwa.Infrastructure.Auth;
+using Microsoft.AspNetCore.Identity;
 using Khabarwa.Infrastructure.Data;
 using Khabarwa.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +22,10 @@ public static class DependencyInjection
                 options.UseNpgsql(connectionString);
         });
         services.AddScoped<IDatabaseReadiness, DatabaseReadiness>();
+        services.AddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddSingleton<TokenService>();
+        services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
+        services.AddScoped<IAuthService, AuthService>();
         return services;
     }
 }
