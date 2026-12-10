@@ -20,6 +20,8 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         return db.NewsArticles.AsNoTracking().Where(x => x.Status == NewsStatus.Published && x.PublishedAt != null
             && x.PublishedAt <= now && categories.Contains(x.CategoryId)
             && (x.DistrictId == null || districts.Contains(x.DistrictId.Value))
+            && (x.SubdivisionId == null || db.Subdivisions.Any(s=>s.Id==x.SubdivisionId && s.DistrictId==x.DistrictId && s.IsActive))
+            && (x.BlockId == null || db.Blocks.Any(b=>b.Id==x.BlockId && b.SubdivisionId==x.SubdivisionId && b.IsActive))
             && !db.NewsArticleDistricts.Any(link => link.ArticleId == x.Id && !districts.Contains(link.DistrictId)));
     }
     private IQueryable<PublicNewsItem> Cards(IQueryable<NewsArticle> query) =>
@@ -61,6 +63,14 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         var total=await query.CountAsync(ct);
         var rows=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
         return new PublicNewsPage(rows,total,page,pageSize);
+    }
+    public async Task<PublicNewsPage> LocalAsync(Guid id,bool block,int page,int pageSize,CancellationToken ct)
+    {
+        page=Math.Clamp(page,1,100000);pageSize=Math.Clamp(pageSize,1,50);
+        var query=Published().Where(x=>block?x.BlockId==id:x.SubdivisionId==id);
+        var total=await query.CountAsync(ct);
+        var cards=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
+        return new PublicNewsPage(cards,total,page,pageSize);
     }
     public async Task<PublicNewsPage> StateAsync(string slug,int page,int pageSize,CancellationToken ct)
     {

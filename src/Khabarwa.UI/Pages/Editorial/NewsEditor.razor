@@ -58,7 +58,10 @@ else if (ready)
                 <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
                     <h2 class="font-semibold">Classification</h2>
                     <label class="block text-sm">Category<InputSelect aria-label="Category" @bind-Value="model.CategoryId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">Select category</option>@foreach (var item in categories) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
-                    <label class="block text-sm">District<InputSelect aria-label="District" @bind-Value="model.DistrictId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">General coverage</option>@foreach (var item in districts) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
+                    <label class="block text-sm">District<InputSelect aria-label="District" @bind-Value="model.DistrictId" @bind-Value:after="DistrictChangedAsync" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">General coverage</option>@foreach (var item in districts) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>
+                    <label class="block text-sm">Subdivision<InputSelect aria-label="Subdivision" @bind-Value="model.SubdivisionId" @bind-Value:after="SubdivisionChangedAsync" disabled="@(localBusy || model.DistrictId is null)" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">All subdivisions</option>@foreach(var item in subdivisions){<option value="@item.Id">@item.NameHindi</option>}</InputSelect></label>
+                    <label class="block text-sm">Block<InputSelect aria-label="Block" @bind-Value="model.BlockId" disabled="@(localBusy || model.SubdivisionId is null)" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">All blocks</option>@foreach(var item in blocks){<option value="@item.Id">@item.NameHindi</option>}</InputSelect></label>
+                    @if(localError is not null){<p role="alert" class="text-xs text-red-700">@localError</p>}
                     <label class="block text-sm">Tags (comma-separated)<InputText @bind-Value="model.TagText" class="mt-1 block w-full rounded-lg border p-2.5" /></label>
                     <div><p class="text-sm font-medium">Additional districts</p><p class="text-xs text-slate-500">Choose a primary district first; up to 20 additional districts.</p>
                         <div class="mt-2 max-h-40 space-y-1 overflow-y-auto rounded border p-2">
@@ -92,6 +95,9 @@ else if (ready)
     private ArticleDetail? detail;
     private List<CategoryItem> categories = [];
     private List<RegionItem> districts = [];
+    private List<RegionItem> subdivisions=[],blocks=[];
+    private bool localBusy;
+    private string? localError;
     private bool loading, saving, ready;
     private string? error;
     private bool CanEdit => ready && (detail is null || detail.Status is "Draft" or "Rejected");
@@ -103,10 +109,25 @@ else if (ready)
             categories = await PublicApi.GetPublicCategoriesAsync(stop.Token);
             districts = await PublicApi.GetPublicDistrictsAsync(stop.Token);
             if (Id is Guid id) { detail = await Api.GetNewsAsync(id, stop.Token); model = ArticleEditorModel.From(detail.Article); }
+            if(model.DistrictId.HasValue)await LoadLocalAsync();
             ready = true;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException) { error = "Could not load the article or master data."; }
         finally { loading = false; }
+    }
+    private async Task DistrictChangedAsync(){model.SubdivisionId=null;model.BlockId=null;await LoadLocalAsync();}
+    private async Task SubdivisionChangedAsync(){model.BlockId=null;await LoadLocalAsync();}
+    private async Task LoadLocalAsync()
+    {
+        localBusy=true;localError=null;subdivisions=[];blocks=[];
+        try
+        {
+            if(model.DistrictId is Guid d)subdivisions=await PublicApi.GetPublicChildrenAsync(RegionLevel.Subdivision,d,stop.Token);
+            if(model.SubdivisionId is Guid s)blocks=await PublicApi.GetPublicChildrenAsync(RegionLevel.Block,s,stop.Token);
+        }
+        catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        {localError="Local master data could not be loaded. Retry by choosing the district again.";}
+        finally{localBusy=false;}
     }
     private void AddFormat(int kind)
     {
@@ -121,7 +142,7 @@ else if (ready)
     private void AddSource() { if (model.Sources.Count < 20) model.Sources.Add(new()); }
     private async Task SaveAsync()
     {
-        if (!CanEdit || saving) return;
+        if (!CanEdit || saving || localBusy) return;
         error = null;
         if (model.Sources.Any(x => string.IsNullOrWhiteSpace(x.Name) || x.Name.Length > 200 || x.Url.Length > 2048 ||
             !Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || !string.IsNullOrEmpty(uri.UserInfo)))

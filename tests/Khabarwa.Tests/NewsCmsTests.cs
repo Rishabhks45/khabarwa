@@ -30,11 +30,15 @@ public sealed class NewsCmsTests
             var category = await db.NewsCategories.FirstAsync();
             var district = await db.Districts.FirstAsync();
             var second = await db.Districts.FirstAsync(x => x.Id != district.Id);
+            var subdivision=new Subdivision{DistrictId=district.Id,Name="Test subdivision",NameHindi="परीक्षण अनुमंडल",Slug="test-subdivision"};
+            var block=new Block{SubdivisionId=subdivision.Id,Name="Test block",NameHindi="परीक्षण प्रखंड",Slug="test-block"};
+            db.Subdivisions.Add(subdivision);db.Blocks.Add(block);await db.SaveChangesAsync();
             var service = new NewsArticleService(db, TimeProvider.System);
             var input = new SaveArticleRequest("जिला समाचार परीक्षण", "district-test", "Test summary", "Test content",
                 category.Id, district.Id, "", "", "", false, false, null,
                 [new ArticleSourceInput("Test source", "https://example.test/news#section")]);
-            input = input with { Tags = ["बिहार", "स्थानीय", "बिहार"], AdditionalDistrictIds = [second.Id] };
+            input = input with { Tags = ["बिहार", "स्थानीय", "बिहार"], AdditionalDistrictIds = [second.Id], SubdivisionId=subdivision.Id, BlockId=block.Id };
+            Assert.Equal(ArticleResult.Invalid,(await service.SaveAsync(null,author.Id,false,input with {DistrictId=second.Id,AdditionalDistrictIds=[]},default)).Result);
             var created = await service.SaveAsync(null, author.Id, false, input, default);
             Assert.Equal(ArticleResult.Success, created.Result);
             var article = Assert.IsType<ArticleDetail>(created.Article);
@@ -43,6 +47,8 @@ public sealed class NewsCmsTests
             Assert.Equal(second.Id, Assert.Single(article.Article.AdditionalDistrictIds!));
             var persisted = await service.GetAsync(article.Id, author.Id, false, default);
             Assert.Equal(second.Id, Assert.Single(persisted!.Article.AdditionalDistrictIds!));
+            Assert.Equal(subdivision.Id,persisted.Article.SubdivisionId);
+            Assert.Equal(block.Id,persisted.Article.BlockId);
             Assert.Equal(1, article.Article.Version);
             Assert.Equal("https://example.test/news", Assert.Single(article.Article.Sources).Url);
             Assert.Null(await service.GetAsync(article.Id, other.Id, false, default));

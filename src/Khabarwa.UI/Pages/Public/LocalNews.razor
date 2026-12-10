@@ -1,0 +1,28 @@
+@page "/local-news"
+@using Khabarwa.Application.Contracts.Masters
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@implements IDisposable
+<PageTitle>स्थानीय खबरें | खबरवा</PageTitle>
+<h1 class="border-l-4 border-red-700 pl-3 text-2xl font-bold">अपने इलाके की खबरें</h1>
+<p class="mt-2 text-sm text-slate-600">जिला, अनुमंडल और प्रखंड चुनें।</p>
+<div class="mt-5 grid gap-4 rounded-lg border p-4 sm:grid-cols-3">
+    <label class="text-sm">जिला<select aria-label="जिला" @bind="district" @bind:after="DistrictChangedAsync" disabled="@busy" class="mt-2 block w-full rounded border p-2"><option value="">जिला चुनें</option>@foreach(var row in districts){<option value="@row.Id">@row.NameHindi</option>}</select></label>
+    <label class="text-sm">अनुमंडल<select aria-label="अनुमंडल" @bind="subdivision" @bind:after="SubdivisionChangedAsync" disabled="@(busy||!district.HasValue)" class="mt-2 block w-full rounded border p-2"><option value="">सभी अनुमंडल</option>@foreach(var row in subdivisions){<option value="@row.Id">@row.NameHindi</option>}</select></label>
+    <label class="text-sm">प्रखंड<select aria-label="प्रखंड" @bind="block" disabled="@(busy||!subdivision.HasValue)" class="mt-2 block w-full rounded border p-2"><option value="">सभी प्रखंड</option>@foreach(var row in blocks){<option value="@row.Id">@row.NameHindi</option>}</select></label>
+    <button disabled="@(busy||!district.HasValue)" @onclick="OpenFeed" class="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-40">खबरें देखें</button>
+</div>
+@if(busy){<p role="status" class="mt-4 text-sm text-slate-500">इलाके लोड हो रहे हैं…</p>}
+@if(error){<p role="alert" class="mt-4 text-sm text-red-700">इलाके लोड नहीं हो सके। जिला फिर चुनें।</p>}
+@code {
+    private readonly CancellationTokenSource stop=new();
+    private Guid? district,subdivision,block;
+    private List<RegionItem> districts=[],subdivisions=[],blocks=[];
+    private bool busy,error;
+    protected override async Task OnInitializedAsync(){busy=true;try{districts=await Api.GetPublicDistrictsAsync(stop.Token);}catch(Exception ex) when(Expected(ex)){error=true;}finally{busy=false;}}
+    private static bool Expected(Exception ex)=>ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException;
+    private async Task DistrictChangedAsync(){subdivision=block=null;subdivisions=[];blocks=[];busy=true;error=false;try{if(district is Guid id)subdivisions=await Api.GetPublicChildrenAsync(RegionLevel.Subdivision,id,stop.Token);}catch(Exception ex) when(Expected(ex)){error=true;}finally{busy=false;}}
+    private async Task SubdivisionChangedAsync(){block=null;blocks=[];busy=true;error=false;try{if(subdivision is Guid id)blocks=await Api.GetPublicChildrenAsync(RegionLevel.Block,id,stop.Token);}catch(Exception ex) when(Expected(ex)){error=true;}finally{busy=false;}}
+    private void OpenFeed(){if(block is Guid b)Navigation.NavigateTo($"block/{b}");else if(subdivision is Guid s)Navigation.NavigateTo($"subdivision/{s}");else if(districts.FirstOrDefault(x=>x.Id==district) is { } d)Navigation.NavigateTo($"district/{d.Slug}");}
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

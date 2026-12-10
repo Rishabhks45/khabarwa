@@ -9,6 +9,8 @@ public sealed class NewsArticle
     public Guid CategoryId { get; set; }
     public Guid? FeaturedMediaId { get; set; }
     public Guid? DistrictId { get; set; }
+    public Guid? SubdivisionId { get; set; }
+    public Guid? BlockId { get; set; }
     public string Title { get; set; } = "";
     public string Slug { get; set; } = "";
     public string Summary { get; set; } = "";

@@ -148,6 +148,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         });
         modelBuilder.Entity("Khabarwa.Domain.Entities.NewsArticle", b =>
         {
+            b.Property<Guid?>("SubdivisionId").HasColumnType("uuid");
+            b.Property<Guid?>("BlockId").HasColumnType("uuid");
             b.Property<Guid?>("FeaturedMediaId").HasColumnType("uuid");
             b.Property<string[]>("Tags").IsRequired().HasColumnType("text[]");
             b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
@@ -178,6 +180,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasIndex("Slug").IsUnique();
             b.HasIndex("Fingerprint").IsUnique();
             b.HasIndex("Status", "UpdatedAt");
+            b.HasIndex("SubdivisionId");
+            b.HasIndex("BlockId");
             b.HasIndex("FeaturedMediaId");
             b.ToTable("NewsArticles");
         });
@@ -206,6 +210,8 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         });
         modelBuilder.Entity("Khabarwa.Domain.Entities.NewsArticle", b =>
         {
+            b.HasOne("Khabarwa.Domain.Entities.Subdivision", null).WithMany().HasForeignKey("SubdivisionId").OnDelete(DeleteBehavior.Restrict);
+            b.HasOne("Khabarwa.Domain.Entities.Block", null).WithMany().HasForeignKey("BlockId").OnDelete(DeleteBehavior.Restrict);
             b.HasOne("Khabarwa.Domain.Entities.MediaFile", null).WithMany().HasForeignKey("FeaturedMediaId").OnDelete(DeleteBehavior.Restrict);
             b.HasOne("Khabarwa.Domain.Entities.User", null).WithMany().HasForeignKey("AuthorId").OnDelete(DeleteBehavior.Restrict).IsRequired();
             b.HasOne("Khabarwa.Domain.Entities.NewsCategory", null).WithMany().HasForeignKey("CategoryId").OnDelete(DeleteBehavior.Restrict).IsRequired();

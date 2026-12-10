@@ -433,6 +433,20 @@
               "format": "uuid"
             },
             "maxItems": 20
+          },
+          "subdivisionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "blockId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         },
         "required": [

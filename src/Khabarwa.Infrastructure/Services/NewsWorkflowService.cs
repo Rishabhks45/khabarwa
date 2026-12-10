@@ -45,6 +45,8 @@ public sealed class NewsWorkflowService(AppDbContext db, TimeProvider clock) : I
             if (!await db.NewsArticleSources.AnyAsync(x => x.ArticleId == id, ct)
                 || !await db.NewsCategories.AnyAsync(x => x.Id == article.CategoryId && x.IsActive, ct))
                 return (WorkflowResult.Invalid, null);
+            if (!await LocalRegionValidation.ValidAsync(db,article.DistrictId,article.SubdivisionId,article.BlockId,ct))
+                return (WorkflowResult.Invalid,null);
             var states = db.States.Where(x => x.IsActive).Select(x => x.Id);
             var divisions = db.Divisions.Where(x => x.IsActive && states.Contains(x.StateId)).Select(x => x.Id);
             var districts = db.Districts.Where(x => x.IsActive && divisions.Contains(x.DivisionId)).Select(x => x.Id);

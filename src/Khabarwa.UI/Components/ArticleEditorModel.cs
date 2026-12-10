@@ -11,6 +11,8 @@ public sealed class ArticleEditorModel
     [Required, StringLength(100000)] public string Content { get; set; } = "";
     [Required] public Guid? CategoryId { get; set; }
     public Guid? DistrictId { get; set; }
+    public Guid? SubdivisionId { get; set; }
+    public Guid? BlockId { get; set; }
     [StringLength(160)] public string SeoTitle { get; set; } = "";
     [StringLength(320)] public string SeoDescription { get; set; } = "";
     [StringLength(2200)] public string SocialCaption { get; set; } = "";
@@ -27,7 +29,7 @@ public sealed class ArticleEditorModel
         CategoryId ?? Guid.Empty, DistrictId, SeoTitle.Trim(), SeoDescription.Trim(), SocialCaption.Trim(),
         IsBreakingNews, IsFeatured, EventAtIst is DateTime time
             ? new DateTimeOffset(DateTime.SpecifyKind(time, DateTimeKind.Unspecified), TimeSpan.FromMinutes(330)).ToUniversalTime() : null,
-        Sources.Select(x => new ArticleSourceInput(x.Name.Trim(), x.Url.Trim())).ToList(), Version, TagText.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(), AdditionalDistrictIds.ToList(), FeaturedMediaId);
+        Sources.Select(x => new ArticleSourceInput(x.Name.Trim(), x.Url.Trim())).ToList(), Version, TagText.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(), AdditionalDistrictIds.ToList(), FeaturedMediaId, SubdivisionId, BlockId);
 
     public static ArticleEditorModel From(SaveArticleRequest x) => new()
     {
@@ -35,7 +37,7 @@ public sealed class ArticleEditorModel
         SeoTitle=x.SeoTitle, SeoDescription=x.SeoDescription, SocialCaption=x.SocialCaption, IsBreakingNews=x.IsBreakingNews,
         IsFeatured=x.IsFeatured, EventAtIst=x.EventAt?.ToOffset(TimeSpan.FromMinutes(330)).DateTime, Version=x.Version,
         TagText=string.Join(", ", x.Tags ?? []), AdditionalDistrictIds=x.AdditionalDistrictIds?.ToList() ?? [],
-        FeaturedMediaId=x.FeaturedMediaId,
+        FeaturedMediaId=x.FeaturedMediaId, SubdivisionId=x.SubdivisionId, BlockId=x.BlockId,
         Sources=x.Sources.Select(s => new SourceEditorModel { Name=s.Name, Url=s.Url }).ToList()
     };
 }

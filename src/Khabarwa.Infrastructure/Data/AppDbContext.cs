@@ -108,6 +108,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         });
         model.Entity<NewsArticle>(entity =>
         {
+            entity.HasIndex(x => x.SubdivisionId);
+            entity.HasIndex(x => x.BlockId);
+            entity.HasOne<Subdivision>().WithMany().HasForeignKey(x => x.SubdivisionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Block>().WithMany().HasForeignKey(x => x.BlockId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(x => x.FeaturedMediaId);
             entity.HasOne<MediaFile>().WithMany().HasForeignKey(x => x.FeaturedMediaId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(x => x.Tags).HasColumnType("text[]").IsRequired();

@@ -77,6 +77,9 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
                 return (ArticleResult.Invalid, null);
         }
 
+        if (!await LocalRegionValidation.ValidAsync(db,request.DistrictId,request.SubdivisionId,request.BlockId,ct))
+            return (ArticleResult.Invalid,null);
+
         var rawTags = request.Tags ?? [];
         if (rawTags.Count > 20 || rawTags.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 80))
             return (ArticleResult.Invalid, null);
@@ -137,6 +140,8 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
         article.Content = request.Content.Trim();
         article.CategoryId = request.CategoryId;
         article.DistrictId = request.DistrictId;
+        article.SubdivisionId = request.SubdivisionId;
+        article.BlockId = request.BlockId;
         article.SeoTitle = request.SeoTitle?.Trim() ?? "";
         article.SeoDescription = request.SeoDescription?.Trim() ?? "";
         article.SocialCaption = request.SocialCaption?.Trim() ?? "";
@@ -200,7 +205,7 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
     private static ArticleDetail Detail(NewsArticle x, List<ArticleSourceInput> sources, List<Guid> additional) =>
         new(x.Id, x.AuthorId, x.Status.ToString(), x.Origin.ToString(),
             new SaveArticleRequest(x.Title, x.Slug, x.Summary, x.Content, x.CategoryId, x.DistrictId,
-                x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version, x.Tags.ToList(), additional, x.FeaturedMediaId),
+                x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version, x.Tags.ToList(), additional, x.FeaturedMediaId, x.SubdivisionId, x.BlockId),
             x.CreatedAt, x.UpdatedAt, x.PublishedAt);
 
     internal static string Fingerprint(string title, Guid category, Guid? district)
