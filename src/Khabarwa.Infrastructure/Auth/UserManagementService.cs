@@ -12,6 +12,21 @@ namespace Khabarwa.Infrastructure.Auth;
 public sealed class UserManagementService(AppDbContext db, IPasswordHasher<User> passwords, TimeProvider clock)
     : IUserManagementService
 {
+    public async Task<AuthUser?> GetProfileAsync(Guid id, CancellationToken ct)
+    {
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.IsActive, ct);
+        return user is null ? null : new AuthUser(user.Id, user.Email, user.DisplayName, user.Role.ToString());
+    }
+
+    public async Task<AuthUser?> UpdateProfileAsync(Guid id, UpdateProfileRequest request, CancellationToken ct)
+    {
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id && x.IsActive, ct);
+        if (user is null) return null;
+        user.DisplayName = request.DisplayName.Trim();
+        await db.SaveChangesAsync(ct);
+        return new AuthUser(user.Id, user.Email, user.DisplayName, user.Role.ToString());
+    }
+
     public async Task<StaffPage> ListAsync(string? search, int page, int pageSize, CancellationToken ct)
     {
         page = Math.Clamp(page, 1, 100000);

@@ -14,7 +14,7 @@
     <div class="flex flex-wrap gap-2" aria-label="Region levels">
         @foreach (var item in Levels)
         {
-            <button type="button" disabled="@busy" @onclick="() => ChangeLevelAsync(item)" aria-pressed="@(level == item)" class="@LevelClass(item)">@item</button>
+            <button type="button" disabled="@busy" @onclick="() => ChangeLevelAsync(item)" aria-pressed="@(level == item ? "true" : "false")" class="@LevelClass(item)">@item</button>
         }
     </div>
     @if (level != RegionLevel.State)
@@ -38,10 +38,10 @@
     </div>
 </div>
 @if (message is not null) { <p role="status" class="mt-4 rounded-lg border border-slate-200 bg-white p-3 text-sm">@message</p> }
-@if (editing)
-{
-    <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 class="text-lg font-semibold">@(editId.HasValue ? "Edit" : "Add") @level</h2>
+<UiDialog Open="@editing" OpenChanged="OnDrawerChanged" Title="@($"{(editId.HasValue ? "Edit" : "Add")} {level}")" Drawer="true" Busy="@busy">
+    @if (editing)
+    {
+        @if (message is not null) { <p role="alert" class="mb-3 text-sm text-red-700">@message</p> }
         @if (level != RegionLevel.State) { <p class="mt-1 text-xs text-slate-500">Parent: @ParentName</p> }
         <EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-4 space-y-4">
             <DataAnnotationsValidator />
@@ -52,8 +52,8 @@
                 <button type="button" disabled="@busy" @onclick="CloseEditor" class="rounded-lg border px-4 py-2 text-sm">Cancel</button>
             </div>
         </EditForm>
-    </section>
-}
+    }
+</UiDialog>
 <section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
     <table class="w-full text-left text-sm">
         <thead class="bg-slate-100 text-xs font-semibold uppercase text-slate-600"><tr><th class="p-4">English name</th><th class="p-4">Hindi name</th><th class="p-4">Slug</th><th class="p-4">Status</th><th class="p-4">Action</th></tr></thead>
@@ -132,6 +132,7 @@
     private void OpenNew() { editId = null; form = new(); editing = true; message = null; }
     private void OpenEdit(RegionItem row) { editId = row.Id; form = new() { Name = row.Name, NameHindi = row.NameHindi, Slug = row.Slug, IsActive = row.IsActive }; editing = true; message = null; }
     private void CloseEditor() { editing = false; editId = null; form = new(); }
+    private void OnDrawerChanged(bool open) { if (!open && !busy) CloseEditor(); }
     private async Task SaveAsync()
     {
         if (busy || !CanAdd) return;

@@ -15,10 +15,10 @@
     <select aria-label="Category status" @bind="status" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
 </div>
 @if (message is not null) { <p role="status" class="mt-4 rounded-lg border bg-white p-3 text-sm">@message</p> }
-@if (editing)
-{
-    <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 class="text-lg font-semibold">@(editId.HasValue ? "Edit category" : "Add category")</h2>
+<UiDialog Open="@editing" OpenChanged="OnDrawerChanged" Title="@(editId.HasValue ? "Edit category" : "Add category")" Drawer="true" Busy="@busy">
+    @if (editing)
+    {
+        @if (message is not null) { <p role="alert" class="mb-3 text-sm text-red-700">@message</p> }
         <EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-4 space-y-4">
             <DataAnnotationsValidator />
             <RegionFields Model="@form" />
@@ -26,8 +26,8 @@
             <ValidationSummary class="text-sm text-red-700" />
             <div class="flex gap-2"><button type="submit" disabled="@busy" class="rounded-lg bg-red-700 px-4 py-2 text-sm text-white">Save</button><button type="button" disabled="@busy" @onclick="CloseEditor" class="rounded-lg border px-4 py-2 text-sm">Cancel</button></div>
         </EditForm>
-    </section>
-}
+    }
+</UiDialog>
 <section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
     <table class="w-full text-left text-sm">
         <thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-4">Order</th><th class="p-4">English name</th><th class="p-4">Hindi name</th><th class="p-4">Slug</th><th class="p-4">Status</th><th class="p-4">Action</th></tr></thead>
@@ -67,6 +67,7 @@
     private void OpenNew() { editId = null; form = new() { SortOrder = rows.Count == 0 ? 1 : Math.Min(10000, rows.Max(x => x.SortOrder) + 1) }; editing = true; message = null; }
     private void OpenEdit(CategoryItem row) { editId = row.Id; form = new() { Name = row.Name, NameHindi = row.NameHindi, Slug = row.Slug, IsActive = row.IsActive, SortOrder = row.SortOrder }; editing = true; message = null; }
     private void CloseEditor() { editId = null; editing = false; form = new(); }
+    private void OnDrawerChanged(bool open) { if (!open && !busy) CloseEditor(); }
     private async Task SaveAsync()
     {
         if (busy) return;

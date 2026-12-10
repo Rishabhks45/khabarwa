@@ -54,6 +54,10 @@ public sealed class UserManagementTests
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", staff.AccessToken);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/admin/users")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+            var updatedProfile = await client.PutAsJsonAsync("/api/v1/account/profile", new UpdateProfileRequest("Updated Staff"));
+            Assert.Equal(HttpStatusCode.OK, updatedProfile.StatusCode);
+            Assert.Equal("Updated Staff", (await updatedProfile.Content.ReadFromJsonAsync<AuthUser>())?.DisplayName);
+            Assert.Equal("Updated Staff", (await client.GetFromJsonAsync<AuthUser>("/api/v1/auth/me"))?.DisplayName);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", admin.AccessToken);
             Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync($"/api/v1/admin/users/{user.Id}/reset-password",
                 new ResetStaffPasswordRequest("Changed-password-123!"))).StatusCode);

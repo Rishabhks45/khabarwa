@@ -3,7 +3,9 @@
 @attribute [Authorize(Roles = "SuperAdmin,BackOfficeUser")]
 @using Khabarwa.Application.Contracts.Auth
 @inject EditorialApiClient Api
+@inject SessionAuthenticationStateProvider Auth
 @inject ToastService Toasts
+@implements IDisposable
 
 <PageTitle>My Profile | Khabarwa</PageTitle>
 <h1 class="text-2xl font-bold">My profile</h1>
@@ -14,19 +16,51 @@
     {
         <div class="flex items-center gap-4"><span class="rounded-full bg-slate-100 p-4"><UiIcon Name="profile" /></span><div><h2 class="text-lg font-semibold">@user.DisplayName</h2><p class="text-sm text-slate-600">@user.Role</p></div></div>
         <dl class="mt-6 space-y-4 border-t border-slate-100 pt-5"><div><dt class="text-xs text-slate-500">Email</dt><dd class="mt-1 break-all font-medium">@user.Email</dd></div><div><dt class="text-xs text-slate-500">Account role</dt><dd class="mt-1 font-medium">@user.Role</dd></div></dl>
+        <EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-6 space-y-3">
+            <DataAnnotationsValidator />
+            <label class="block text-sm font-medium">Display name<InputText @bind-Value="form.DisplayName" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
+            <ValidationSummary class="text-sm text-red-700" />
+            <button type="submit" disabled="@saving" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Save profile</button>
+        </EditForm>
     }
-    <div class="mt-6 flex flex-wrap gap-3"><button type="button" disabled="@loading" @onclick="RefreshAsync" class="rounded-lg border px-3 py-2 text-sm">Refresh profile</button><a href="account/password" class="rounded-lg bg-red-700 px-3 py-2 text-sm text-white">Change password</a></div>
+    <div class="mt-6 flex flex-wrap gap-3"><button type="button" disabled="@(loading || saving)" @onclick="RefreshAsync" class="rounded-lg border px-3 py-2 text-sm">Refresh profile</button><a href="account/password" class="rounded-lg border px-3 py-2 text-sm">Change password</a></div>
 </section>
 @code {
+    private sealed class ProfileForm
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(120)]
+        public string DisplayName { get; set; } = "";
+    }
+    private readonly CancellationTokenSource stop = new();
     private AuthUser? user;
-    private bool loading = true;
+    private ProfileForm form = new();
+    private bool loading = true, saving;
     protected override async Task OnInitializedAsync() => await LoadAsync(false);
     private Task RefreshAsync() => LoadAsync(true);
     private async Task LoadAsync(bool notify)
     {
         loading = true;
-        try { user = await Api.GetMeAsync(); if (notify && user is not null) Toasts.Success("Profile refreshed."); }
+        try
+        {
+            user = await Api.GetMeAsync(stop.Token);
+            if (user is not null) { form = new() { DisplayName = user.DisplayName }; if (notify) Toasts.Success("Profile refreshed."); }
+        }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException) { user = null; if (notify) Toasts.Error("Could not refresh profile."); }
         finally { loading = false; }
     }
+    private async Task SaveAsync()
+    {
+        if (saving) return;
+        saving = true;
+        try
+        {
+            user = await Api.UpdateProfileAsync(new(form.DisplayName.Trim()), stop.Token);
+            form.DisplayName = user.DisplayName;
+            await Auth.UpdateDisplayNameAsync(user);
+            Toasts.Success("Profile updated.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException) { Toasts.Error("Could not update profile."); }
+        finally { saving = false; }
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
 }

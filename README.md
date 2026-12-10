@@ -69,3 +69,6 @@ SuperAdmin routes `/admin/regions` and `/admin/categories` provide search, statu
 
 ### Editorial shell and dashboard
 The responsive sidebar has desktop collapse and mobile overlay navigation, role-specific links, a read-only profile page and shared SVG icons, metric cards, toast host, and a reusable native dialog component. The dashboard retrieves active coverage and category counts from PostgreSQL; staff counts are only returned to SuperAdmin. News KPIs are not shown until the CMS exists. The profile is read-only for now; drawer and further CRUD component consolidation remain pending.
+
+### Editorial UI increment
+The reusable native dialog supports a 500px responsive right drawer, used by region and category forms. Staff can edit their own display name; email and role remain read-only. The profile API reads current database values instead of stale JWT display-name claims.

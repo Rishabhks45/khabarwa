@@ -10,15 +10,15 @@ namespace Khabarwa.Api.Controllers;
 [ApiController]
 [Route("api/v1/auth")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class AuthController(IAuthService auth, JwtOptions jwt, IConfiguration configuration) : ControllerBase
+public sealed class AuthController(IAuthService auth, JwtOptions jwt, IConfiguration configuration, IUserManagementService users) : ControllerBase
 {
     [Authorize(Roles = "SuperAdmin,BackOfficeUser")]
     [HttpGet("me")]
-    public ActionResult<AuthUser> Me()
+    public async Task<ActionResult<AuthUser>> Me(CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirst("sub")?.Value, out var id)) return Unauthorized();
-        return Ok(new AuthUser(id, User.FindFirst("email")?.Value ?? "",
-            User.FindFirst("name")?.Value ?? "", User.FindFirst("role")?.Value ?? ""));
+        var user = await users.GetProfileAsync(id, ct);
+        return user is null ? Unauthorized() : Ok(user);
     }
 
     private bool IsConfigured => !string.IsNullOrWhiteSpace(jwt.SigningKey) &&

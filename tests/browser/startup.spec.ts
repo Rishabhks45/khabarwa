@@ -74,9 +74,10 @@ test('superadmin manages categories and navigates dependent region selectors', a
   await page.getByLabel('Password', { exact: true }).fill('test-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/admin\/dashboard$/);
-  await page.getByRole('link', { name: 'News categories' }).click();
+  await page.getByRole('navigation', { name: 'Editorial navigation' }).getByRole('link', { name: 'News categories' }).click();
   await expect(page.getByRole('cell', { name: 'Politics', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add category' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add category' })).toBeVisible();
   await page.getByLabel('English name').fill('Science');
   await page.getByLabel('Hindi name').fill('विज्ञान');
   await page.getByLabel('Slug', { exact: true }).fill('science');
@@ -99,6 +100,7 @@ test('admin dashboard shows API metrics and responsive navigation', async ({ pag
   await page.route('**/api/v1/auth/login', route => route.fulfill({ json: session }));
   await page.route('**/api/v1/editorial/overview', route => route.fulfill({ json: { states: 1, divisions: 9, districts: 38, categories: 14, activeStaff: 2, inactiveStaff: 0 } }));
   await page.route('**/api/v1/auth/me', route => route.fulfill({ json: session.user }));
+  await page.route('**/api/v1/account/profile', route => route.fulfill({ json: { ...session.user, displayName: route.request().postDataJSON().displayName } }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/login');
   await page.getByLabel('Email address').fill('admin@example.test');
@@ -114,4 +116,8 @@ test('admin dashboard shows API metrics and responsive navigation', async ({ pag
   await page.getByRole('link', { name: 'My profile' }).click();
   await expect(page.getByRole('heading', { name: 'My profile' })).toBeVisible();
   await expect(page.getByText('admin@example.test', { exact: true })).toBeVisible();
+  await page.getByLabel('Display name').fill('Updated Admin');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByRole('heading', { name: 'Updated Admin' })).toBeVisible();
+  await expect(page.getByText('Profile updated.', { exact: true })).toBeVisible();
 });

@@ -161,5 +161,19 @@ public sealed class SessionAuthenticationStateProvider(HttpClient http, IJSRunti
             ], "Khabarwa")));
     }
 
+    public async Task UpdateDisplayNameAsync(AuthUser updated)
+    {
+        await gate.WaitAsync();
+        try
+        {
+            if (session is { } current && current.User.Id == updated.Id)
+            {
+                session = current with { User = current.User with { DisplayName = updated.DisplayName } };
+                Publish();
+            }
+        }
+        finally { gate.Release(); }
+    }
+
     private void Publish() => NotifyAuthenticationStateChanged(Task.FromResult(CurrentState()));
 }

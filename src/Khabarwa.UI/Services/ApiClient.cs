@@ -50,4 +50,5 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(RegionRequest))]
 [JsonSerializable(typeof(CategoryRequest))]
 [JsonSerializable(typeof(EditorialOverview))]
+[JsonSerializable(typeof(UpdateProfileRequest))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

@@ -12,6 +12,14 @@ namespace Khabarwa.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AccountController(IUserManagementService users) : ControllerBase
 {
+    [HttpPut("profile")]
+    public async Task<ActionResult<AuthUser>> UpdateProfile(UpdateProfileRequest request, CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirst("sub")?.Value, out var id)) return Unauthorized();
+        var user = await users.UpdateProfileAsync(id, request, ct);
+        return user is null ? Unauthorized() : Ok(user);
+    }
+
     [HttpPost("change-password")]
     [EnableRateLimiting("auth")]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)

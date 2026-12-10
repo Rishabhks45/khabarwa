@@ -36,8 +36,8 @@
     <div class="@ContentClass">
         <header class="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
             <div class="flex items-center gap-3">
-                <button type="button" aria-label="Open navigation" aria-controls="editorial-sidebar" aria-expanded="@mobileOpen" class="rounded-lg p-2 hover:bg-slate-100 lg:hidden" @onclick="ToggleMobile"><UiIcon Name="menu" /></button>
-                <button type="button" aria-label="Toggle sidebar" aria-controls="editorial-sidebar" aria-expanded="@(!collapsed)" class="hidden rounded-lg p-2 hover:bg-slate-100 lg:block" @onclick="ToggleDesktop"><UiIcon Name="menu" /></button>
+                <button type="button" aria-label="Open navigation" aria-controls="editorial-sidebar" aria-expanded="@(mobileOpen ? "true" : "false")" class="rounded-lg p-2 hover:bg-slate-100 lg:hidden" @onclick="ToggleMobile"><UiIcon Name="menu" /></button>
+                <button type="button" aria-label="Toggle sidebar" aria-controls="editorial-sidebar" aria-expanded="@(!collapsed ? "true" : "false")" class="hidden rounded-lg p-2 hover:bg-slate-100 lg:block" @onclick="ToggleDesktop"><UiIcon Name="menu" /></button>
                 <span class="hidden text-sm font-medium text-slate-600 sm:inline">Editorial workspace</span>
             </div>
             <div class="flex min-w-0 items-center gap-3">

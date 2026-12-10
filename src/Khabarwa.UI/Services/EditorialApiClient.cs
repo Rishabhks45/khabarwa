@@ -74,6 +74,16 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
             ?? throw new InvalidOperationException("Missing dashboard response.");
     }
 
+    public async Task<AuthUser> UpdateProfileAsync(UpdateProfileRequest value, CancellationToken ct = default)
+    {
+        using var request = await RequestAsync(HttpMethod.Put, "api/v1/account/profile", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.UpdateProfileRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.AuthUser, ct)
+            ?? throw new InvalidOperationException("Missing profile response.");
+    }
+
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {
         var token = await auth.GetAccessTokenAsync(ct) ?? throw new InvalidOperationException("Sign in is required.");
