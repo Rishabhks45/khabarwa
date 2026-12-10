@@ -22,5 +22,6 @@ builder.Services.AddAuthorizationCore();
 builder.Services.AddScoped<SessionAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<SessionAuthenticationStateProvider>());
 builder.Services.AddScoped<EditorialApiClient>();
+builder.Services.AddScoped<ToastService>();
 
 await builder.Build().RunAsync();

@@ -2,63 +2,85 @@
 @implements IDisposable
 @inject SessionAuthenticationStateProvider Auth
 @inject NavigationManager Navigation
+@inject ToastService Toasts
 
-<div class="min-h-screen bg-slate-50 lg:grid lg:grid-cols-[240px_1fr]">
-    <aside class="border-b border-slate-200 bg-slate-950 p-5 text-white lg:min-h-screen">
-        <a href="/" class="text-2xl font-bold">खबरवा</a>
-        <p class="mt-1 text-xs text-slate-400">Editorial workspace</p>
-        <nav class="mt-6 space-y-2" aria-label="Editorial navigation">
+<div class="min-h-screen bg-slate-50">
+    @if (mobileOpen)
+    {
+        <button type="button" class="fixed inset-0 z-30 bg-slate-950/50 lg:hidden" aria-label="Close navigation overlay" @onclick="CloseMobile"></button>
+    }
+    <aside id="editorial-sidebar" class="@SidebarClass" aria-label="Editorial sidebar">
+        <div class="flex h-16 items-center gap-3 border-b border-slate-800 px-3">
+            <a href="/" class="flex min-w-0 flex-1 items-center gap-2" aria-label="Khabarwa home">
+                <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-700 text-xl font-bold text-white">ख</span>
+                <span class="@(collapsed ? "lg:sr-only" : "")"><span class="block text-lg font-bold text-white">खबरवा</span><span class="block text-[10px] uppercase tracking-wider text-slate-400">Editorial workspace</span></span>
+            </a>
+            <button type="button" aria-label="Close navigation" class="rounded p-1 text-slate-300 lg:hidden" @onclick="CloseMobile"><UiIcon Name="close" /></button>
+        </div>
+        <nav class="flex-1 space-y-1 overflow-y-auto p-2" aria-label="Editorial navigation">
             <AuthorizeView Roles="SuperAdmin">
-                <a href="admin/dashboard" class="block rounded-lg bg-slate-800 px-3 py-2 text-sm">Admin dashboard</a>
-                <a href="admin/users" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800">Staff users</a>
-                <NavLink href="admin/regions" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800" ActiveClass="bg-slate-800">Regions</NavLink>
-                <NavLink href="admin/categories" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800" ActiveClass="bg-slate-800">News categories</NavLink>
+                <SidebarLink Href="admin/dashboard" Label="Admin dashboard" Icon="dashboard" Collapsed="@CollapsedDesktop" />
+                <SidebarLink Href="admin/users" Label="Staff users" Icon="users" Collapsed="@CollapsedDesktop" />
+                <SidebarLink Href="admin/regions" Label="Regions" Icon="map" Collapsed="@CollapsedDesktop" />
+                <SidebarLink Href="admin/categories" Label="News categories" Icon="tag" Collapsed="@CollapsedDesktop" />
             </AuthorizeView>
             <AuthorizeView Roles="BackOfficeUser">
-                <a href="backoffice/dashboard" class="block rounded-lg bg-slate-800 px-3 py-2 text-sm">Backoffice dashboard</a>
+                <SidebarLink Href="backoffice/dashboard" Label="Backoffice dashboard" Icon="dashboard" Collapsed="@CollapsedDesktop" />
             </AuthorizeView>
-            <a href="account/password" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800">Change password</a>
-            <a href="/" class="block rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800">Public website</a>
+            <div class="my-3 border-t border-slate-800"></div>
+            <SidebarLink Href="account/profile" Label="My profile" Icon="profile" Collapsed="@CollapsedDesktop" />
+            <SidebarLink Href="account/password" Label="Change password" Icon="lock" Collapsed="@CollapsedDesktop" />
+            <SidebarLink Href="/" Label="Public website" Icon="globe" Collapsed="@CollapsedDesktop" />
         </nav>
     </aside>
-    <div class="min-w-0">
-        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
-            <AuthorizeView>
-                <span class="text-sm font-medium text-slate-700">@context.User.Identity?.Name</span>
-            </AuthorizeView>
-            <button type="button" @onclick="SignOutAsync" disabled="@signingOut" class="rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-100">Sign out</button>
+    <div class="@ContentClass">
+        <header class="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+            <div class="flex items-center gap-3">
+                <button type="button" aria-label="Open navigation" aria-controls="editorial-sidebar" aria-expanded="@mobileOpen" class="rounded-lg p-2 hover:bg-slate-100 lg:hidden" @onclick="ToggleMobile"><UiIcon Name="menu" /></button>
+                <button type="button" aria-label="Toggle sidebar" aria-controls="editorial-sidebar" aria-expanded="@(!collapsed)" class="hidden rounded-lg p-2 hover:bg-slate-100 lg:block" @onclick="ToggleDesktop"><UiIcon Name="menu" /></button>
+                <span class="hidden text-sm font-medium text-slate-600 sm:inline">Editorial workspace</span>
+            </div>
+            <div class="flex min-w-0 items-center gap-3">
+                <AuthorizeView>
+                    <div class="min-w-0 text-right"><p class="truncate text-sm font-semibold text-slate-800">@context.User.Identity?.Name</p><p class="hidden text-xs text-slate-500 sm:block">@(context.User.IsInRole("SuperAdmin") ? "SuperAdmin" : "BackOfficeUser")</p></div>
+                </AuthorizeView>
+                <button type="button" disabled="@signingOut" @onclick="SignOutAsync" class="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-100"><UiIcon Name="logout" /><span>Sign out</span></button>
+            </div>
         </header>
-        <main class="p-5 sm:p-8">@Body</main>
+        <main id="editorial-content" class="mx-auto max-w-screen-2xl p-4 sm:p-6 lg:p-8">@Body</main>
     </div>
+    <ToastHost />
 </div>
 
 @code {
     private readonly CancellationTokenSource stop = new();
-    private bool signingOut;
-
-    protected override void OnInitialized() => _ = RefreshWhileOpenAsync();
-
+    private bool signingOut, collapsed, mobileOpen;
+    private bool CollapsedDesktop => collapsed && !mobileOpen;
+    private string SidebarClass => "fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-950 text-white transition-transform lg:translate-x-0 " +
+        (mobileOpen ? "translate-x-0 " : "-translate-x-full ") + (collapsed ? "lg:w-[72px]" : "lg:w-64");
+    private string ContentClass => "min-w-0 transition-[padding] " + (collapsed ? "lg:pl-[72px]" : "lg:pl-64");
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        _ = RefreshWhileOpenAsync();
+    }
+    private void ToggleDesktop() => collapsed = !collapsed;
+    private void ToggleMobile() => mobileOpen = !mobileOpen;
+    private void CloseMobile() => mobileOpen = false;
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) { mobileOpen = false; _ = InvokeAsync(StateHasChanged); }
     private async Task RefreshWhileOpenAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stop.Token))
-            {
-                await Auth.GetAccessTokenAsync(stop.Token);
-            }
-        }
+        try { while (await timer.WaitForNextTickAsync(stop.Token)) await Auth.GetAccessTokenAsync(stop.Token); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
     }
-
     private async Task SignOutAsync()
     {
         if (signingOut) return;
         signingOut = true;
         try { await Auth.LogoutAsync(); }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { Toasts.Error("Local session ended; server sign-out could not be confirmed."); }
         finally { Navigation.NavigateTo("login", replace: true); }
     }
-
-    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+    public void Dispose() { Navigation.LocationChanged -= OnLocationChanged; stop.Cancel(); stop.Dispose(); }
 }

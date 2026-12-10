@@ -66,3 +66,6 @@ Run the existing --migrate command to add States, Divisions, Districts, Subdivis
 
 ### Master data admin UI
 SuperAdmin routes `/admin/regions` and `/admin/categories` provide search, status filtering, create/edit and activation controls. Region navigation uses dependent parent selectors for all six levels. Records are deactivated rather than deleted. Lower-level Bihar seed records are not included in this increment.
+
+### Editorial shell and dashboard
+The responsive sidebar has desktop collapse and mobile overlay navigation, role-specific links, a read-only profile page and shared SVG icons, metric cards, toast host, and a reusable native dialog component. The dashboard retrieves active coverage and category counts from PostgreSQL; staff counts are only returned to SuperAdmin. News KPIs are not shown until the CMS exists. The profile is read-only for now; drawer and further CRUD component consolidation remain pending.

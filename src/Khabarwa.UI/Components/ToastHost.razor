@@ -1,0 +1,25 @@
+@implements IDisposable
+@inject ToastService Toasts
+
+<div class="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[min(90vw,24rem)] flex-col gap-2" aria-live="polite" aria-atomic="false">
+    @foreach (var item in messages)
+    {
+        <div @key="item.Id" class="pointer-events-auto flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-lg" role="@(item.IsError ? "alert" : "status")">
+            <UiIcon Name="@(item.IsError ? "close" : "check")" CssClass="shrink-0 text-slate-700" />
+            <p class="flex-1 text-sm text-slate-800">@item.Text</p>
+            <button type="button" aria-label="Dismiss notification" @onclick="() => Dismiss(item.Id)" class="rounded p-1 text-slate-500 hover:bg-slate-100"><UiIcon Name="close" /></button>
+        </div>
+    }
+</div>
+@code {
+    private readonly List<ToastMessage> messages = [];
+    protected override void OnInitialized() => Toasts.Raised += Show;
+    private void Show(ToastMessage item) => _ = InvokeAsync(() =>
+    {
+        messages.Add(item);
+        if (messages.Count > 4) messages.RemoveAt(0);
+        StateHasChanged();
+    });
+    private void Dismiss(Guid id) => messages.RemoveAll(x => x.Id == id);
+    public void Dispose() => Toasts.Raised -= Show;
+}

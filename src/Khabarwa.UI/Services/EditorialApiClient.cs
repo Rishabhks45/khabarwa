@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json.Serialization.Metadata;
 using System.Net.Http.Json;
 using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.UI.Auth;
 
@@ -63,6 +64,15 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         SendAsync(id.HasValue ? HttpMethod.Put : HttpMethod.Post,
             "api/v1/admin/masters/categories" + (id.HasValue ? $"/{id}" : ""),
             value, ApiJsonContext.Default.CategoryRequest, ct);
+
+    public async Task<EditorialOverview> GetOverviewAsync(CancellationToken ct = default)
+    {
+        using var request = await RequestAsync(HttpMethod.Get, "api/v1/editorial/overview", ct);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.EditorialOverview, ct)
+            ?? throw new InvalidOperationException("Missing dashboard response.");
+    }
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {

@@ -1,0 +1,35 @@
+@using Khabarwa.Application.Contracts.Dashboard
+@inject EditorialApiClient Api
+@implements IDisposable
+
+<div class="mt-6 flex items-center justify-between gap-3">
+    <h2 class="text-lg font-semibold text-slate-900">Coverage overview</h2>
+    <button type="button" disabled="@loading" @onclick="LoadAsync" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50">Refresh</button>
+</div>
+@if (error) { <p role="alert" class="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">Overview unavailable. Try Refresh.</p> }
+<div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy="@loading">
+    <MetricCard Label="States" Value="@data?.States" Loading="@loading" Icon="map" Description="Active coverage" />
+    <MetricCard Label="Divisions" Value="@data?.Divisions" Loading="@loading" Icon="map" Description="Active hierarchy" />
+    <MetricCard Label="Districts" Value="@data?.Districts" Loading="@loading" Icon="map" Description="Active hierarchy" />
+    <MetricCard Label="News categories" Value="@data?.Categories" Loading="@loading" Icon="tag" Description="Active categories" />
+    @if (ShowStaff)
+    {
+        <MetricCard Label="Active staff" Value="@data?.ActiveStaff" Loading="@loading" Icon="users" Description="Backoffice accounts" />
+        <MetricCard Label="Inactive staff" Value="@data?.InactiveStaff" Loading="@loading" Icon="users" Description="Disabled accounts" />
+    }
+</div>
+@code {
+    [Parameter] public bool ShowStaff { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private EditorialOverview? data;
+    private bool loading = true, error;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        loading = true; error = false;
+        try { data = await Api.GetOverviewAsync(stop.Token); }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException) { data = null; error = true; }
+        finally { loading = false; }
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

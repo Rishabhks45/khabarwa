@@ -1,0 +1,32 @@
+@page "/account/profile"
+@layout EditorialLayout
+@attribute [Authorize(Roles = "SuperAdmin,BackOfficeUser")]
+@using Khabarwa.Application.Contracts.Auth
+@inject EditorialApiClient Api
+@inject ToastService Toasts
+
+<PageTitle>My Profile | Khabarwa</PageTitle>
+<h1 class="text-2xl font-bold">My profile</h1>
+<section class="mt-5 max-w-xl rounded-xl border border-slate-200 bg-white p-6">
+    @if (loading) { <div class="h-20 animate-pulse rounded bg-slate-100" role="status" aria-label="Loading profile"></div> }
+    else if (user is null) { <p role="alert" class="text-sm text-slate-600">Profile is unavailable.</p> }
+    else
+    {
+        <div class="flex items-center gap-4"><span class="rounded-full bg-slate-100 p-4"><UiIcon Name="profile" /></span><div><h2 class="text-lg font-semibold">@user.DisplayName</h2><p class="text-sm text-slate-600">@user.Role</p></div></div>
+        <dl class="mt-6 space-y-4 border-t border-slate-100 pt-5"><div><dt class="text-xs text-slate-500">Email</dt><dd class="mt-1 break-all font-medium">@user.Email</dd></div><div><dt class="text-xs text-slate-500">Account role</dt><dd class="mt-1 font-medium">@user.Role</dd></div></dl>
+    }
+    <div class="mt-6 flex flex-wrap gap-3"><button type="button" disabled="@loading" @onclick="RefreshAsync" class="rounded-lg border px-3 py-2 text-sm">Refresh profile</button><a href="account/password" class="rounded-lg bg-red-700 px-3 py-2 text-sm text-white">Change password</a></div>
+</section>
+@code {
+    private AuthUser? user;
+    private bool loading = true;
+    protected override async Task OnInitializedAsync() => await LoadAsync(false);
+    private Task RefreshAsync() => LoadAsync(true);
+    private async Task LoadAsync(bool notify)
+    {
+        loading = true;
+        try { user = await Api.GetMeAsync(); if (notify && user is not null) Toasts.Success("Profile refreshed."); }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException) { user = null; if (notify) Toasts.Error("Could not refresh profile."); }
+        finally { loading = false; }
+    }
+}

@@ -89,3 +89,29 @@ test('superadmin manages categories and navigates dependent region selectors', a
   await page.getByLabel('Division', { exact: true }).selectOption(divisionId);
   await expect(page.getByRole('cell', { name: 'Nalanda', exact: true })).toBeVisible();
 });
+
+test('admin dashboard shows API metrics and responsive navigation', async ({ page }) => {
+  const session = {
+    accessToken: 'test-admin-access', refreshToken: 'test-admin-refresh',
+    accessTokenExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    user: { id: 'a12b34c5-1234-4321-9876-123456789abc', email: 'admin@example.test', displayName: 'Admin', role: 'SuperAdmin' }
+  };
+  await page.route('**/api/v1/auth/login', route => route.fulfill({ json: session }));
+  await page.route('**/api/v1/editorial/overview', route => route.fulfill({ json: { states: 1, divisions: 9, districts: 38, categories: 14, activeStaff: 2, inactiveStaff: 0 } }));
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: session.user }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/login');
+  await page.getByLabel('Email address').fill('admin@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Admin dashboard' })).toBeVisible();
+  await expect(page.getByText('38', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+  await expect(page.getByRole('button', { name: 'Toggle sidebar' })).toHaveAttribute('aria-expanded', 'false');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('link', { name: 'My profile' }).click();
+  await expect(page.getByRole('heading', { name: 'My profile' })).toBeVisible();
+  await expect(page.getByText('admin@example.test', { exact: true })).toBeVisible();
+});

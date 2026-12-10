@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<IPasswordRecoveryService, PasswordRecoveryService>();
         services.AddScoped<IRecoveryEmailSender, SmtpRecoveryEmailSender>();
         services.AddScoped<IMasterDataService, MasterDataService>();
+        services.AddScoped<IEditorialOverviewService, EditorialOverviewService>();
         return services;
     }
 }
