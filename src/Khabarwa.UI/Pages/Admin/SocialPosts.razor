@@ -8,23 +8,24 @@
 @implements IDisposable
 
 <PageTitle>Social Posts | Khabarwa</PageTitle>
-<div class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="text-2xl font-bold">Social publishing</h1><p class="mt-1 text-sm text-slate-600">Prepare and deliver posts for published articles only.</p></div><div class="flex gap-2"><button disabled="@busy" @onclick="RefreshAsync" class="rounded border bg-white px-3 py-2 text-sm">Refresh</button><button disabled="@busy" @onclick="OpenComposeAsync" class="rounded bg-red-700 px-4 py-2 text-sm text-white">Prepare post</button></div></div>
+<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Distribution</p><h1 class="mt-1 text-2xl font-bold">Social publishing</h1><p class="mt-1 text-sm text-slate-600">Prepare and deliver posts for published articles only.</p></div><div class="flex gap-2"><button disabled="@busy" @onclick="RefreshAsync" class="kw-secondary-button">Refresh</button><button disabled="@busy" @onclick="OpenComposeAsync" class="rounded bg-red-700 px-4 py-2 text-sm text-white">Prepare post</button></div></div>
 <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Unknown or interrupted deliveries must be checked on the platform before any retry. Instagram caption links may not be clickable.</div>
 @if(error is not null){<p role="alert" class="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">@error</p>}
-<section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table class="w-full text-left text-sm"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Destination</th><th class="p-3">Caption</th><th class="p-3">Delivery</th><th class="p-3">Attempts</th><th class="p-3">Updated (IST)</th><th class="p-3">Action</th></tr></thead><tbody>
-    @if(busy && posts is null){@for(var i=0;i<4;i++){<tr><td colspan="6" class="p-4"><div class="h-6 animate-pulse rounded bg-slate-100"></div></td></tr>}}
+<div class="mt-5 grid gap-3 sm:grid-cols-3"><MetricCard Label="Prepared posts" Value="@posts?.Total" Loading="@busy" Icon="share" Tone="blue" Description="All recorded posts"/><MetricCard Label="Published on this page" Value="@posts?.Items.Count(x=>x.Status=="Published")" Loading="@busy" Icon="check" Tone="green" Description="Confirmed platform delivery"/><MetricCard Label="Needs attention on this page" Value="@posts?.Items.Count(x=>x.Status is "Unknown" or "Sending" or "Failed")" Loading="@busy" Icon="eye" Tone="red" Description="Verify platform outcome before retry"/></div>
+<section class="kw-table-panel mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Destination</th><th class="p-3">Caption</th><th class="p-3">Delivery</th><th class="p-3">Attempts</th><th class="p-3">Updated (IST)</th><th class="p-3">Action</th></tr></thead><tbody>
+    @if(busy && posts is null){<TableSkeleton Columns="6" Rows="4"/>}
     @foreach(var post in posts?.Items??[])
     {
-        <tr @key="post.Id" class="border-t border-slate-100 align-top"><td class="p-3 font-medium">@post.Platform<span class="block text-xs text-slate-500">@AccountName(post.AccountId)</span></td><td class="max-w-72 p-3"><p class="line-clamp-3 whitespace-pre-wrap break-words">@post.Caption</p><a href="@post.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs text-blue-700">Open article</a></td><td class="p-3"><span class="rounded bg-slate-100 px-2 py-1 text-xs font-semibold">@post.Status</span>@if(!string.IsNullOrEmpty(post.ErrorCode)){<p class="mt-1 text-xs text-red-700">@post.ErrorCode</p>}</td><td class="p-3">@post.Attempts</td><td class="whitespace-nowrap p-3 text-xs">@FormatDate(post.UpdatedAt)</td><td class="p-3"><button disabled="@busy" @onclick="()=>Inspect(post)" class="text-sm font-semibold text-red-700">View / manage</button></td></tr>
+        <tr @key="post.Id" class="border-t border-slate-100 align-top"><td class="p-3 font-medium"><PlatformBadge Platform="@post.Platform"/><span class="block text-xs text-slate-500">@AccountName(post.AccountId)</span></td><td class="max-w-72 p-3"><p class="line-clamp-3 whitespace-pre-wrap break-words">@post.Caption</p><a href="@post.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs text-blue-700">Open article</a></td><td class="p-3"><StatusPill Value="@post.Status"/>@if(!string.IsNullOrEmpty(post.ErrorCode)){<p class="mt-1 text-xs text-red-700">@post.ErrorCode</p>}</td><td class="p-3">@post.Attempts</td><td class="whitespace-nowrap p-3 text-xs">@FormatDate(post.UpdatedAt)</td><td class="p-3"><button disabled="@busy" @onclick="()=>Inspect(post)" class="text-sm font-semibold text-red-700">View / manage</button></td></tr>
     }
     @if(!busy && (posts is null||posts.Total==0)){<tr><td colspan="6" class="p-8 text-center text-slate-500">No social posts prepared.</td></tr>}
     </tbody></table>
-    @if(posts is not null){<div class="flex justify-between border-t p-3 text-sm"><span>@posts.Total posts · Page @(page)</span><div class="flex gap-3"><button disabled="@(busy||page<=1)" @onclick="PreviousAsync">Previous</button><button disabled="@(busy||page*posts.PageSize>=posts.Total)" @onclick="NextAsync">Next</button></div></div>}
+    @if(posts is not null){<TablePager Page="@posts.Page" PageSize="@posts.PageSize" Total="@posts.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>}
 </section>
 <UiDialog Open="@composing" OpenChanged="CloseCompose" Title="Prepare social post" Drawer="true" Busy="@busy">
     <p class="text-sm text-slate-600">Choose a published article and one enabled destination. Saving creates a local post, not a platform publication.</p>
-    <div class="mt-3 flex gap-2"><input aria-label="Search published articles" @bind="search" class="min-w-0 flex-1 rounded border p-2 text-sm"/><button disabled="@busy" @onclick="SearchArticlesAsync" class="rounded border px-3 text-sm">Search</button></div>
+    <div class="mt-3 flex gap-2"><input aria-label="Search published articles" @bind="search" class="min-w-0 flex-1 rounded border p-2 text-sm"/><button disabled="@busy" @onclick="SearchArticlesAsync" class="kw-secondary-button">Search</button></div>
     <label class="mt-3 block text-sm">Published article<CustomSelect TValue="Guid?" Label="Published article" @bind-Value="articleId" @bind-Value:after="ArticleChangedAsync" Options="@(articles.Select(x=>new SelectChoice<Guid?>(x.Id,x.Title)))" Placeholder="Select article" Disabled="@busy" Class="mt-1" /></label>
     @if(articlePage is { } results){<div class="mt-2 flex justify-between text-xs"><button disabled="@(busy||newsPage<=1)" @onclick="PreviousArticlesAsync">Previous</button><span>Page @newsPage · @results.Total articles</span><button disabled="@(busy||newsPage*results.PageSize>=results.Total)" @onclick="NextArticlesAsync">Next</button></div>}
     <label class="mt-3 block text-sm">Destination<CustomSelect TValue="Guid?" Label="Destination" @bind-Value="accountId" Options="@(accounts.Where(x=>x.IsActive).Select(x=>new SelectChoice<Guid?>(x.Id,x.Platform+" — "+x.Name)))" Placeholder="Select account" Class="mt-1" /></label>
@@ -33,16 +34,16 @@
     {
         <div class="mt-4 rounded-lg border p-3"><p class="font-semibold">@selectedArticle.Article.Title</p>@if(articleImage is not null){<img src="@articleImage" alt="Featured image preview" class="mt-2 aspect-video w-full rounded object-contain bg-slate-100"/>}<p class="mt-2 text-xs text-slate-500">Instagram requires a featured image; its final rendition is square.</p></div>
     }
-    <label class="mt-3 block text-sm">Custom caption (optional)<textarea @bind="caption" @bind:event="oninput" maxlength="1800" rows="5" class="mt-1 block w-full rounded border p-2"></textarea></label><p class="mt-1 text-xs text-slate-500">@caption.Length / 1800 · Leave blank to use the saved article caption or headline and summary.</p>
+    <label class="mt-3 block text-sm">Custom caption (optional)<textarea @bind="caption" @bind:event="oninput" maxlength="1800" rows="5" class="kw-auth-input mt-1"></textarea></label><p class="mt-1 text-xs text-slate-500">@caption.Length / 1800 · Leave blank to use the saved article caption or headline and summary.</p>
     @if(composeError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@composeError</p>}
     <button disabled="@(busy||selectedArticle is null||accountId is null)" @onclick="CreateAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Save prepared post</button>
 </UiDialog>
 <UiDialog Open="@(inspected is not null)" OpenChanged="CloseInspect" Title="Post preview and delivery" Drawer="true" Busy="@busy">
     @if(inspected is { } current)
     {
-        <p class="text-sm font-semibold">@current.Platform — @AccountName(current.AccountId)</p><p class="mt-1 text-xs text-slate-500">Status: @current.Status · Attempts: @current.Attempts</p>
+        <div class="flex flex-wrap items-center justify-between gap-2"><PlatformBadge Platform="@current.Platform"/><StatusPill Value="@current.Status"/></div><p class="mt-3 text-sm font-semibold">@AccountName(current.AccountId)</p><p class="mt-1 text-xs text-slate-500">Attempts: @current.Attempts</p>
         @if(!string.IsNullOrEmpty(current.ImageUrl)){<img src="@current.ImageUrl" alt="Prepared Instagram image" class="mt-3 aspect-square w-full rounded bg-slate-100 object-contain"/>}
-        <p class="mt-3 whitespace-pre-wrap break-words rounded border p-3 text-sm">@current.Caption</p>
+        <p class="mt-3 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6">@current.Caption</p>
         <a href="@current.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-sm text-blue-700">@current.ArticleUrl</a>
         @if(!string.IsNullOrEmpty(current.ContainerId)){<p class="mt-3 break-all text-xs">Container ID: @current.ContainerId</p>}
         @if(!string.IsNullOrEmpty(current.ExternalPostId)){<p class="mt-2 break-all text-xs">Platform post ID: @current.ExternalPostId</p>}
@@ -51,7 +52,7 @@
         @if(current.Status is "Ready" or "ContainerReady")
         {
             <p class="mt-4 text-sm">@(current.Platform=="Instagram"&&current.Status=="Ready"?"First create the remote media container. This does not publish the post yet.":"Confirm this destination and caption before publishing.")</p>
-            <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I confirm this delivery action.</label>
+            <label class="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I confirm this delivery action.</label>
             <button disabled="@(busy||!confirmed)" @onclick="DeliverAsync" class="mt-3 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">@(current.Platform=="Instagram"&&current.Status=="Ready"?"Create Instagram container":current.Platform=="Instagram"?"Check and publish":"Publish to Facebook")</button>
         }
         else if(current.Status is "Unknown" or "Sending" or "Failed"){<p class="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-900">Automatic retry is blocked. Verify the platform outcome; reconciliation is not yet supported in this screen.</p>}

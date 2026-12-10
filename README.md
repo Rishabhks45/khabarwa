@@ -170,3 +170,6 @@ Live headline, summary, slug, SEO and caption counters; safe selection-aware lin
 
 ### Media library refinement
 Authenticated WebP thumbnails use the existing private thumbnail endpoint with a shared four-request concurrency cap. Grid cards, upload drawer and bounded local file preview, metadata view, centered crop ratio presets and precise pixel inputs, shared pagination, and existing reference protection are supported. Crop still saves a separate copy. Ratio presets are not a drag-to-resize cropper. No schema changes or public access to private images. Browser coverage checks protected thumbnails, crop preset and disabled deletion. Profile name now updates on input to avoid a disabled save button swallowing the first click.
+
+### Distribution and advertisement UI refinement
+Social account overview counts are local configuration counts, not Meta connectivity checks. Account search and filters operate on the returned full account list. Social post metrics explicitly distinguish all prepared posts from current-page delivery counts. Shared platform badges, status pills, table paging, confirmation and campaign preview styles preserve existing delivery guards, token handling, IST schedules and consent gate. No provider calls, new analytics data, database changes or live AdSense preview are introduced.

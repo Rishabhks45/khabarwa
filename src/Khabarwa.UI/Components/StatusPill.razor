@@ -2,5 +2,5 @@
 @code{
  [Parameter,EditorRequired] public string Value{get;set;}="";
  private string Display=>Value switch{"PendingApproval"=>"Pending approval","UnderReview"=>"Under review",_=>Value};
- private string Tone=>Value switch{"Published" or "Active" or "Approved" or "Resolved"=>"green","PendingApproval" or "UnderReview" or "Scheduled"=>"amber","Rejected" or "Failed" or "Inactive"=>"red",_=>"neutral"};
+ private string Tone=>Value switch{"Published" or "Active" or "Approved" or "Resolved" or "Enabled"=>"green","PendingApproval" or "UnderReview" or "Scheduled" or "Unknown" or "Sending" or "ContainerReady" or "Consent required"=>"amber","Rejected" or "Failed" or "Inactive" or "Expired"=>"red",_=>"neutral"};
 }

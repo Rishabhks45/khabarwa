@@ -272,6 +272,7 @@ test('superadmin saves sponsor placement and public homepage renders only active
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Advertisements', exact: true }).click();
   await page.getByRole('button', { name: 'Edit placement' }).click();
+  await expect(page.getByRole('dialog',{name:'Edit advertisement'})).toBeVisible();
   await page.getByLabel('Enable placement').check();
   await page.getByLabel('Sponsor title').fill('Local sponsor');
   await page.getByLabel('Description', { exact: true }).fill('Sponsored details');
