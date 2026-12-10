@@ -36,6 +36,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<SocialAccount> SocialAccounts => Set<SocialAccount>();
     public DbSet<SocialPost> SocialPosts => Set<SocialPost>();
 
+    public DbSet<AdvertisementPlacement> AdvertisementPlacements => Set<AdvertisementPlacement>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -237,6 +239,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x=>x.ArticleId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<SocialAccount>().WithMany().HasForeignKey(x=>x.AccountId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<User>().WithMany().HasForeignKey(x=>x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<AdvertisementPlacement>(entity =>
+        {
+            entity.HasKey(x=>x.Key);
+            entity.Property(x=>x.Key).ValueGeneratedNever();
+            entity.Property(x=>x.Key).HasMaxLength(64).IsRequired();
+            entity.Property(x=>x.Mode).HasMaxLength(16).IsRequired();
+            entity.Property(x=>x.Title).HasMaxLength(160).IsRequired();
+            entity.Property(x=>x.Description).HasMaxLength(300).IsRequired();
+            entity.Property(x=>x.DestinationUrl).HasMaxLength(2048).IsRequired();
+            entity.Property(x=>x.AdUnitId).HasMaxLength(32).IsRequired();
+            entity.Property(x=>x.Version).IsConcurrencyToken();
         });
     }
 }

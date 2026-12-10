@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddHttpClient<MetaPublishingClient>(client=>{client.BaseAddress=new Uri("https://graph.facebook.com/");client.Timeout=TimeSpan.FromSeconds(25);})
             .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
         services.AddScoped<ISocialPublishingService,SocialPublishingService>();
+        services.AddScoped<IAdvertisementService,AdvertisementService>();
         return services;
     }
 }

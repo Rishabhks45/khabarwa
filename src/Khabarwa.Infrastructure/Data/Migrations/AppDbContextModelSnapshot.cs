@@ -390,5 +390,21 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasOne("Khabarwa.Domain.Entities.SocialAccount",null).WithMany().HasForeignKey("AccountId").OnDelete(DeleteBehavior.Restrict).IsRequired();
             b.HasOne("Khabarwa.Domain.Entities.User",null).WithMany().HasForeignKey("CreatedBy").OnDelete(DeleteBehavior.Restrict).IsRequired();
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.AdvertisementPlacement", b =>
+        {
+            b.Property<string>("Key").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+            b.Property<string>("Mode").IsRequired().HasMaxLength(16).HasColumnType("character varying(16)");
+            b.Property<bool>("Enabled").HasColumnType("boolean");
+            b.Property<string>("Title").IsRequired().HasMaxLength(160).HasColumnType("character varying(160)");
+            b.Property<string>("Description").IsRequired().HasMaxLength(300).HasColumnType("character varying(300)");
+            b.Property<string>("DestinationUrl").IsRequired().HasMaxLength(2048).HasColumnType("character varying(2048)");
+            b.Property<string>("AdUnitId").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
+            b.Property<DateTimeOffset?>("StartsAt").HasColumnType("timestamp with time zone");
+            b.Property<DateTimeOffset?>("EndsAt").HasColumnType("timestamp with time zone");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
+            b.Property<int>("Version").IsConcurrencyToken().HasColumnType("integer");
+            b.HasKey("Key");
+            b.ToTable("AdvertisementPlacements");
+        });
     }
 }

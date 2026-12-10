@@ -114,6 +114,12 @@ if (app.Environment.IsDevelopment())
 app.MapControllers();
 app.MapPublicSeo();
 if(app.Configuration.GetValue<bool>("Seo:HostWasm"))
+    app.MapGet("/ads.txt",(Khabarwa.Application.Services.IAdvertisementService ads)=>
+    {
+        var content=ads.AdsTxt();
+        return content is null?Results.NotFound():Results.Text(content,"text/plain; charset=utf-8");
+    }).AllowAnonymous();
+if(app.Configuration.GetValue<bool>("Seo:HostWasm"))
 {
     // Unknown API requests must never receive the SPA shell with HTTP 200.
     app.MapFallback("/api/{**path}",()=>Results.NotFound());
