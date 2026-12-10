@@ -41,7 +41,7 @@ public static class PublicSeoEndpoints
             var page=renderer.Feed("ताज़ा खबरें",renderer.Url("latest"),await service.ListAsync(null,null,null,false,1,20,ctx.RequestAborted));
             return await Html(ctx,page.Head,page.Body);
         }).AllowAnonymous();
-        app.MapGet("/robots.txt",()=>Results.Text("User-agent: *\nDisallow: /admin/\nDisallow: /editorial/\nDisallow: /backoffice/\nDisallow: /account/\nDisallow: /api/\nSitemap: "+renderer.Url("sitemap.xml")+"\nSitemap: "+renderer.Url("news-sitemap.xml")+"\n","text/plain; charset=utf-8")).AllowAnonymous();
+        app.MapGet("/robots.txt",()=>Results.Text("User-agent: *\nDisallow: /admin/\nDisallow: /editorial/\nDisallow: /backoffice/\nDisallow: /account/\nDisallow: /api/v1/admin/\nDisallow: /api/v1/editorial/\nDisallow: /api/v1/auth/\nDisallow: /api/v1/integration/\nSitemap: "+renderer.Url("sitemap.xml")+"\nSitemap: "+renderer.Url("news-sitemap.xml")+"\n","text/plain; charset=utf-8")).AllowAnonymous();
         app.MapGet("/sitemap.xml",async (IPublicNewsService service,CancellationToken ct)=>
         {
             var count=await service.SitemapCountAsync(ct);
