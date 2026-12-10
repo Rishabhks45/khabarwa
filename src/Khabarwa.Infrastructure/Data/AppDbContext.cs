@@ -33,6 +33,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<NewsDailyView> NewsDailyViews => Set<NewsDailyView>();
 
+    public DbSet<SocialAccount> SocialAccounts => Set<SocialAccount>();
+    public DbSet<SocialPost> SocialPosts => Set<SocialPost>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -208,6 +211,32 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasKey(x=>new {x.ArticleId,x.Day});
             entity.HasIndex(x=>x.Day);
             entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x=>x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<SocialAccount>(entity =>
+        {
+            entity.Property(x=>x.Platform).HasMaxLength(16).IsRequired();
+            entity.Property(x=>x.ExternalId).HasMaxLength(64).IsRequired();
+            entity.Property(x=>x.Name).HasMaxLength(120).IsRequired();
+            entity.Property(x=>x.EncryptedToken).HasMaxLength(8192).IsRequired();
+            entity.HasIndex(x=>new {x.Platform,x.ExternalId}).IsUnique();
+
+        });
+        model.Entity<SocialPost>(entity =>
+        {
+            entity.Property(x=>x.Status).HasMaxLength(24).IsRequired();
+            entity.Property(x=>x.Caption).HasMaxLength(2200).IsRequired();
+            entity.Property(x=>x.ArticleUrl).HasMaxLength(2048).IsRequired();
+            entity.Property(x=>x.ImageUrl).HasMaxLength(2048).IsRequired();
+            entity.Property(x=>x.ContainerId).HasMaxLength(128).IsRequired();
+            entity.Property(x=>x.ExternalPostId).HasMaxLength(128).IsRequired();
+            entity.Property(x=>x.ErrorCode).HasMaxLength(100).IsRequired();
+            entity.HasIndex(x=>new {x.ArticleId,x.AccountId}).IsUnique();
+            entity.HasIndex(x=>x.AccountId);
+            entity.HasIndex(x=>x.CreatedBy);
+            entity.HasIndex(x=>new {x.Status,x.UpdatedAt});
+            entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x=>x.ArticleId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<SocialAccount>().WithMany().HasForeignKey(x=>x.AccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<User>().WithMany().HasForeignKey(x=>x.CreatedBy).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

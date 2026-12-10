@@ -347,5 +347,48 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         {
             b.HasOne("Khabarwa.Domain.Entities.NewsArticle",null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.SocialAccount", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<string>("Platform").IsRequired().HasMaxLength(16).HasColumnType("character varying(16)");
+            b.Property<string>("ExternalId").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("EncryptedToken").IsRequired().HasMaxLength(8192).HasColumnType("character varying(8192)");
+            b.Property<bool>("IsActive").HasColumnType("boolean");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("Platform","ExternalId").IsUnique();
+            b.ToTable("SocialAccounts");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.SocialPost", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("ArticleId").HasColumnType("uuid");
+            b.Property<Guid>("AccountId").HasColumnType("uuid");
+            b.Property<Guid>("CreatedBy").HasColumnType("uuid");
+            b.Property<string>("Status").IsRequired().HasMaxLength(24).HasColumnType("character varying(24)");
+            b.Property<string>("Caption").IsRequired().HasMaxLength(2200).HasColumnType("character varying(2200)");
+            b.Property<string>("ArticleUrl").IsRequired().HasMaxLength(2048).HasColumnType("character varying(2048)");
+            b.Property<string>("ImageUrl").IsRequired().HasMaxLength(2048).HasColumnType("character varying(2048)");
+            b.Property<string>("ContainerId").IsRequired().HasMaxLength(128).HasColumnType("character varying(128)");
+            b.Property<string>("ExternalPostId").IsRequired().HasMaxLength(128).HasColumnType("character varying(128)");
+            b.Property<string>("ErrorCode").IsRequired().HasMaxLength(100).HasColumnType("character varying(100)");
+            b.Property<int>("Attempts").HasColumnType("integer");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
+            b.Property<DateTimeOffset?>("PublishedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("ArticleId","AccountId").IsUnique();
+            b.HasIndex("AccountId");
+            b.HasIndex("CreatedBy");
+            b.HasIndex("Status","UpdatedAt");
+            b.ToTable("SocialPosts");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.SocialPost", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.NewsArticle",null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            b.HasOne("Khabarwa.Domain.Entities.SocialAccount",null).WithMany().HasForeignKey("AccountId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            b.HasOne("Khabarwa.Domain.Entities.User",null).WithMany().HasForeignKey("CreatedBy").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
     }
 }

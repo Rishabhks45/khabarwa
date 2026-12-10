@@ -1,0 +1,12 @@
+using Khabarwa.Application.Contracts.Social;
+namespace Khabarwa.Application.Services;
+public interface ISocialPublishingService
+{
+    Task<IReadOnlyList<SocialAccountItem>> AccountsAsync(CancellationToken ct);
+    Task<SocialAccountItem?> AddAccountAsync(SocialAccountRequest request,CancellationToken ct);
+    Task<bool> RotateTokenAsync(Guid id,string token,CancellationToken ct);
+    Task<bool> DisableAccountAsync(Guid id,CancellationToken ct);
+    Task<SocialPostPage> PostsAsync(int page,CancellationToken ct);
+    Task<(SocialResult Result,SocialPostItem? Post)> CreatePostAsync(Guid actor,SocialPostRequest request,CancellationToken ct);
+    Task<(SocialResult Result,SocialPostItem? Post)> DeliverAsync(Guid id,CancellationToken ct);
+}

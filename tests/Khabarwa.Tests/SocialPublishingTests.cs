@@ -1,0 +1,101 @@
+using System.Net;
+using System.Security.Cryptography;
+using Khabarwa.Application.Contracts.Social;
+using Khabarwa.Domain.Entities;
+using Khabarwa.Domain.Enums;
+using Khabarwa.Infrastructure.Data;
+using Khabarwa.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Npgsql;
+using SkiaSharp;
+using Xunit;
+
+namespace Khabarwa.Tests;
+public sealed class SocialPublishingTests
+{
+    [Fact]
+    public void Encryption_roundtrip_and_account_binding()
+    {
+        var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{["Social:EncryptionKey"]=Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))}).Build();
+        var protector=new SocialTokenProtector(config);
+        var id=Guid.NewGuid();
+        var cipher=protector.Protect(id,"test-secret-token");
+        Assert.DoesNotContain("test-secret-token",cipher);
+        Assert.Equal("test-secret-token",protector.Unprotect(id,cipher));
+        Assert.NotEqual(cipher,protector.Protect(id,"test-secret-token"));
+        Assert.ThrowsAny<CryptographicException>(()=>protector.Unprotect(Guid.NewGuid(),cipher));
+    }
+
+    [Fact]
+    [Trait("Category","PostgreSql")]
+    public async Task Published_articles_support_guarded_social_delivery()
+    {
+        var connection=Environment.GetEnvironmentVariable("KHABARWA_TEST_POSTGRES");
+        Assert.False(string.IsNullOrWhiteSpace(connection));
+        var database=new NpgsqlConnectionStringBuilder(connection!){Database="social_"+Guid.NewGuid().ToString("N")};
+        await using var db=new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).Options);
+        var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
+            ["Social:EncryptionKey"]=Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+            ["Social:GraphVersion"]="v27.0",["Social:PublicUiOrigin"]="https://news.example.test/",
+            ["Social:PublicApiOrigin"]="https://api.example.test/"}).Build();
+        try
+        {
+            await db.Database.MigrateAsync();
+            Assert.False(db.Database.HasPendingModelChanges());
+            var user=new User{Email="social@example.test",NormalizedEmail="SOCIAL@EXAMPLE.TEST",DisplayName="Editor",Role=UserRole.SuperAdmin};
+            db.Users.Add(user);await db.SaveChangesAsync();
+            var category=await db.NewsCategories.FirstAsync();
+            using var bitmap=new SKBitmap(120,60);bitmap.Erase(SKColors.Blue);
+            using var image=SKImage.FromBitmap(bitmap);using var encoded=image.Encode(SKEncodedImageFormat.Webp,82);
+            var media=new MediaFile{OwnerId=user.Id,OriginalName="image.webp",AltText="Image",RightsNote="Owned",Content=encoded.ToArray(),Width=120,Height=60,CreatedAt=DateTimeOffset.UtcNow};
+            db.MediaFiles.Add(media);await db.SaveChangesAsync();
+            var article=new NewsArticle{AuthorId=user.Id,CategoryId=category.Id,Title="Test article",Slug="social-test",Summary="Summary",Content="Body",Fingerprint="social-test",Status=NewsStatus.Draft,CreatedAt=DateTimeOffset.UtcNow,UpdatedAt=DateTimeOffset.UtcNow,FeaturedMediaId=media.Id};
+            db.NewsArticles.Add(article);await db.SaveChangesAsync();
+            var handler=new MetaHandler();
+            using var http=new HttpClient(handler){BaseAddress=new Uri("https://graph.facebook.com/")};
+            var publicNews=new PublicNewsService(db,TimeProvider.System);
+            var service=new SocialPublishingService(db,publicNews,new SocialTokenProtector(config),new MetaPublishingClient(http,config),config,TimeProvider.System);
+            var fb=Assert.IsType<SocialAccountItem>(await service.AddAccountAsync(new("Facebook","123","Page","test-token"),default));
+            var ig=Assert.IsType<SocialAccountItem>(await service.AddAccountAsync(new("Instagram","456","Account","test-token"),default));
+            Assert.Null(await publicNews.SocialImageAsync(media.Id,default));
+            Assert.Equal(SocialResult.Invalid,(await service.CreatePostAsync(user.Id,new(article.Id,fb.Id),default)).Result);
+            article.Status=NewsStatus.Published;article.PublishedAt=DateTimeOffset.UtcNow;await db.SaveChangesAsync();
+            var jpeg=await publicNews.SocialImageAsync(media.Id,default);
+            Assert.NotNull(jpeg);Assert.Equal("image/jpeg",jpeg.ContentType);
+            using var decoded=SKBitmap.Decode(jpeg.Bytes);Assert.Equal(1080,decoded.Width);Assert.Equal(1080,decoded.Height);
+            var created=await service.CreatePostAsync(user.Id,new(article.Id,fb.Id),default);
+            Assert.Equal(SocialResult.Success,created.Result);
+            Assert.Equal(SocialResult.Conflict,(await service.CreatePostAsync(user.Id,new(article.Id,fb.Id),default)).Result);
+            var posted=await service.DeliverAsync(created.Post!.Id,default);
+            Assert.Equal("Published",posted.Post!.Status);
+            Assert.Equal(SocialResult.Conflict,(await service.DeliverAsync(created.Post.Id,default)).Result);
+            var instagram=await service.CreatePostAsync(user.Id,new(article.Id,ig.Id),default);
+            var container=await service.DeliverAsync(instagram.Post!.Id,default);
+            Assert.Equal("ContainerReady",container.Post!.Status);
+            var published=await service.DeliverAsync(instagram.Post.Id,default);
+            Assert.Equal("Published",published.Post!.Status);
+            Assert.Equal(4,handler.Calls);
+            Assert.Equal(2,(await service.PostsAsync(1,default)).Total);
+        }
+        finally{await db.Database.EnsureDeletedAsync();}
+    }
+    private sealed class MetaHandler:HttpMessageHandler
+    {
+        public int Calls{get;private set;}
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            Calls++;
+            Assert.Equal("Bearer",request.Headers.Authorization?.Scheme);
+            Assert.Equal("test-token",request.Headers.Authorization?.Parameter);
+            var path=request.RequestUri!.AbsolutePath;
+            var result=path switch{
+                "/v27.0/123/feed"=>"{\"id\":\"123_99\"}",
+                "/v27.0/456/media"=>"{\"id\":\"789\"}",
+                "/v27.0/789"=>"{\"status_code\":\"FINISHED\"}",
+                "/v27.0/456/media_publish"=>"{\"id\":\"999\"}",
+                _=>throw new InvalidOperationException(path)};
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(result)});
+        }
+    }
+}

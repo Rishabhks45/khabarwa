@@ -11,6 +11,7 @@ public interface IPublicNewsService
     Task<PublicNewsPage> TrendingAsync(int page,int pageSize,CancellationToken ct);
     Task<bool> RecordViewAsync(string slug,CancellationToken ct);
     Task<PublicArticle?> ArticleAsync(string slug, CancellationToken ct);
+    Task<MediaContent?> SocialImageAsync(Guid id,CancellationToken ct);
     Task<MediaContent?> ThumbnailAsync(Guid id,CancellationToken ct);
     Task<MediaContent?> MediaAsync(Guid id, CancellationToken ct);
 }

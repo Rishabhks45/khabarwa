@@ -77,6 +77,31 @@ public sealed class MediaService(AppDbContext db, TimeProvider clock) : IMediaSe
         return original is null?null:await CreateThumbnailAsync(original,ct);
     }
 
+    internal static async Task<MediaContent?> CreateSocialImageAsync(MediaContent original,CancellationToken ct)
+    {
+        await DecodeSlots.WaitAsync(ct);
+        try
+        {
+            using var bitmap=SKBitmap.Decode(original.Bytes);
+            if(bitmap is null||bitmap.Width<1||bitmap.Height<1||bitmap.Width>MaxDimension||bitmap.Height>MaxDimension
+                ||(long)bitmap.Width*bitmap.Height>MaxPixels)return null;
+            const int side=1080;
+            var scale=Math.Min((double)side/bitmap.Width,(double)side/bitmap.Height);
+            var width=(float)(bitmap.Width*scale);
+            var height=(float)(bitmap.Height*scale);
+            using var result=new SKBitmap(new SKImageInfo(side,side,SKColorType.Bgra8888,SKAlphaType.Opaque));
+            using(var canvas=new SKCanvas(result))
+            {
+                canvas.Clear(SKColors.White);
+                canvas.DrawBitmap(bitmap,new SKRect((side-width)/2,(side-height)/2,(side+width)/2,(side+height)/2));
+            }
+            using var image=SKImage.FromBitmap(result);
+            using var encoded=image.Encode(SKEncodedImageFormat.Jpeg,88);
+            return encoded is null?null:new MediaContent(encoded.ToArray(),"image/jpeg");
+        }
+        finally{DecodeSlots.Release();}
+    }
+
     internal static async Task<MediaContent?> CreateThumbnailAsync(MediaContent original,CancellationToken ct)
     {
         await DecodeSlots.WaitAsync(ct);

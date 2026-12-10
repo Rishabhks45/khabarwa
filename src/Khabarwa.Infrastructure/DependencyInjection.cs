@@ -39,6 +39,10 @@ public static class DependencyInjection
         services.AddScoped<NewsArticleService>();
         services.AddScoped<IIngestionAuditService, IngestionAuditService>();
         services.AddScoped<IPublicNewsService, PublicNewsService>();
+        services.AddSingleton<SocialTokenProtector>();
+        services.AddHttpClient<MetaPublishingClient>(client=>{client.BaseAddress=new Uri("https://graph.facebook.com/");client.Timeout=TimeSpan.FromSeconds(25);})
+            .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
+        services.AddScoped<ISocialPublishingService,SocialPublishingService>();
         return services;
     }
 }

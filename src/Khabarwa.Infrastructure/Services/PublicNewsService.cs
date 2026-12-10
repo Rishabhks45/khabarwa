@@ -131,6 +131,11 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         return new PublicArticle(card,article.Content,article.SeoTitle,article.SeoDescription,article.EventAt,article.UpdatedAt,
             credit,article.Tags,sources,related);
     }
+    public async Task<MediaContent?> SocialImageAsync(Guid id,CancellationToken ct)
+    {
+        var image=await MediaAsync(id,ct);
+        return image is null?null:await MediaService.CreateSocialImageAsync(image,ct);
+    }
     public async Task<MediaContent?> ThumbnailAsync(Guid id,CancellationToken ct)
     {
         var image=await MediaAsync(id,ct);
