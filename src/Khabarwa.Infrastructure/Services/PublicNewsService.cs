@@ -62,6 +62,19 @@ public sealed class PublicNewsService(AppDbContext db, TimeProvider clock) : IPu
         var rows=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
         return new PublicNewsPage(rows,total,page,pageSize);
     }
+    public async Task<PublicNewsPage> StateAsync(string slug,int page,int pageSize,CancellationToken ct)
+    {
+        page=Math.Clamp(page,1,100000);pageSize=Math.Clamp(pageSize,1,50);
+        var stateIds=db.States.Where(x=>x.IsActive && x.Slug==slug).Select(x=>x.Id);
+        var divisionIds=db.Divisions.Where(x=>x.IsActive && stateIds.Contains(x.StateId)).Select(x=>x.Id);
+        var districts=db.Districts.Where(x=>x.IsActive && divisionIds.Contains(x.DivisionId)).Select(x=>x.Id);
+        var query=Published().Where(x=>(x.DistrictId.HasValue && districts.Contains(x.DistrictId.Value))
+            || db.NewsArticleDistricts.Any(link=>link.ArticleId==x.Id && districts.Contains(link.DistrictId)));
+        var total=await query.CountAsync(ct);
+        var cards=await Cards(query.OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id).Skip((page-1)*pageSize).Take(pageSize)).ToListAsync(ct);
+        return new PublicNewsPage(cards,total,page,pageSize);
+    }
+
     public async Task<PublicNewsPage> TrendingAsync(int page,int pageSize,CancellationToken ct)
     {
         page=Math.Clamp(page,1,100000);pageSize=Math.Clamp(pageSize,1,50);

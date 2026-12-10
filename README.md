@@ -105,3 +105,5 @@ Published article pages offer WhatsApp, Facebook and copy-link sharing. Optional
 
 ### Trending news
 Article pages submit best-effort view events after rendering. PostgreSQL atomically increments anonymous IST-day aggregate counters. Trending ranks positive views across the last seven IST calendar days, only currently visible published articles. A per-IP 30/minute limiter and per-component suppression reduce accidental duplicate events; this is not unique readership or bot-proof analytics. No fake trending data is seeded.
+
+State feeds use published articles mapped to active primary or secondary districts in the selected state. Articles without district mapping are not assigned to a state implicitly. About and editorial-process pages are informational; publisher contact details, grievance mechanism, legal terms and privacy disclosures must be finalized before launch.

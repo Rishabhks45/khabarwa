@@ -22,6 +22,8 @@ public sealed class PublicNewsController(IPublicNewsService news) : ControllerBa
     public Task<PublicNewsPage> District(string slug,[FromQuery]int page=1,[FromQuery]int pageSize=20,CancellationToken ct=default)=>news.ListAsync(null,slug,null,false,page,pageSize,ct);
     [HttpGet("news/search")]
     public Task<PublicNewsPage> Search([FromQuery]string? q,[FromQuery]int page=1,[FromQuery]int pageSize=20,CancellationToken ct=default)=>news.ListAsync(null,null,q,false,page,pageSize,ct);
+    [HttpGet("news/state/{slug}")]
+    public Task<PublicNewsPage> State(string slug,[FromQuery]int page=1,[FromQuery]int pageSize=20,CancellationToken ct=default)=>news.StateAsync(slug,page,pageSize,ct);
     [HttpGet("news/trending")]
     public Task<PublicNewsPage> Trending([FromQuery]int page=1,[FromQuery]int pageSize=20,CancellationToken ct=default)=>news.TrendingAsync(page,pageSize,ct);
     [HttpPost("news/{slug}/view")]

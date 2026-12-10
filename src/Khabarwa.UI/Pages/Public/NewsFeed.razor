@@ -3,6 +3,7 @@
 @page "/trending"
 @page "/category/{Category}"
 @page "/district/{District}"
+@page "/state/{State}"
 @page "/search"
 @using Khabarwa.Application.Contracts.News
 @inject ApiClient Api
@@ -21,6 +22,7 @@ else if(data is not null)
 @code {
     [Parameter]public string? Category{get;set;}
     [Parameter]public string? District{get;set;}
+    [Parameter]public string? State{get;set;}
     [SupplyParameterFromQuery(Name="q")]public string? Query{get;set;}
     private readonly CancellationTokenSource stop=new();
     private PublicNewsPage? data;
@@ -35,6 +37,7 @@ else if(data is not null)
         else if(route=="trending"){heading="चर्चित खबरें";path="api/v1/news/trending";}
         else if(route=="search"){heading="खोज: "+(Query??"");path="api/v1/news/search?q="+Uri.EscapeDataString(Query??"");}
         else if(route.StartsWith("category/") && Category is not null){heading="श्रेणी की खबरें";path="api/v1/news/category/"+Uri.EscapeDataString(Category);}
+        else if(route.StartsWith("state/") && State is not null){heading="राज्य की खबरें";path="api/v1/news/state/"+Uri.EscapeDataString(State);}
         else if(route.StartsWith("district/") && District is not null){heading="जिले की खबरें";path="api/v1/news/district/"+Uri.EscapeDataString(District);}
         else{heading="ताज़ा खबरें";path="api/v1/news/latest";}
         await LoadAsync();

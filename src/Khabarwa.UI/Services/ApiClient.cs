@@ -38,6 +38,8 @@ public sealed class ApiClient(HttpClient httpClient)
     }
     public async Task<List<CategoryItem>> GetPublicCategoriesAsync(CancellationToken ct) =>
         await httpClient.GetFromJsonAsync("api/v1/masters/categories", ApiJsonContext.Default.ListCategoryItem, ct) ?? [];
+    public async Task<List<RegionItem>> GetPublicStatesAsync(CancellationToken ct) =>
+        await httpClient.GetFromJsonAsync("api/v1/masters/regions/State",ApiJsonContext.Default.ListRegionItem,ct) ?? [];
     public async Task<List<RegionItem>> GetPublicDistrictsAsync(CancellationToken ct) =>
         await httpClient.GetFromJsonAsync("api/v1/masters/regions/District", ApiJsonContext.Default.ListRegionItem, ct) ?? [];
 
