@@ -1,0 +1,84 @@
+@page "/admin/categories"
+@layout EditorialLayout
+@attribute [Authorize(Roles = "SuperAdmin")]
+@using Khabarwa.Application.Contracts.Masters
+@inject EditorialApiClient Api
+@implements IDisposable
+
+<PageTitle>News Categories | Khabarwa</PageTitle>
+<div class="flex flex-wrap items-center justify-between gap-4">
+    <div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Master data</p><h1 class="mt-1 text-2xl font-bold">News categories</h1><p class="mt-1 text-sm text-slate-600">Manage editorial categories and navigation order.</p></div>
+    <button disabled="@busy" @onclick="OpenNew" class="rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">+ Add category</button>
+</div>
+<div class="mt-5 flex flex-wrap gap-2">
+    <input aria-label="Search categories" @bind="search" @bind:event="oninput" placeholder="Search name or slug" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+    <select aria-label="Category status" @bind="status" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+</div>
+@if (message is not null) { <p role="status" class="mt-4 rounded-lg border bg-white p-3 text-sm">@message</p> }
+@if (editing)
+{
+    <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5">
+        <h2 class="text-lg font-semibold">@(editId.HasValue ? "Edit category" : "Add category")</h2>
+        <EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-4 space-y-4">
+            <DataAnnotationsValidator />
+            <RegionFields Model="@form" />
+            <label class="block max-w-xs text-sm font-medium">Sort order<InputNumber @bind-Value="form.SortOrder" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
+            <ValidationSummary class="text-sm text-red-700" />
+            <div class="flex gap-2"><button type="submit" disabled="@busy" class="rounded-lg bg-red-700 px-4 py-2 text-sm text-white">Save</button><button type="button" disabled="@busy" @onclick="CloseEditor" class="rounded-lg border px-4 py-2 text-sm">Cancel</button></div>
+        </EditForm>
+    </section>
+}
+<section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table class="w-full text-left text-sm">
+        <thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-4">Order</th><th class="p-4">English name</th><th class="p-4">Hindi name</th><th class="p-4">Slug</th><th class="p-4">Status</th><th class="p-4">Action</th></tr></thead>
+        <tbody>
+            @if (busy && rows.Count == 0) { @for (var i = 0; i < 5; i++) { <tr class="border-t"><td colspan="6" class="p-4"><div class="h-5 animate-pulse rounded bg-slate-100"></div></td></tr> } }
+            else if (!Filtered.Any()) { <tr><td colspan="6" class="p-8 text-center text-slate-500">No categories found.</td></tr> }
+            else
+            {
+                @foreach (var row in Filtered)
+                {
+                    <tr @key="row.Id" class="border-t border-slate-100 hover:bg-slate-50"><td class="p-4 text-slate-500">@row.SortOrder</td><td class="p-4 font-medium">@row.Name</td><td class="p-4">@row.NameHindi</td><td class="p-4 text-slate-500">@row.Slug</td><td class="p-4"><span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs">@(row.IsActive ? "Active" : "Inactive")</span></td><td class="p-4"><button disabled="@busy" @onclick="() => OpenEdit(row)" class="font-medium text-red-700">Edit</button></td></tr>
+                }
+            }
+        </tbody>
+    </table>
+    <div class="border-t p-4 text-xs text-slate-500">@Filtered.Count() of @rows.Count records</div>
+</section>
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private List<CategoryItem> rows = [];
+    private MasterFormModel form = new();
+    private string search = "", status = "all";
+    private string? message;
+    private Guid? editId;
+    private bool busy, editing;
+    private IEnumerable<CategoryItem> Filtered => rows.Where(x => (status == "all" || x.IsActive == (status == "active")) &&
+        (string.IsNullOrWhiteSpace(search) || x.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) || x.NameHindi.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) || x.Slug.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)));
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        busy = true;
+        try { rows = await Api.ListCategoriesAsync(stop.Token); }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException) { message = "Could not load categories."; }
+        finally { busy = false; }
+    }
+    private void OpenNew() { editId = null; form = new() { SortOrder = rows.Count == 0 ? 1 : Math.Min(10000, rows.Max(x => x.SortOrder) + 1) }; editing = true; message = null; }
+    private void OpenEdit(CategoryItem row) { editId = row.Id; form = new() { Name = row.Name, NameHindi = row.NameHindi, Slug = row.Slug, IsActive = row.IsActive, SortOrder = row.SortOrder }; editing = true; message = null; }
+    private void CloseEditor() { editId = null; editing = false; form = new(); }
+    private async Task SaveAsync()
+    {
+        if (busy) return;
+        busy = true; message = null;
+        try
+        {
+            await Api.SaveCategoryAsync(editId, new(form.Name.Trim(), form.NameHindi.Trim(), form.Slug, form.IsActive, form.SortOrder), stop.Token);
+            CloseEditor(); message = "Category saved successfully."; await LoadAsync();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict) { message = "This category slug already exists."; }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException) { message = "Could not save category."; }
+        finally { busy = false; }
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

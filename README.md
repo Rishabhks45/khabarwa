@@ -63,3 +63,6 @@ Configure SMTP STARTTLS via server-only Email__SmtpHost, Email__SmtpPort (defaul
 
 ### Region and category masters
 Run the existing --migrate command to add States, Divisions, Districts, Subdivisions, Blocks, Localities and NewsCategories. The migration seeds Bihar with 9 divisions and 38 districts, sourced from https://bvm.bihar.gov.in/district/, plus 14 editorial categories. Lower levels are schema-ready but not seeded. Public reads: /api/v1/masters/regions/{level}?parentId=... and /api/v1/masters/categories. SuperAdmin CRUD (create/update and deactivate, no hard deletes) under /api/v1/admin/masters. Region levels: State, Division, District, Subdivision, Block, Locality. Slugs are unique within parent scopes; seeded names are English/Hindi. Existing region parent changes are rejected to protect links. Public lists omit inactive records and their descendants. Admin UI follows in the next increment.
+
+### Master data admin UI
+SuperAdmin routes `/admin/regions` and `/admin/categories` provide search, status filtering, create/edit and activation controls. Region navigation uses dependent parent selectors for all six levels. Records are deactivated rather than deleted. Lower-level Bihar seed records are not included in this increment.

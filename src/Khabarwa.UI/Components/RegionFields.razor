@@ -1,0 +1,9 @@
+<div class="grid gap-4 sm:grid-cols-2">
+    <label class="block text-sm font-medium">English name<InputText @bind-Value="Model.Name" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
+    <label class="block text-sm font-medium">Hindi name<InputText lang="hi" @bind-Value="Model.NameHindi" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
+    <label class="block text-sm font-medium">Slug<InputText @bind-Value="Model.Slug" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
+    <label class="flex items-center gap-2 self-end pb-3 text-sm"><InputCheckbox @bind-Value="Model.IsActive" /> Active</label>
+</div>
+@code {
+    [Parameter, EditorRequired] public MasterFormModel Model { get; set; } = default!;
+}

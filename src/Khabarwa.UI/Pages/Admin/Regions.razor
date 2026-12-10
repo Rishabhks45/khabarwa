@@ -1,0 +1,151 @@
+@page "/admin/regions"
+@layout EditorialLayout
+@attribute [Authorize(Roles = "SuperAdmin")]
+@using Khabarwa.Application.Contracts.Masters
+@inject EditorialApiClient Api
+@implements IDisposable
+
+<PageTitle>Regions | Khabarwa</PageTitle>
+<div class="flex flex-wrap items-center justify-between gap-4">
+    <div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Master data</p><h1 class="mt-1 text-2xl font-bold text-slate-900">Regions</h1><p class="mt-1 text-sm text-slate-600">Manage the geographic hierarchy and Hindi names.</p></div>
+    <button disabled="@(busy || !CanAdd)" @onclick="OpenNew" class="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add @level</button>
+</div>
+<div class="mt-6 rounded-xl border border-slate-200 bg-white p-4">
+    <div class="flex flex-wrap gap-2" aria-label="Region levels">
+        @foreach (var item in Levels)
+        {
+            <button type="button" disabled="@busy" @onclick="() => ChangeLevelAsync(item)" aria-pressed="@(level == item)" class="@LevelClass(item)">@item</button>
+        }
+    </div>
+    @if (level != RegionLevel.State)
+    {
+        <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            @for (var i = 0; i < (int)level; i++)
+            {
+                var index = i;
+                <label class="block text-xs font-semibold text-slate-600">@Levels[index]
+                    <select aria-label="@Levels[index].ToString()" value="@SelectedValue(index)" @onchange="e => ChangeParentAsync(index, e.Value?.ToString())" disabled="@(busy || (index > 0 && selected[index - 1] is null))" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal disabled:bg-slate-100">
+                        <option value="">Select @Levels[index]</option>
+                        @foreach (var parent in options[index]) { <option value="@parent.Id">@parent.Name — @parent.NameHindi@(!parent.IsActive ? " (inactive)" : "")</option> }
+                    </select>
+                </label>
+            }
+        </div>
+    }
+    <div class="mt-4 flex flex-wrap gap-2">
+        <input aria-label="Search regions" placeholder="Search name or slug" @bind="search" @bind:event="oninput" class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <select aria-label="Region status" @bind="status" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+    </div>
+</div>
+@if (message is not null) { <p role="status" class="mt-4 rounded-lg border border-slate-200 bg-white p-3 text-sm">@message</p> }
+@if (editing)
+{
+    <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5">
+        <h2 class="text-lg font-semibold">@(editId.HasValue ? "Edit" : "Add") @level</h2>
+        @if (level != RegionLevel.State) { <p class="mt-1 text-xs text-slate-500">Parent: @ParentName</p> }
+        <EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-4 space-y-4">
+            <DataAnnotationsValidator />
+            <RegionFields Model="@form" />
+            <ValidationSummary class="text-sm text-red-700" />
+            <div class="flex gap-2">
+                <button type="submit" disabled="@busy" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Save</button>
+                <button type="button" disabled="@busy" @onclick="CloseEditor" class="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+            </div>
+        </EditForm>
+    </section>
+}
+<section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table class="w-full text-left text-sm">
+        <thead class="bg-slate-100 text-xs font-semibold uppercase text-slate-600"><tr><th class="p-4">English name</th><th class="p-4">Hindi name</th><th class="p-4">Slug</th><th class="p-4">Status</th><th class="p-4">Action</th></tr></thead>
+        <tbody>
+            @if (busy && rows.Count == 0)
+            {
+                @for (var i = 0; i < 5; i++) { <tr class="border-t"><td colspan="5" class="p-4"><div class="h-5 animate-pulse rounded bg-slate-100"></div></td></tr> }
+            }
+            else if (!CanAdd) { <tr><td colspan="5" class="p-8 text-center text-slate-500">Select the parent hierarchy to view records.</td></tr> }
+            else if (!Filtered.Any()) { <tr><td colspan="5" class="p-8 text-center text-slate-500">No regions found.</td></tr> }
+            else
+            {
+                @foreach (var row in Filtered)
+                {
+                    <tr @key="row.Id" class="border-t border-slate-100 hover:bg-slate-50"><td class="p-4 font-medium">@row.Name</td><td class="p-4">@row.NameHindi</td><td class="p-4 text-slate-500">@row.Slug</td><td class="p-4"><span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs">@(row.IsActive ? "Active" : "Inactive")</span></td><td class="p-4"><button disabled="@busy" @onclick="() => OpenEdit(row)" class="font-medium text-red-700">Edit</button></td></tr>
+                }
+            }
+        </tbody>
+    </table>
+    <div class="border-t border-slate-100 p-4 text-xs text-slate-500">@Filtered.Count() of @rows.Count records</div>
+</section>
+
+@code {
+    private static readonly RegionLevel[] Levels = Enum.GetValues<RegionLevel>();
+    private readonly CancellationTokenSource stop = new();
+    private readonly Guid?[] selected = new Guid?[5];
+    private readonly List<RegionItem>[] options = Enumerable.Range(0, 5).Select(_ => new List<RegionItem>()).ToArray();
+    private RegionLevel level = RegionLevel.State;
+    private List<RegionItem> rows = [];
+    private string search = "", status = "all";
+    private string? message;
+    private bool busy, editing;
+    private Guid? editId;
+    private MasterFormModel form = new();
+    private bool CanAdd => level == RegionLevel.State || selected[(int)level - 1].HasValue;
+    private Guid? ParentId => level == RegionLevel.State ? null : selected[(int)level - 1];
+    private string ParentName => level == RegionLevel.State ? "" : options[(int)level - 1].FirstOrDefault(x => x.Id == ParentId)?.Name ?? "";
+    private IEnumerable<RegionItem> Filtered => rows.Where(x =>
+        (status == "all" || x.IsActive == (status == "active")) &&
+        (string.IsNullOrWhiteSpace(search) || x.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+         x.NameHindi.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) || x.Slug.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private string SelectedValue(int index) => selected[index]?.ToString() ?? "";
+    private string LevelClass(RegionLevel item) => "rounded-lg px-3 py-2 text-sm font-medium " + (item == level ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200");
+    private async Task ChangeLevelAsync(RegionLevel value)
+    {
+        if (busy) return;
+        level = value; CloseEditor(); message = null; search = ""; rows = [];
+        await LoadAsync();
+    }
+    private async Task ChangeParentAsync(int index, string? value)
+    {
+        if (busy) return;
+        selected[index] = Guid.TryParse(value, out var id) ? id : null;
+        for (var i = index + 1; i < selected.Length; i++) { selected[i] = null; options[i].Clear(); }
+        CloseEditor(); message = null; rows = [];
+        await LoadAsync();
+    }
+    private async Task LoadAsync()
+    {
+        busy = true;
+        try
+        {
+            for (var i = 0; i < (int)level; i++)
+            {
+                if (i > 0 && selected[i - 1] is null) { options[i].Clear(); selected[i] = null; continue; }
+                options[i] = await Api.ListRegionsAsync(Levels[i], i == 0 ? null : selected[i - 1], stop.Token);
+                if (!options[i].Any(x => x.Id == selected[i])) selected[i] = null;
+            }
+            rows = CanAdd ? await Api.ListRegionsAsync(level, ParentId, stop.Token) : [];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException) { message = "Could not load region data. Try selecting the level again."; }
+        finally { busy = false; }
+    }
+    private void OpenNew() { editId = null; form = new(); editing = true; message = null; }
+    private void OpenEdit(RegionItem row) { editId = row.Id; form = new() { Name = row.Name, NameHindi = row.NameHindi, Slug = row.Slug, IsActive = row.IsActive }; editing = true; message = null; }
+    private void CloseEditor() { editing = false; editId = null; form = new(); }
+    private async Task SaveAsync()
+    {
+        if (busy || !CanAdd) return;
+        busy = true; message = null;
+        try
+        {
+            await Api.SaveRegionAsync(level, editId, new(ParentId, form.Name.Trim(), form.NameHindi.Trim(), form.Slug, form.IsActive), stop.Token);
+            CloseEditor();
+            message = "Region saved successfully.";
+            await LoadAsync();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict) { message = "This slug already exists under the selected parent."; }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException) { message = "Could not save region."; }
+        finally { busy = false; }
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

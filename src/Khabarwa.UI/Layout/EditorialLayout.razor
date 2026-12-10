@@ -11,6 +11,8 @@
             <AuthorizeView Roles="SuperAdmin">
                 <a href="admin/dashboard" class="block rounded-lg bg-slate-800 px-3 py-2 text-sm">Admin dashboard</a>
                 <a href="admin/users" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800">Staff users</a>
+                <NavLink href="admin/regions" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800" ActiveClass="bg-slate-800">Regions</NavLink>
+                <NavLink href="admin/categories" class="block rounded-lg px-3 py-2 text-sm hover:bg-slate-800" ActiveClass="bg-slate-800">News categories</NavLink>
             </AuthorizeView>
             <AuthorizeView Roles="BackOfficeUser">
                 <a href="backoffice/dashboard" class="block rounded-lg bg-slate-800 px-3 py-2 text-sm">Backoffice dashboard</a>

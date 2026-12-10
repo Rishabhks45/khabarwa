@@ -41,3 +41,51 @@ test('backoffice session restores on reload and cannot access admin routes', asy
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test('superadmin manages categories and navigates dependent region selectors', async ({ page }) => {
+  const id = '00000000-0000-4000-1000-000000000001';
+  const divisionId = '00000000-0000-4000-2000-000000000001';
+  const session = {
+    accessToken: 'test-admin-access', refreshToken: 'test-admin-refresh',
+    accessTokenExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    user: { id: 'a12b34c5-1234-4321-9876-123456789abc', email: 'admin@example.test', displayName: 'Admin', role: 'SuperAdmin' }
+  };
+  await page.route('**/api/v1/auth/login', route => route.fulfill({ json: session }));
+  await page.route('**/api/v1/auth/refresh', route => route.fulfill({ json: session }));
+  let categories = [{ id: '00000000-0000-4000-7000-000000000001', name: 'Politics', nameHindi: 'राजनीति', slug: 'politics', isActive: true, sortOrder: 1 }];
+  await page.route('**/api/v1/admin/masters/categories', async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      categories.push({ id: '00000000-0000-4000-7000-000000000002', ...body });
+      await route.fulfill({ status: 201, json: categories.at(-1) });
+    } else await route.fulfill({ json: categories });
+  });
+  await page.route('**/api/v1/admin/masters/regions/**', route => {
+    const url = new URL(route.request().url());
+    const level = url.pathname.split('/').at(-1);
+    const region = (id: string, parentId: string | null, name: string, nameHindi: string, slug: string) => ({ id, parentId, name, nameHindi, slug, isActive: true });
+    const result = level === 'State' ? [region(id, null, 'Bihar', 'बिहार', 'bihar')]
+      : level === 'Division' && url.searchParams.get('parentId') === id ? [region(divisionId, id, 'Patna', 'पटना', 'patna')]
+      : level === 'District' && url.searchParams.get('parentId') === divisionId ? [region('00000000-0000-4000-3000-000000000001', divisionId, 'Nalanda', 'नालंदा', 'nalanda')] : [];
+    return route.fulfill({ json: result });
+  });
+  await page.goto('/login');
+  await page.getByLabel('Email address').fill('admin@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/admin\/dashboard$/);
+  await page.getByRole('link', { name: 'News categories' }).click();
+  await expect(page.getByRole('cell', { name: 'Politics', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add category' }).click();
+  await page.getByLabel('English name').fill('Science');
+  await page.getByLabel('Hindi name').fill('विज्ञान');
+  await page.getByLabel('Slug', { exact: true }).fill('science');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Science', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Regions', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Bihar', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'District', exact: true }).click();
+  await page.getByLabel('State', { exact: true }).selectOption(id);
+  await page.getByLabel('Division', { exact: true }).selectOption(divisionId);
+  await expect(page.getByRole('cell', { name: 'Nalanda', exact: true })).toBeVisible();
+});

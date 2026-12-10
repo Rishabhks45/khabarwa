@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Khabarwa.Application.Contracts;
 using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.Masters;
 
 namespace Khabarwa.UI.Services;
 
@@ -43,4 +44,8 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(ChangePasswordRequest))]
 [JsonSerializable(typeof(ForgotPasswordRequest))]
 [JsonSerializable(typeof(CompletePasswordResetRequest))]
+[JsonSerializable(typeof(List<RegionItem>))]
+[JsonSerializable(typeof(List<CategoryItem>))]
+[JsonSerializable(typeof(RegionRequest))]
+[JsonSerializable(typeof(CategoryRequest))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

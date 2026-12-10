@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json.Serialization.Metadata;
 using System.Net.Http.Json;
 using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.UI.Auth;
 
 namespace Khabarwa.UI.Services;
@@ -38,6 +39,30 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         SendAsync(HttpMethod.Post, $"api/v1/admin/users/{id}/reset-password", value, ApiJsonContext.Default.ResetStaffPasswordRequest, ct);
     public Task ChangePasswordAsync(ChangePasswordRequest value, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/v1/account/change-password", value, ApiJsonContext.Default.ChangePasswordRequest, ct);
+
+    public async Task<List<RegionItem>> ListRegionsAsync(RegionLevel level, Guid? parentId = null, CancellationToken ct = default)
+    {
+        var path = $"api/v1/admin/masters/regions/{level}" + (parentId.HasValue ? $"?parentId={parentId}" : "");
+        using var request = await RequestAsync(HttpMethod.Get, path, ct);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.ListRegionItem, ct) ?? [];
+    }
+    public async Task<List<CategoryItem>> ListCategoriesAsync(CancellationToken ct = default)
+    {
+        using var request = await RequestAsync(HttpMethod.Get, "api/v1/admin/masters/categories", ct);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.ListCategoryItem, ct) ?? [];
+    }
+    public Task SaveRegionAsync(RegionLevel level, Guid? id, RegionRequest value, CancellationToken ct = default) =>
+        SendAsync(id.HasValue ? HttpMethod.Put : HttpMethod.Post,
+            $"api/v1/admin/masters/regions/{level}" + (id.HasValue ? $"/{id}" : ""),
+            value, ApiJsonContext.Default.RegionRequest, ct);
+    public Task SaveCategoryAsync(Guid? id, CategoryRequest value, CancellationToken ct = default) =>
+        SendAsync(id.HasValue ? HttpMethod.Put : HttpMethod.Post,
+            "api/v1/admin/masters/categories" + (id.HasValue ? $"/{id}" : ""),
+            value, ApiJsonContext.Default.CategoryRequest, ct);
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {
