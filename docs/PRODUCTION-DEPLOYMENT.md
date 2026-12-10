@@ -1,0 +1,33 @@
+# Khabarwa production deployment
+
+## Supported topology
+The CI artifact **khabarwa-deployment** contains the framework-dependent .NET 10 API and the published Blazor WASM assets in its wwwroot. Recommended: same HTTPS origin, PostgreSQL external to the app, and an IIS/ASP.NET Core Module or Kestrel reverse-proxy host. The generated web.config is for IIS. Do not upload the repository or development settings as the web root. Runtime and hosting bundle must support .NET 10. Keep access credentials outside the package.
+
+## Required server-only settings
+- ASPNETCORE_ENVIRONMENT=Production
+- ConnectionStrings__DefaultConnection: production PostgreSQL connection (TLS and provider-specific CA validation).
+- Jwt__SigningKey: base64 of at least 32 cryptographically random bytes; stable across restarts and replicas. Never commit it. Rotation invalidates existing sessions.
+- AllowedHosts: actual hostname(s), not wildcard, as supplied by the hosting configuration.
+- Seo__HostWasm=true
+- Seo__PublicOrigin: actual canonical HTTPS origin without path, query or fragment.
+- Seo__PublisherName: actual publisher name.
+- Cors__AllowedOrigins: leave empty for same-origin hosting. Separate UI requires exact HTTPS origin without trailing slash and its matching public ApiBaseUrl.
+- Security__TrustedProxies__0: actual immediate reverse-proxy IP only when explicit forwarded header processing is necessary. The proxy must overwrite incoming forwarded headers. One hop is accepted; configure multi-hop topology separately. Never trust arbitrary proxies or client-supplied X-Forwarded-* headers. IIS integration may already supply forwarded headers; avoid double configuration.
+- Optional provider settings are documented in README (SMTP, Social, Advertising, Grievances). Keep disabled until configured and verified. Credentials must never be in WASM appsettings.
+
+## Deploy in staging first
+1. Download the successful CI deployment artifact and unpack to a separate staging directory. Keep the existing deployment intact.
+2. Configure secrets and environment on the server. Back up the target database before schema changes.
+3. With the intended environment and connection settings run: dotnet Khabarwa.Api.dll --migrate
+4. For a new database only, set BootstrapAdmin__Email, BootstrapAdmin__DisplayName, BootstrapAdmin__Password and run: dotnet Khabarwa.Api.dll --bootstrap-admin. Remove bootstrap password from runtime environment after provisioning. Do not use demo credentials.
+5. Start the app or configure the IIS site to the unpacked directory. Terminate TLS at the trusted hosting layer and reject/redirect plain HTTP at that boundary. HSTS is emitted for production HTTPS requests.
+6. Check HTTPS /health/live (200) and /health/ready (200). Readiness currently confirms DB connectivity, not migration version; migration success must be checked separately.
+7. Test homepage, article, category, district, login, role restrictions, news submission and approval, sitemap.xml, robots.txt, media delivery, password recovery, and grievance settings. Verify API unknown routes return 404.
+8. Inspect security headers on the initial HTML and unauthorized/private API responses. Ensure private routes are never cached by CDN. Only enable CDN caching for deliberately public assets.
+9. Promote the tested package. Save a rollback copy and a database backup; rollback of the app does not automatically roll back schema changes.
+
+## Security boundary
+Production refuses to start with missing DB configuration or invalid JWT config. Baseline CSP restricts base, object, framing and form actions; it is not a full script-src policy. Tightening script/connect/frame directives requires a real staging WASM and consent-provider audit. No blanket unsafe-eval policy is added. Private routes receive no-store and no-referrer. Edge TLS, trusted proxy/host configuration, secrets rotation, restricted DB permissions, backup/restore, operational logging and live security testing remain deployment responsibilities. Rate limiting is process-local; shared/distributed quotas require separate infrastructure.
+
+## Release acceptance
+No live server or domain is provisioned by CI. Do not enable real AI news submissions, social delivery, ads or grievances until the applicable production checks, editorial/legal review, and credentials are completed.

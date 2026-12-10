@@ -76,6 +76,43 @@ public sealed class HealthTests
         Assert.Equal("ready", (await response.Content.ReadFromJsonAsync<HealthResponse>())?.Status);
     }
 
+    [Theory]
+    [InlineData("/health/live",false)]
+    [InlineData("/api/v1/admin/users",true)]
+    [InlineData("/api/v1/integration/regions",true)]
+    [InlineData("/api/v1/grievances/availability",true)]
+    public async Task Security_headers_cover_public_and_private_responses(string path,bool privateRoute)
+    {
+        await using var app=CreateApp(null);
+        using var client=app.CreateClient();
+        using var response=await client.GetAsync(path);
+        Assert.Equal("nosniff",Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("DENY",Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+        Assert.Contains("frame-ancestors 'none'",Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+        if(privateRoute)
+        {
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            Assert.Equal("no-referrer",Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+            Assert.Equal("noindex, nofollow",Assert.Single(response.Headers.GetValues("X-Robots-Tag")));
+        }
+    }
+
+    [Fact]
+    public void Production_rejects_missing_database()
+    {
+        using var app=CreateApp(null,"Production");
+        var error=Assert.ThrowsAny<Exception>(()=>app.CreateClient());
+        Assert.Contains("Production requires ConnectionStrings:DefaultConnection",error.ToString());
+    }
+
+    [Fact]
+    public void Production_rejects_missing_signing_key()
+    {
+        using var app=CreateApp("Host=localhost;Database=test;Username=test;Password=test","Production");
+        var error=Assert.ThrowsAny<Exception>(()=>app.CreateClient());
+        Assert.Contains("Production requires a valid JWT configuration",error.ToString());
+    }
+
     private static void RequireTestPostgres(string? connection)
     {
         if (string.IsNullOrWhiteSpace(connection))

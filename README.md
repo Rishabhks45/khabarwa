@@ -191,3 +191,6 @@ Public `/grievances` submits complaints only when the existing availability endp
 
 ### External automation readiness
 The integration contract now supports active State/Division/District/Subdivision/Block discovery with explicit parent IDs, preserving the existing district endpoint. The OpenAPI schema and PostgreSQL integration test cover child discovery and inactive ancestor exclusion. See [AI news automation operating contract](docs/AI-NEWS-AUTOMATION.md) for proposed hourly workflow, source verification, deduplication, safe credential handling and retry/reporting rules. No scheduler is active and no news was submitted to a live system. Deployment, real HTTPS API URL and secure runner credentials are prerequisites. No new migration.
+
+### Production readiness
+See [production deployment guide](docs/PRODUCTION-DEPLOYMENT.md). CI now publishes a combined API/WASM deployment artifact; production checks require a database connection and valid JWT configuration, validate HTTPS CORS origins, add baseline security and private-response headers, and support explicitly configured trusted proxy IPs. TLS termination, strict script CSP, provider credentials and production deployment verification remain separate. No new database migration.

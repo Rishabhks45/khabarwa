@@ -49,3 +49,19 @@ jobs:
           retention-days: 7
       - run: dotnet publish src/Khabarwa.UI -c Release --no-restore -o artifacts/ui
       - run: test -s artifacts/ui/wwwroot/css/site.css
+      - name: Publish combined API and WASM deployment
+        run: |
+          dotnet publish src/Khabarwa.Api -c Release --no-restore -o artifacts/deploy
+          mkdir -p artifacts/deploy/wwwroot
+          cp -a artifacts/ui/wwwroot/. artifacts/deploy/wwwroot/
+          test -s artifacts/deploy/Khabarwa.Api.dll
+          test -s artifacts/deploy/wwwroot/index.html
+          test -s artifacts/deploy/wwwroot/css/site.css
+          test -d artifacts/deploy/wwwroot/_framework
+          test -s artifacts/deploy/web.config
+      - uses: actions/upload-artifact@v4
+        with:
+          name: khabarwa-deployment
+          path: artifacts/deploy
+          if-no-files-found: error
+          retention-days: 14

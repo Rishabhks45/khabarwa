@@ -2,6 +2,8 @@ using System.Threading.RateLimiting;
 using Khabarwa.Infrastructure;
 using Khabarwa.Api.Auth;
 using Khabarwa.Api.Seo;
+using Khabarwa.Api.Security;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Authentication;
 using Khabarwa.Infrastructure.Auth;
 using Khabarwa.Infrastructure.Data;
@@ -14,6 +16,7 @@ var maintenance = args.Where(x => x is "--migrate" or "--bootstrap-admin").ToArr
 if (maintenance.Length > 1)
     throw new InvalidOperationException("Run one maintenance command at a time.");
 var builder = WebApplication.CreateBuilder(args.Except(maintenance).ToArray());
+builder.Services.AddProductionSecurity(builder.Configuration);
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -106,6 +109,11 @@ if (maintenance.Length == 1)
     }
     return;
 }
+app.ValidateProductionConfiguration();
+if(app.Configuration.GetSection("Security:TrustedProxies").Get<string[]>() is {Length:>0})
+    app.UseForwardedHeaders();
+if(app.Environment.IsProduction())app.UseHsts();
+app.UseSecurityHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 if(app.Configuration.GetValue<bool>("Seo:HostWasm"))
