@@ -20,8 +20,17 @@
       <_UiPublishDir>$(MSBuildProjectDirectory)/obj/khabarwa-ui-publish/$(Configuration)</_UiPublishDir>
     </PropertyGroup>
     <RemoveDir Directories="$(_UiPublishDir)" />
-    <Exec Command="dotnet publish &quot;$(_UiProject)&quot; -c &quot;$(Configuration)&quot; -o &quot;$(_UiPublishDir)&quot; --nologo"
-          WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <!-- Reuse the already-running SDK/MSBuild instead of launching dotnet from PATH.
+         Hosting builders may invoke an SDK by absolute path while PATH has only a runtime. -->
+    <PropertyGroup>
+      <_UiInheritedProperties>RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSelfContained;PublishSingleFile;PublishReadyToRun;PublishAot;PublishTrimmed;PublishDir;PublishUrl;PublishProfile;PublishProfileFullPath;WebPublishMethod;DeployOnBuild;NoBuild;NoRestore;OutputPath;OutDir;BaseOutputPath;BaseIntermediateOutputPath;IntermediateOutputPath;MSBuildProjectExtensionsPath;TargetFramework;TargetFrameworks</_UiInheritedProperties>
+    </PropertyGroup>
+    <MSBuild Projects="$(_UiProject)" Targets="Restore"
+             Properties="Configuration=$(Configuration)"
+             RemoveProperties="$(_UiInheritedProperties)" BuildInParallel="false" />
+    <MSBuild Projects="$(_UiProject)" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$(_UiPublishDir)/"
+             RemoveProperties="$(_UiInheritedProperties)" BuildInParallel="false" />
     <Error Condition="!Exists('$(_UiPublishDir)/wwwroot/index.html') Or !Exists('$(_UiPublishDir)/wwwroot/css/site.css') Or !Exists('$(_UiPublishDir)/wwwroot/_framework/blazor.webassembly.js')"
            Text="Combined deployment is incomplete: WASM publish did not produce the required frontend files." />
     <ItemGroup>

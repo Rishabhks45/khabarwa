@@ -92,3 +92,23 @@ jobs:
           path: artifacts/deploy
           if-no-files-found: error
           retention-days: 14
+
+  windows-publish:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Publish API project from a fresh checkout (including frontend restore)
+        shell: pwsh
+        run: |
+          dotnet publish src/Khabarwa.Api/Khabarwa.Api.csproj -c Release -o artifacts/windows-deploy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in @('Khabarwa.Api.dll','web.config','wwwroot/index.html','wwwroot/css/site.css','wwwroot/_framework/blazor.webassembly.js')) {
+            if (!(Test-Path "artifacts/windows-deploy/$file" -PathType Leaf)) { throw "Missing published file: $file" }
+          }
