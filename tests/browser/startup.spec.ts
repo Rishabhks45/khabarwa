@@ -407,3 +407,27 @@ test('media library shows authenticated thumbnails, crop presets and protected d
   await expect(page.getByRole('dialog',{name:'Upload image'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Upload',exact:true})).toBeDisabled();
 });
+
+
+test('theme preference persists across public, login and system changes', async ({page})=>{
+  await page.emulateMedia({colorScheme:'light'});
+  await page.goto('/login');
+  const root=page.locator('html');
+  const picker=page.getByRole('combobox',{name:'Color theme'});
+  await expect(picker).toBeEnabled();
+  await expect(root).toHaveAttribute('data-theme','light');
+  await picker.selectOption('dark');
+  await expect(root).toHaveAttribute('data-theme','dark');
+  await expect(page.locator('.kw-auth-main')).toHaveCSS('background-color','rgb(11, 18, 32)');
+  await page.reload();
+  await expect(picker).toHaveValue('dark');
+  await page.getByRole('link',{name:'Back to news'}).click();
+  const publicPicker=page.getByRole('combobox',{name:'रंग थीम'});
+  await expect(publicPicker).toHaveValue('dark');
+  await publicPicker.selectOption('system');
+  await expect(root).toHaveAttribute('data-theme','light');
+  await page.emulateMedia({colorScheme:'dark'});
+  await expect(root).toHaveAttribute('data-theme','dark');
+  await publicPicker.selectOption('light');
+  await expect(root).toHaveAttribute('data-theme','light');
+});

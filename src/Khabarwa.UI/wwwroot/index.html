@@ -8,6 +8,7 @@
     <title>खबरवा</title>
     <meta name="robots" content="noindex,follow">
     <!-- SEO_HEAD_END -->
+    <script src="js/theme.js"></script>
     <link rel="stylesheet" href="css/site.css">
     <style>
         .kw-boot{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#f8fafc;font-family:system-ui,"Nirmala UI",sans-serif;color:#172033}
@@ -19,6 +20,10 @@
         .kw-boot-track span{display:block;height:100%;width:var(--blazor-load-percentage,0%);background:#b91c1c;border-radius:6px;transition:width .2s}
         .kw-boot-message{font-size:13px;color:#64748b;margin-top:14px}
         .kw-boot-retry{margin-top:16px;border:1px solid #cbd5e1;border-radius:8px;padding:8px 14px;background:white;color:#991b1b;font-weight:600;cursor:pointer}
+        html[data-theme="dark"] .kw-boot{background:#0b1220;color:#f1f5f9}
+        html[data-theme="dark"] .kw-boot-tagline,html[data-theme="dark"] .kw-boot-message{color:#94a3b8}
+        html[data-theme="dark"] .kw-boot-track{background:#334155}
+        html[data-theme="dark"] .kw-boot-retry{background:#172033;border-color:#475569;color:#fca5a5}
         .kw-boot [hidden]{display:none!important}
         @media(prefers-reduced-motion:reduce){.kw-boot-track span{transition:none}}
     </style>
