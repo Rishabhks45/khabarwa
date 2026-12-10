@@ -164,3 +164,6 @@ Shared compact table, pager, semantic status pill and per-cell skeleton componen
 
 ### Authentication and profile UI
 Dedicated responsive AuthLayout for login, forgot and reset password; shared password fields with visibility controls and existing EditForm validation, inline busy states, accessible labels and error feedback. Profile identity and security panels use actual account data, with a read-only email and display-name editing; no profile-image upload or remember-me persistence added. Existing API contracts, roles, session behavior and minimum password policy are retained. Live SMTP delivery is not verified by this UI change.
+
+### Editorial composer redesign
+Live headline, summary, slug, SEO and caption counters; safe selection-aware line formatting, original article preview, explicit source counts, and featured-image picker in a modal drawer with server paging. Existing article save, classification, permissions and approval contracts remain unchanged. The editor deliberately uses the existing safe text markers, not arbitrary HTML or a full WYSIWYG document format. Upload still opens the media library in a separate tab; list thumbnails are not fetched automatically. No schema changes.

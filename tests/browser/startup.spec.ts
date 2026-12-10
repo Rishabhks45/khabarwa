@@ -180,6 +180,7 @@ test('editor creates a Hindi draft with sources and reads revision history', asy
   await expect(page.getByRole('button',{name:'Event date and time (IST)',exact:true})).toContainText('10:30');
   await page.getByLabel('Tags (comma-separated)').fill('बिहार, स्थानीय');
   await page.getByRole('button', { name: 'Heading', exact: true }).click();
+  await expect(page.getByLabel('Article body')).toHaveValue(/## शीर्षक/);
   await page.getByText('Article preview', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'शीर्षक', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add source' }).click();

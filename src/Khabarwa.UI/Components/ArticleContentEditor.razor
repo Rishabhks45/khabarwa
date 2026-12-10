@@ -1,0 +1,31 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+<div class="kw-field"><label class="kw-field-label" for="@editorId">Article body</label>
+    <div class="kw-content-editor">
+        <div class="kw-editor-toolbar" role="group" aria-label="Formatting tools">
+            <button type="button" aria-label="Heading" title="Heading" disabled="@Disabled" @onmousedown:preventDefault @onclick="()=>FormatAsync(1)"><strong>H2</strong><span>Heading</span></button>
+            <button type="button" aria-label="Bold paragraph" title="Bold paragraph" disabled="@Disabled" @onmousedown:preventDefault @onclick="()=>FormatAsync(2)"><strong>B</strong><span>Bold</span></button>
+            <button type="button" aria-label="Bullet" title="Bullet" disabled="@Disabled" @onmousedown:preventDefault @onclick="()=>FormatAsync(3)"><strong>•</strong><span>Bullet</span></button>
+        </div>
+        <textarea @ref="editor" id="@editorId" lang="hi" value="@Value" @oninput="InputAsync" disabled="@Disabled" rows="16" maxlength="100000" placeholder="यहाँ समाचार लिखें…" class="kw-editor-textarea"></textarea>
+        <div class="kw-editor-footer"><span>Safe text formatting · no raw HTML</span><span>@Value.Length.ToString("N0") / 100,000</span></div>
+    </div><p class="kw-field-hint">Select text to format whole lines, or insert a new formatted paragraph. Preview before saving.</p>
+</div>
+@code{
+    [Parameter]public string Value{get;set;}="";
+    [Parameter]public EventCallback<string> ValueChanged{get;set;}
+    [Parameter]public bool Disabled{get;set;}
+    private readonly string editorId="article-content-"+Guid.NewGuid().ToString("N");
+    private ElementReference editor;
+    private IJSObjectReference? module;
+    private async Task InputAsync(ChangeEventArgs e)=>await ValueChanged.InvokeAsync(e.Value?.ToString()??"");
+    private async Task FormatAsync(int kind)
+    {
+        if(Disabled)return;
+        module??=await JS.InvokeAsync<IJSObjectReference>("import","./js/article-editor.js");
+        var changed=await module.InvokeAsync<string>("formatLines",editor,kind);
+        await ValueChanged.InvokeAsync(changed);
+    }
+    public async ValueTask DisposeAsync(){if(module is not null)try{await module.DisposeAsync();}catch(JSException){}}
+}

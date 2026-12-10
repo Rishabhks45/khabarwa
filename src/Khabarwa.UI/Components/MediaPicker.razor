@@ -2,27 +2,30 @@
 @inject EditorialApiClient Api
 @implements IDisposable
 
-@if (Value.HasValue)
+<div class="kw-media-picker">
+@if(Value.HasValue)
 {
-    @if (preview is not null) { <img src="@preview" alt="Selected featured image" class="aspect-video w-full rounded-lg object-contain bg-slate-100" /> }
-    else { <p class="text-xs text-slate-500">Selected image (preview may be unavailable).</p> }
-    <button type="button" disabled="@busy" @onclick="ClearAsync" class="mt-2 text-sm text-red-700">Remove image</button>
+    @if(preview is not null){<img src="@preview" alt="Selected featured image" class="aspect-video w-full rounded-lg bg-slate-100 object-contain"/>}
+    else{<div class="grid aspect-video place-items-center rounded-lg bg-slate-100 text-sm text-slate-500">Selected image</div>}
+    <button type="button" disabled="@(busy||Disabled)" @onclick="ClearAsync" class="mt-3 text-sm font-semibold text-red-700">Remove image</button>
 }
-<div class="mt-3 flex gap-2"><button type="button" disabled="@busy" @onclick="LoadAsync" class="rounded border px-3 py-2 text-sm">Choose from library</button><a href="editorial/media" target="_blank" rel="noopener noreferrer" class="rounded border px-3 py-2 text-sm">Upload image</a></div>
-@if (open)
-{
-    <div class="mt-3 flex gap-2"><input aria-label="Search media" @bind="search" class="min-w-0 flex-1 rounded border p-2 text-sm" /><button type="button" disabled="@busy" @onclick="SearchAsync" class="rounded border px-2 text-sm">Search</button></div>
-    @foreach (var row in data?.Items ?? [])
+else{<div class="kw-media-empty"><UiIcon Name="image"/><p class="font-semibold">No featured image</p><p class="text-xs text-slate-500">Choose a relevant image from the media library.</p></div>}
+<div class="mt-3 flex flex-wrap gap-2"><button type="button" disabled="@(busy||Disabled)" @onclick="LoadAsync" class="kw-secondary-button">Choose from library</button>@if(!Disabled){<a href="editorial/media" target="_blank" rel="noopener noreferrer" class="kw-secondary-button">Upload image ↗</a>}</div>
+@if(error is not null&&!open){<p role="alert" class="mt-2 text-xs text-red-700">@error</p>}
+</div>
+<UiDialog Open="@open" OpenChanged="Close" Title="Choose featured image" Drawer="true" Busy="@busy">
+    <div class="flex gap-2"><input aria-label="Search media" placeholder="Search filename or alt text" @bind="search" class="kw-filter-input min-w-0 flex-1"/><button type="button" disabled="@busy" @onclick="SearchAsync" class="kw-secondary-button">Search</button></div>
+    @if(error is not null){<p role="alert" class="kw-auth-alert mt-3">@error</p>}
+    @if(busy){<div role="status" aria-label="Loading media" class="mt-4 space-y-3">@for(var i=0;i<4;i++){<div class="h-16 animate-pulse rounded-lg bg-slate-100"></div>}</div>}
+    else if(data is null||data.Items.Count==0){<p class="mt-6 rounded-lg border border-dashed p-6 text-center text-sm text-slate-500">No media found.</p>}
+    else
     {
-        <button type="button" disabled="@busy" @onclick="() => SelectAsync(row.Id)" class="mt-2 block w-full rounded border p-2 text-left text-sm"><span class="block break-all font-medium">@row.OriginalName</span><span class="text-xs text-slate-500">@row.AltText · @row.Width × @row.Height</span></button>
+        <div class="mt-4 grid gap-2">@foreach(var row in data.Items){<button @key="row.Id" type="button" disabled="@Disabled" @onclick="()=>SelectAsync(row.Id)" aria-pressed="@(Value==row.Id)" class="kw-media-choice @(Value==row.Id?"kw-media-choice-active":"")"><span class="kw-auth-symbol"><UiIcon Name="image"/></span><span class="min-w-0 flex-1"><span class="block break-all text-sm font-semibold">@row.OriginalName</span><span class="mt-1 block break-words text-xs text-slate-500">@row.AltText · @row.Width × @row.Height</span></span>@if(Value==row.Id){<UiIcon Name="check"/>}</button>}</div>
+        <TablePager Page="@data.Page" PageSize="@data.PageSize" Total="@data.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>
     }
-    @if (data is not null)
-    {
-        <div class="mt-2 flex justify-between text-xs"><button type="button" disabled="@(busy || page <= 1)" @onclick="PreviousAsync">Previous</button><span>Page @(page)</span><button type="button" disabled="@(busy || page * data.PageSize >= data.Total)" @onclick="NextAsync">Next</button></div>
-    }
-}
-@if (error is not null) { <p role="alert" class="mt-2 text-xs text-red-700">@error</p> }
+</UiDialog>
 @code {
+    [Parameter] public bool Disabled{get;set;}
     [Parameter] public Guid? Value { get; set; }
     [Parameter] public EventCallback<Guid?> ValueChanged { get; set; }
     private readonly CancellationTokenSource stop = new();
@@ -36,8 +39,10 @@
     {
         if (Value != loadedId) { loadedId = Value; preview = null; if (Value is Guid id) await PreviewAsync(id); }
     }
+    private void Close(bool value){if(!value&&!busy)open=false;}
     private async Task LoadAsync()
     {
+        if(Disabled||busy)return;
         open = true; busy = true; error = null;
         try { data = await Api.ListMediaAsync(search, page, stop.Token); }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException) { error = "Could not load media."; }
@@ -46,8 +51,8 @@
     private Task SearchAsync() { page = 1; return LoadAsync(); }
     private Task PreviousAsync() { page--; return LoadAsync(); }
     private Task NextAsync() { page++; return LoadAsync(); }
-    private async Task SelectAsync(Guid id) { open = false; await ValueChanged.InvokeAsync(id); }
-    private async Task ClearAsync() { preview = null; await ValueChanged.InvokeAsync(null); }
+    private async Task SelectAsync(Guid id) { if(Disabled)return; open = false; await ValueChanged.InvokeAsync(id); }
+    private async Task ClearAsync() { if(Disabled)return; preview = null; await ValueChanged.InvokeAsync(null); }
     private async Task PreviewAsync(Guid id)
     {
         try { var value = await Api.GetMediaPreviewAsync(id, stop.Token); if (loadedId == id) preview = value; }

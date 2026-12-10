@@ -24,25 +24,20 @@ else if (ready)
         <fieldset disabled="@(!CanEdit || saving)" class="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div class="min-w-0 space-y-5">
                 <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-                    <h2 class="font-semibold">Article content</h2>
-                    <label class="block text-sm font-medium">Headline<InputText lang="hi" @bind-Value="model.Title" class="mt-1 block w-full rounded-lg border border-slate-300 p-3 text-lg" /></label>
-                    <label class="block text-sm font-medium">URL slug<InputText @bind-Value="model.Slug" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
-                    <label class="block text-sm font-medium">Summary<InputTextArea lang="hi" @bind-Value="model.Summary" rows="3" class="mt-1 block w-full rounded-lg border border-slate-300 p-2.5" /></label>
-                    <label class="block text-sm font-medium">Article body<InputTextArea lang="hi" @bind-Value="model.Content" rows="14" class="mt-1 block w-full rounded-lg border border-slate-300 p-3 leading-7" /></label>
-                    <div class="flex flex-wrap gap-2" aria-label="Formatting tools">
-                        <button type="button" @onclick="() => AddFormat(1)" class="rounded border px-3 py-1 text-sm">Heading</button>
-                        <button type="button" @onclick="() => AddFormat(2)" class="rounded border px-3 py-1 text-sm">Bold paragraph</button>
-                        <button type="button" @onclick="() => AddFormat(3)" class="rounded border px-3 py-1 text-sm">Bullet</button>
-                    </div>
-                    <p class="text-xs text-slate-500">Formatting uses safe text markers: ## heading, **bold paragraph**, and - bullet. HTML is displayed as text.</p>
-                    <details class="rounded-lg border border-slate-200 p-3"><summary class="cursor-pointer text-sm font-medium">Article preview</summary><div class="mt-3"><ArticleBodyPreview Content="@model.Content" /></div></details>
+                    <div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="font-semibold">Article content</h2><p class="mt-1 text-xs text-slate-500">Write the original Hindi story.</p></div><span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">@WordCount words</span></div>
+                    <div class="kw-field"><label class="kw-field-label" for="article-headline">Headline</label><input id="article-headline" lang="hi" @bind="model.Title" @bind:event="oninput" maxlength="300" placeholder="समाचार का शीर्षक" class="kw-auth-input kw-editor-headline"/><div class="flex justify-between gap-2"><ValidationMessage For="@(()=>model.Title)" class="kw-field-error"/><span class="kw-field-hint ml-auto">@model.Title.Length / 300</span></div></div>
+                    <div class="kw-field"><label class="kw-field-label" for="article-slug">URL slug</label><div class="kw-slug-field"><span>/news/</span><input id="article-slug" @bind="model.Slug" @bind:event="oninput" maxlength="200" placeholder="article-url-in-english" class="kw-auth-input"/></div><p class="kw-field-hint">Use lowercase English letters, numbers and hyphens.</p><ValidationMessage For="@(()=>model.Slug)" class="kw-field-error"/></div>
+                    <div class="kw-field"><label class="kw-field-label" for="article-summary">Summary</label><textarea id="article-summary" lang="hi" @bind="model.Summary" @bind:event="oninput" maxlength="1200" rows="3" placeholder="खबर का संक्षिप्त सार" class="kw-auth-input"></textarea><div class="flex justify-between gap-2"><ValidationMessage For="@(()=>model.Summary)" class="kw-field-error"/><span class="kw-field-hint ml-auto">@model.Summary.Length / 1200</span></div></div>
+                    <ArticleContentEditor @bind-Value="model.Content" Disabled="@(!CanEdit||saving)"/>
+                    <ValidationMessage For="@(()=>model.Content)" class="kw-field-error"/>
+                    <details class="kw-editor-preview"><summary class="cursor-pointer text-sm font-semibold">Article preview</summary><div class="mt-4 space-y-3"><p class="text-xs font-semibold text-red-700">खबरवा · Preview</p><h3 lang="hi" class="break-words text-2xl font-bold">@(string.IsNullOrWhiteSpace(model.Title)?"समाचार का शीर्षक":model.Title)</h3><p lang="hi" class="break-words text-slate-600">@model.Summary</p><div class="border-t border-slate-200 pt-4"><ArticleBodyPreview Content="@model.Content" ReadingMode="true"/></div></div></details>
                 </section>
                 <section class="rounded-xl border border-slate-200 bg-white p-5">
-                    <div class="flex items-center justify-between gap-2"><h2 class="font-semibold">Source references</h2><button type="button" disabled="@(model.Sources.Count >= 20)" @onclick="AddSource" class="text-sm font-medium text-red-700 disabled:opacity-40">+ Add source</button></div>
+                    <div class="flex items-center justify-between gap-2"><h2 class="font-semibold">Source references <span class="ml-1 text-xs font-normal text-slate-500">@model.Sources.Count / 20</span></h2><button type="button" disabled="@(model.Sources.Count >= 20)" @onclick="AddSource" class="text-sm font-medium text-red-700 disabled:opacity-40">+ Add source</button></div>
                     @if (model.Sources.Count == 0) { <p class="mt-3 text-sm text-slate-500">No sources added. Add the original reporting or official reference URL.</p> }
                     @foreach (var source in model.Sources)
                     {
-                        <div @key="source" class="mt-4 space-y-2 rounded-lg border border-slate-200 p-3">
+                        <div @key="source" class="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
                             <label class="block text-sm">Source name<InputText @bind-Value="source.Name" class="mt-1 block w-full rounded border p-2" /></label>
                             <label class="block text-sm">Source URL<InputText type="url" @bind-Value="source.Url" class="mt-1 block w-full rounded border p-2" /></label>
                             <button type="button" @onclick="() => model.Sources.Remove(source)" class="text-xs font-medium text-red-700">Remove source</button>
@@ -53,10 +48,10 @@ else if (ready)
             <div class="min-w-0 space-y-5">
                 <section class="rounded-xl border border-slate-200 bg-white p-5">
                     <h2 class="mb-3 font-semibold">Featured image</h2>
-                    <MediaPicker @bind-Value="model.FeaturedMediaId" />
+                    <MediaPicker @bind-Value="model.FeaturedMediaId" Disabled="@(!CanEdit||saving)" />
                 </section>
                 <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-                    <h2 class="font-semibold">Classification</h2>
+                    <h2 class="font-semibold">Classification</h2><p class="text-xs text-slate-500">Choose the coverage area and editorial flags.</p>
                     <label class="block text-sm">Category<CustomSelect TValue="Guid?" Label="Category" @bind-Value="model.CategoryId"  Options="@(categories.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi+" — "+x.Name)))" Placeholder="Select category" Class="mt-1" /></label>
                     <label class="block text-sm">District<CustomSelect TValue="Guid?" Label="District" @bind-Value="model.DistrictId" @bind-Value:after="DistrictChangedAsync" Options="@(districts.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi+" — "+x.Name)))" Placeholder="General coverage" Class="mt-1" /></label>
                     <label class="block text-sm">Subdivision<CustomSelect TValue="Guid?" Label="Subdivision" @bind-Value="model.SubdivisionId" @bind-Value:after="SubdivisionChangedAsync" Disabled="@(localBusy || model.DistrictId is null)" Options="@(subdivisions.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi)))" Placeholder="All subdivisions" Class="mt-1" /></label>
@@ -76,16 +71,16 @@ else if (ready)
                     <label class="flex items-center gap-2 text-sm"><InputCheckbox @bind-Value="model.IsFeatured" /> Featured news</label>
                 </section>
                 <section class="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-                    <h2 class="font-semibold">Search engine optimization</h2>
-                    <label class="block text-sm">SEO title<InputText lang="hi" @bind-Value="model.SeoTitle" class="mt-1 block w-full rounded border p-2" /></label><p class="text-xs text-slate-500">@model.SeoTitle.Length / 160</p>
-                    <label class="block text-sm">SEO description<InputTextArea lang="hi" @bind-Value="model.SeoDescription" rows="3" class="mt-1 block w-full rounded border p-2" /></label><p class="text-xs text-slate-500">@model.SeoDescription.Length / 320</p>
-                    <div class="break-words rounded-lg border border-slate-200 p-3" aria-label="SEO preview"><p class="text-xs text-slate-500">Search preview (illustrative)</p><p class="mt-2 font-medium text-blue-800">@(string.IsNullOrWhiteSpace(model.SeoTitle) ? model.Title : model.SeoTitle)</p><p class="text-xs text-slate-500">/news/@model.Slug</p><p class="mt-1 text-sm text-slate-700">@(string.IsNullOrWhiteSpace(model.SeoDescription) ? model.Summary : model.SeoDescription)</p></div>
+                    <h2 class="font-semibold">Search engine optimization</h2><p class="text-xs text-slate-500">Optional overrides for search and social metadata.</p><button type="button" @onclick="CopySeo" class="kw-secondary-button">Use headline and summary</button>
+                    <label class="block text-sm">SEO title<input lang="hi" @bind="model.SeoTitle" @bind:event="oninput" maxlength="160" class="kw-auth-input mt-1"/></label><p class="text-xs text-slate-500">@model.SeoTitle.Length / 160</p>
+                    <label class="block text-sm">SEO description<textarea lang="hi" @bind="model.SeoDescription" @bind:event="oninput" rows="3" maxlength="320" class="kw-auth-input mt-1"></textarea></label><p class="text-xs text-slate-500">@model.SeoDescription.Length / 320</p>
+                    <div class="break-words rounded-lg border border-slate-200 p-3" aria-label="SEO preview"><p class="text-xs font-semibold text-slate-500">Search preview (illustrative)</p><p class="mt-2 font-medium text-blue-800">@(string.IsNullOrWhiteSpace(model.SeoTitle) ? model.Title : model.SeoTitle)</p><p class="text-xs text-slate-500">/news/@model.Slug</p><p class="mt-1 text-sm text-slate-700">@(string.IsNullOrWhiteSpace(model.SeoDescription) ? model.Summary : model.SeoDescription)</p></div>
                 </section>
-                <section class="space-y-3 rounded-xl border border-slate-200 bg-white p-5"><h2 class="font-semibold">Social media</h2><label class="block text-sm">Social caption<InputTextArea lang="hi" @bind-Value="model.SocialCaption" rows="5" class="mt-1 block w-full rounded border p-2" /></label><p class="text-xs text-slate-500">@model.SocialCaption.Length / 2200</p></section>
+                <section class="space-y-3 rounded-xl border border-slate-200 bg-white p-5"><h2 class="font-semibold">Social media</h2><label class="block text-sm">Social caption<textarea lang="hi" @bind="model.SocialCaption" @bind:event="oninput" rows="5" maxlength="2200" class="kw-auth-input mt-1"></textarea></label><p class="text-xs text-slate-500">@model.SocialCaption.Length / 2200</p></section>
             </div>
         </fieldset>
         <ValidationSummary class="mt-3 text-sm text-red-700" />
-        <div class="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">Saving does not publish this article.</p><div class="flex gap-2"><a href="editorial/news" class="rounded-lg border px-4 py-2 text-sm">Back</a><button type="submit" disabled="@(!CanEdit || saving)" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-40">@(saving ? "Saving…" : "Save draft")</button></div></div>
+        <div class="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">@(CanEdit?"Saving does not publish this article.":"This article is read-only in its current workflow state.")</p><div class="flex gap-2"><a href="editorial/news" class="rounded-lg border px-4 py-2 text-sm">Back</a><button type="submit" disabled="@(!CanEdit || saving || localBusy)" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-40">@(saving ? "Saving…" : "Save draft")</button></div></div>
     </EditForm>
 }
 @code {
@@ -129,11 +124,8 @@ else if (ready)
         {localError="Local master data could not be loaded. Retry by choosing the district again.";}
         finally{localBusy=false;}
     }
-    private void AddFormat(int kind)
-    {
-        var line = kind switch { 1 => "## शीर्षक", 2 => "**महत्वपूर्ण जानकारी**", _ => "- मुख्य बिंदु" };
-        model.Content = model.Content.TrimEnd() + (string.IsNullOrWhiteSpace(model.Content) ? "" : "\n\n") + line;
-    }
+    private int WordCount=>model.Content.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Length;
+    private void CopySeo(){model.SeoTitle=model.Title[..Math.Min(160,model.Title.Length)];model.SeoDescription=model.Summary[..Math.Min(320,model.Summary.Length)];}
     private void ToggleDistrict(Guid id, bool value)
     {
         if (value && model.AdditionalDistrictIds.Count < 20 && !model.AdditionalDistrictIds.Contains(id)) model.AdditionalDistrictIds.Add(id);
