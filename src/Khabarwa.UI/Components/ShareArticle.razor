@@ -1,0 +1,23 @@
+@using Microsoft.JSInterop
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+<div class="mt-4 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
+    <span class="text-sm font-semibold">शेयर करें</span>
+    <a href="@WhatsAppUrl" target="_blank" rel="noopener noreferrer" class="rounded border px-3 py-2 text-sm text-emerald-700">WhatsApp</a>
+    <a href="@FacebookUrl" target="_blank" rel="noopener noreferrer" class="rounded border px-3 py-2 text-sm text-blue-700">Facebook</a>
+    <button type="button" @onclick="CopyAsync" class="rounded border px-3 py-2 text-sm">लिंक कॉपी करें</button>
+    @if(message is not null){<span role="status" class="text-xs text-slate-600">@message</span>}
+</div>
+@code {
+    [Parameter,EditorRequired]public string Slug{get;set;}="";
+    [Parameter,EditorRequired]public string Headline{get;set;}="";
+    private string? message;
+    private string Url=>Navigation.ToAbsoluteUri("news/"+Uri.EscapeDataString(Slug)).AbsoluteUri;
+    private string WhatsAppUrl=>"https://wa.me/?text="+Uri.EscapeDataString(Headline+" "+Url);
+    private string FacebookUrl=>"https://www.facebook.com/sharer/sharer.php?u="+Uri.EscapeDataString(Url);
+    private async Task CopyAsync()
+    {
+        try{await JS.InvokeVoidAsync("navigator.clipboard.writeText",Url);message="लिंक कॉपी हो गया।";}
+        catch(JSException){message="लिंक कॉपी नहीं हुआ। ब्राउज़र के एड्रेस बार से कॉपी करें।";}
+    }
+}

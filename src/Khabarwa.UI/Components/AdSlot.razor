@@ -1,0 +1,8 @@
+@inject IConfiguration Configuration
+@if(bool.TryParse(Configuration[$"Advertising:Slots:{Placement}"],out var enabled) && enabled)
+{
+    <aside aria-label="विज्ञापन" class="my-5 flex min-h-24 items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-500">विज्ञापन स्थान</aside>
+}
+@code {
+    [Parameter,EditorRequired]public string Placement{get;set;}="";
+}

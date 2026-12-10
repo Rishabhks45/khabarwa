@@ -99,3 +99,6 @@ SuperAdmin can create/list/revoke credentials at `/api/v1/admin/integration/keys
 
 ### Public website foundation
 Anonymous `/api/v1/homepage`, `news/latest`, `news/breaking`, `news/category/{slug}`, `news/district/{slug}`, `news/search?q=...`, `news/{slug}` and `media/{id}/content` expose only currently published articles with active classifications. Public image bytes require a reference from an eligible published article. Responses are non-cacheable initially to honor archival promptly. Search uses bounded literal substring matching and exact tags, not a full-text index. District slugs currently identify matching active districts across divisions. Reserved public news route names must not be used as article slugs. News trending, SSR/SEO, advertising and production deployment are separate phases.
+
+### Public sharing and advertisement layout
+Published article pages offer WhatsApp, Facebook and copy-link sharing. Optional placeholder ad slots are disabled by default and can be enabled through UI configuration `Advertising:Slots:home-top`, `home-between-sections`, `article-before-body`, and `article-after-body`. No external advertisement script or live advertising integration is enabled. Trending analytics remains pending.
