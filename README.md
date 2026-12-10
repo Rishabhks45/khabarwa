@@ -81,3 +81,6 @@ Both editorial roles can use `/editorial/news`, `/editorial/news/create`, `/edit
 
 ### Article classification and formatting
 Articles now support up to 20 Hindi/English free-form tags stored in a PostgreSQL text array, and up to 20 additional districts through a foreign-key join table alongside the primary district. Revision snapshots include both. The editor offers safe plain-text formatting markers for headings, bold paragraphs and bullets with an encoded Razor preview (no raw HTML). Central tag CRUD, full WYSIWYG editing, additional subdivision/block mapping and public rendering are not yet implemented.
+
+### Private editorial media
+JPEG/PNG/WebP uploads (5 MiB maximum, 4096px per side, 12MP maximum) are decoded as single-frame raster images and re-encoded to WebP using SkiaSharp. Alt text and rights note are mandatory; credit is optional. The initial implementation stores bytes in PostgreSQL bytea, avoids file-system paths, and restricts reads to the owner or SuperAdmin. `FeaturedMediaId` is an optional protected article foreign key included in revision snapshots. No public media access, deletion, thumbnail variants, EXIF orientation normalization, or object-storage migration is included yet. Production needs quotas and retention policy.

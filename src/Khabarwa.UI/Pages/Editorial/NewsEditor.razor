@@ -51,6 +51,10 @@ else if (ready)
                 </section>
             </div>
             <div class="min-w-0 space-y-5">
+                <section class="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 class="mb-3 font-semibold">Featured image</h2>
+                    <MediaPicker @bind-Value="model.FeaturedMediaId" />
+                </section>
                 <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
                     <h2 class="font-semibold">Classification</h2>
                     <label class="block text-sm">Category<InputSelect aria-label="Category" @bind-Value="model.CategoryId" class="mt-1 block w-full rounded-lg border p-2.5"><option value="">Select category</option>@foreach (var item in categories) { <option value="@item.Id">@item.NameHindi — @item.Name</option> }</InputSelect></label>

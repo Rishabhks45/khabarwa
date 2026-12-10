@@ -148,6 +148,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         });
         modelBuilder.Entity("Khabarwa.Domain.Entities.NewsArticle", b =>
         {
+            b.Property<Guid?>("FeaturedMediaId").HasColumnType("uuid");
             b.Property<string[]>("Tags").IsRequired().HasColumnType("text[]");
             b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
             b.Property<Guid>("AuthorId").HasColumnType("uuid");
@@ -177,6 +178,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasIndex("Slug").IsUnique();
             b.HasIndex("Fingerprint").IsUnique();
             b.HasIndex("Status", "UpdatedAt");
+            b.HasIndex("FeaturedMediaId");
             b.ToTable("NewsArticles");
         });
         modelBuilder.Entity("Khabarwa.Domain.Entities.NewsArticleSource", b =>
@@ -204,6 +206,7 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         });
         modelBuilder.Entity("Khabarwa.Domain.Entities.NewsArticle", b =>
         {
+            b.HasOne("Khabarwa.Domain.Entities.MediaFile", null).WithMany().HasForeignKey("FeaturedMediaId").OnDelete(DeleteBehavior.Restrict);
             b.HasOne("Khabarwa.Domain.Entities.User", null).WithMany().HasForeignKey("AuthorId").OnDelete(DeleteBehavior.Restrict).IsRequired();
             b.HasOne("Khabarwa.Domain.Entities.NewsCategory", null).WithMany().HasForeignKey("CategoryId").OnDelete(DeleteBehavior.Restrict).IsRequired();
             b.HasOne("Khabarwa.Domain.Entities.District", null).WithMany().HasForeignKey("DistrictId").OnDelete(DeleteBehavior.Restrict);
@@ -229,6 +232,28 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
         {
             b.HasOne("Khabarwa.Domain.Entities.NewsArticle", null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
             b.HasOne("Khabarwa.Domain.Entities.District", null).WithMany().HasForeignKey("DistrictId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.MediaFile", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("OwnerId").HasColumnType("uuid");
+            b.Property<string>("OriginalName").IsRequired().HasMaxLength(240).HasColumnType("character varying(240)");
+            b.Property<string>("AltText").IsRequired().HasMaxLength(300).HasColumnType("character varying(300)");
+            b.Property<string>("Credit").IsRequired().HasMaxLength(300).HasColumnType("character varying(300)");
+            b.Property<string>("RightsNote").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
+            b.Property<string>("ContentType").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+            b.Property<int>("Width").HasColumnType("integer");
+            b.Property<int>("Height").HasColumnType("integer");
+            b.Property<long>("SizeBytes").HasColumnType("bigint");
+            b.Property<byte[]>("Content").IsRequired().HasColumnType("bytea");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("OwnerId", "CreatedAt");
+            b.ToTable("MediaFiles");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.MediaFile", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.User", null).WithMany().HasForeignKey("OwnerId").OnDelete(DeleteBehavior.Restrict).IsRequired();
         });
     }
 }

@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddScoped<IMasterDataService, MasterDataService>();
         services.AddScoped<IEditorialOverviewService, EditorialOverviewService>();
         services.AddScoped<INewsArticleService, NewsArticleService>();
+        services.AddScoped<IMediaService, MediaService>();
         return services;
     }
 }

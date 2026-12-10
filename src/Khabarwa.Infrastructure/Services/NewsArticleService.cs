@@ -87,6 +87,9 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
                 return (ArticleResult.Invalid, null);
         }
 
+        if (request.FeaturedMediaId is Guid mediaId && !await db.MediaFiles.AnyAsync(x => x.Id == mediaId && (isAdmin || x.OwnerId == actorId), ct))
+            return (ArticleResult.Invalid, null);
+
         var now = clock.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         NewsArticle article;
@@ -106,6 +109,7 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
             db.NewsArticles.Add(article);
         }
 
+        article.FeaturedMediaId = request.FeaturedMediaId;
         article.Tags = tags;
         article.Title = request.Title.Trim();
         article.Slug = request.Slug;
@@ -176,7 +180,7 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
     private static ArticleDetail Detail(NewsArticle x, List<ArticleSourceInput> sources, List<Guid> additional) =>
         new(x.Id, x.AuthorId, x.Status.ToString(), x.Origin.ToString(),
             new SaveArticleRequest(x.Title, x.Slug, x.Summary, x.Content, x.CategoryId, x.DistrictId,
-                x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version, x.Tags.ToList(), additional),
+                x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version, x.Tags.ToList(), additional, x.FeaturedMediaId),
             x.CreatedAt, x.UpdatedAt, x.PublishedAt);
 
     private static string Fingerprint(string title, Guid category, Guid? district)

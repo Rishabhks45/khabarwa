@@ -7,6 +7,7 @@ public sealed class NewsArticle
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid AuthorId { get; set; }
     public Guid CategoryId { get; set; }
+    public Guid? FeaturedMediaId { get; set; }
     public Guid? DistrictId { get; set; }
     public string Title { get; set; } = "";
     public string Slug { get; set; } = "";

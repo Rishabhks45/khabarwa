@@ -19,6 +19,7 @@ public sealed class ArticleEditorModel
     public DateTime? EventAtIst { get; set; }
     public string TagText { get; set; } = "";
     public List<Guid> AdditionalDistrictIds { get; set; } = [];
+    public Guid? FeaturedMediaId { get; set; }
     public int Version { get; set; }
     public List<SourceEditorModel> Sources { get; set; } = [];
 
@@ -26,7 +27,7 @@ public sealed class ArticleEditorModel
         CategoryId ?? Guid.Empty, DistrictId, SeoTitle.Trim(), SeoDescription.Trim(), SocialCaption.Trim(),
         IsBreakingNews, IsFeatured, EventAtIst is DateTime time
             ? new DateTimeOffset(DateTime.SpecifyKind(time, DateTimeKind.Unspecified), TimeSpan.FromMinutes(330)).ToUniversalTime() : null,
-        Sources.Select(x => new ArticleSourceInput(x.Name.Trim(), x.Url.Trim())).ToList(), Version, TagText.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(), AdditionalDistrictIds.ToList());
+        Sources.Select(x => new ArticleSourceInput(x.Name.Trim(), x.Url.Trim())).ToList(), Version, TagText.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(), AdditionalDistrictIds.ToList(), FeaturedMediaId);
 
     public static ArticleEditorModel From(SaveArticleRequest x) => new()
     {
@@ -34,6 +35,7 @@ public sealed class ArticleEditorModel
         SeoTitle=x.SeoTitle, SeoDescription=x.SeoDescription, SocialCaption=x.SocialCaption, IsBreakingNews=x.IsBreakingNews,
         IsFeatured=x.IsFeatured, EventAtIst=x.EventAt?.ToOffset(TimeSpan.FromMinutes(330)).DateTime, Version=x.Version,
         TagText=string.Join(", ", x.Tags ?? []), AdditionalDistrictIds=x.AdditionalDistrictIds?.ToList() ?? [],
+        FeaturedMediaId=x.FeaturedMediaId,
         Sources=x.Sources.Select(s => new SourceEditorModel { Name=s.Name, Url=s.Url }).ToList()
     };
 }

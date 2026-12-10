@@ -22,6 +22,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<NewsArticleDistrict> NewsArticleDistricts => Set<NewsArticleDistrict>();
 
+    public DbSet<MediaFile> MediaFiles => Set<MediaFile>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>(entity =>
@@ -97,6 +99,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         });
         model.Entity<NewsArticle>(entity =>
         {
+            entity.HasIndex(x => x.FeaturedMediaId);
+            entity.HasOne<MediaFile>().WithMany().HasForeignKey(x => x.FeaturedMediaId).OnDelete(DeleteBehavior.Restrict);
             entity.Property(x => x.Tags).HasColumnType("text[]").IsRequired();
             entity.Property(x => x.Title).HasMaxLength(300).IsRequired();
             entity.Property(x => x.Slug).HasMaxLength(200).IsRequired();
@@ -140,6 +144,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(x => x.DistrictId);
             entity.HasOne<NewsArticle>().WithMany().HasForeignKey(x => x.ArticleId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<District>().WithMany().HasForeignKey(x => x.DistrictId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<MediaFile>(entity =>
+        {
+            entity.Property(x => x.OriginalName).HasMaxLength(240).IsRequired();
+            entity.Property(x => x.AltText).HasMaxLength(300).IsRequired();
+            entity.Property(x => x.Credit).HasMaxLength(300).IsRequired();
+            entity.Property(x => x.RightsNote).HasMaxLength(500).IsRequired();
+            entity.Property(x => x.ContentType).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.Content).IsRequired();
+            entity.HasIndex(x => new { x.OwnerId, x.CreatedAt });
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

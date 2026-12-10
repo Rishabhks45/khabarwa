@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json.Serialization.Metadata;
 using System.Net.Http.Json;
 using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Dashboard;
 using Khabarwa.Application.Contracts.Masters;
@@ -107,6 +108,33 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(json, ct) ?? throw new InvalidOperationException("Missing response.");
+    }
+
+    public Task<MediaPage> ListMediaAsync(string search, int page, CancellationToken ct) =>
+        ReadAsync($"api/v1/editorial/media?search={Uri.EscapeDataString(search)}&page={page}&pageSize=20", ApiJsonContext.Default.MediaPage, ct);
+
+    public async Task<string> GetMediaPreviewAsync(Guid id, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Get, $"api/v1/editorial/media/{id}/content", ct);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentType?.MediaType != "image/webp") throw new InvalidOperationException("Invalid media response.");
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+        return "data:image/webp;base64," + Convert.ToBase64String(bytes);
+    }
+
+    public async Task<MediaItem> UploadMediaAsync(Stream stream, string filename, string altText, string credit, string rightsNote, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, "api/v1/editorial/media", ct);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StreamContent(stream), "file", filename);
+        form.Add(new StringContent(altText), "altText");
+        form.Add(new StringContent(credit), "credit");
+        form.Add(new StringContent(rightsNote), "rightsNote");
+        request.Content = form;
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.MediaItem, ct) ?? throw new InvalidOperationException("Missing uploaded media.");
     }
 
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
