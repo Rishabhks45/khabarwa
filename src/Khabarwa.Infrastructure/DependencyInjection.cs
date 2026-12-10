@@ -34,6 +34,9 @@ public static class DependencyInjection
         services.AddScoped<INewsArticleService, NewsArticleService>();
         services.AddScoped<IMediaService, MediaService>();
         services.AddScoped<INewsWorkflowService, NewsWorkflowService>();
+        services.AddScoped<IIntegrationKeyService, IntegrationKeyService>();
+        services.AddScoped<INewsIntegrationService, NewsIntegrationService>();
+        services.AddScoped<NewsArticleService>();
         return services;
     }
 }

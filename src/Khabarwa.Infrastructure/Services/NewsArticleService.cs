@@ -52,8 +52,14 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
         return Detail(entity, sources, additional);
     }
 
-    public async Task<(ArticleResult Result, ArticleDetail? Article)> SaveAsync(Guid? id, Guid actorId, bool isAdmin,
-        SaveArticleRequest request, CancellationToken ct)
+    public Task<(ArticleResult Result, ArticleDetail? Article)> SaveAsync(Guid? id, Guid actorId, bool isAdmin,
+        SaveArticleRequest request, CancellationToken ct) => SaveCoreAsync(id, actorId, isAdmin, request, null, ct);
+
+    internal Task<(ArticleResult Result, ArticleDetail? Article)> IngestAsync(Guid actorId, SaveArticleRequest request,
+        IngestionReceipt receipt, CancellationToken ct) => SaveCoreAsync(null, actorId, false, request, receipt, ct);
+
+    private async Task<(ArticleResult Result, ArticleDetail? Article)> SaveCoreAsync(Guid? id, Guid actorId, bool isAdmin,
+        SaveArticleRequest request, IngestionReceipt? receipt, CancellationToken ct)
     {
         if (!TryNormalizeSources(request.Sources, out var sources)
             || string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Summary)
@@ -90,6 +96,9 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
         if (request.FeaturedMediaId is Guid mediaId && !await db.MediaFiles.AnyAsync(x => x.Id == mediaId && (isAdmin || x.OwnerId == actorId), ct))
             return (ArticleResult.Invalid, null);
 
+        if (receipt is not null && (sources.Count == 0 || request.FeaturedMediaId is not null))
+            return (ArticleResult.Invalid, null);
+
         var now = clock.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         NewsArticle article;
@@ -109,6 +118,17 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
             db.NewsArticles.Add(article);
         }
 
+        if (receipt is not null)
+        {
+            article.Status = NewsStatus.PendingApproval;
+            article.Origin = NewsOrigin.AiIngestion;
+            receipt.ArticleId = article.Id;
+            receipt.CreatedAt = now;
+            db.IngestionReceipts.Add(receipt);
+            db.NewsApprovalHistory.Add(new NewsApprovalHistory { ArticleId = article.Id, ActorId = actorId,
+                FromStatus = NewsStatus.Draft, ToStatus = NewsStatus.PendingApproval, Version = article.Version,
+                Note = "Submitted through external integration.", CreatedAt = now });
+        }
         article.FeaturedMediaId = request.FeaturedMediaId;
         article.Tags = tags;
         article.Title = request.Title.Trim();
@@ -183,13 +203,13 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
                 x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version, x.Tags.ToList(), additional, x.FeaturedMediaId),
             x.CreatedAt, x.UpdatedAt, x.PublishedAt);
 
-    private static string Fingerprint(string title, Guid category, Guid? district)
+    internal static string Fingerprint(string title, Guid category, Guid? district)
     {
         var normalized = Regex.Replace(title.Normalize(NormalizationForm.FormKC).Trim(), @"\s+", " ").ToUpperInvariant();
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{category:N}|{district:N}|{normalized}")));
     }
 
-    private static bool TryNormalizeSources(List<ArticleSourceInput>? inputs, out List<ArticleSourceInput> sources)
+    internal static bool TryNormalizeSources(List<ArticleSourceInput>? inputs, out List<ArticleSourceInput> sources)
     {
         sources = [];
         if (inputs is null || inputs.Count > 20) return false;

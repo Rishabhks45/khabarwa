@@ -275,5 +275,42 @@ public sealed class AppDbContextModelSnapshot : ModelSnapshot
             b.HasOne("Khabarwa.Domain.Entities.NewsArticle", null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
             b.HasOne("Khabarwa.Domain.Entities.User", null).WithMany().HasForeignKey("ActorId").OnDelete(DeleteBehavior.Restrict).IsRequired();
         });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.IntegrationApiKey", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("OwnerId").HasColumnType("uuid");
+            b.Property<string>("Name").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+            b.Property<string>("KeyHash").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+            b.Property<string>("Prefix").IsRequired().HasMaxLength(16).HasColumnType("character varying(16)");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.Property<DateTimeOffset>("ExpiresAt").HasColumnType("timestamp with time zone");
+            b.Property<DateTimeOffset?>("RevokedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("KeyHash").IsUnique();
+            b.HasIndex("OwnerId");
+            b.ToTable("IntegrationApiKeys");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.IngestionReceipt", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+            b.Property<Guid>("ApiKeyId").HasColumnType("uuid");
+            b.Property<Guid>("ArticleId").HasColumnType("uuid");
+            b.Property<string>("IdempotencyKey").IsRequired().HasMaxLength(128).HasColumnType("character varying(128)");
+            b.Property<string>("RequestHash").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+            b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
+            b.HasKey("Id");
+            b.HasIndex("ApiKeyId", "IdempotencyKey").IsUnique();
+            b.HasIndex("ArticleId").IsUnique();
+            b.ToTable("IngestionReceipts");
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.IntegrationApiKey", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.User", null).WithMany().HasForeignKey("OwnerId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
+        modelBuilder.Entity("Khabarwa.Domain.Entities.IngestionReceipt", b =>
+        {
+            b.HasOne("Khabarwa.Domain.Entities.IntegrationApiKey", null).WithMany().HasForeignKey("ApiKeyId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+            b.HasOne("Khabarwa.Domain.Entities.NewsArticle", null).WithMany().HasForeignKey("ArticleId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+        });
     }
 }
