@@ -87,3 +87,6 @@ JPEG/PNG/WebP uploads (5 MiB maximum, 4096px per side, 12MP maximum) are decoded
 
 ### News approval workflow
 Only SuperAdmin can review, approve, reject, publish and archive. Authors can submit their own draft/rejected articles; SuperAdmin may also submit any draft. Publication requires Approved status, at least one source and active category/district mappings. Reject/archive require a note. Every successful transition increments the article concurrency version and atomically writes NewsApprovalHistory; content revisions remain separate. SuperAdmin duplicate suggestions compare shared normalized source URLs and headline token overlap (bounded recent same-category candidates); suggestions are advisory and not proof of duplication. Public article/media routes and workflow UI remain pending. No social post or news scheduler is triggered by publication.
+
+### Approval management UI
+SuperAdmin `/admin/news-approval` provides paged stage queues. Both editorial roles access saved-article review at `/editorial/news/{id}/workflow`. Actions are separate from unsaved editor changes, use the saved concurrency version, and require confirmation; rejection and archive require a reason. Source references, duplicate suggestions (admin only), and transition history are shown. Publication changes database status only until the public website is implemented.

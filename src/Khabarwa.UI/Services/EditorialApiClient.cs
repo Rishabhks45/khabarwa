@@ -137,6 +137,21 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.MediaItem, ct) ?? throw new InvalidOperationException("Missing uploaded media.");
     }
 
+    public Task<List<NewsHistoryItem>> GetNewsHistoryAsync(Guid id, CancellationToken ct) =>
+        ReadAsync($"api/v1/admin/news/{id}/history", ApiJsonContext.Default.ListNewsHistoryItem, ct);
+    public Task<List<DuplicateCandidate>> GetDuplicatesAsync(Guid id, CancellationToken ct) =>
+        ReadAsync($"api/v1/admin/news/{id}/duplicates", ApiJsonContext.Default.ListDuplicateCandidate, ct);
+
+    public async Task<NewsTransitionResponse> TransitionNewsAsync(Guid id, NewsAction action, NewsTransitionRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, $"api/v1/admin/news/{id}/{action.ToString().ToLowerInvariant()}", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.NewsTransitionRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.NewsTransitionResponse, ct)
+            ?? throw new InvalidOperationException("Missing transition response.");
+    }
+
     private async Task<HttpRequestMessage> RequestAsync(HttpMethod method, string path, CancellationToken ct)
     {
         var token = await auth.GetAccessTokenAsync(ct) ?? throw new InvalidOperationException("Sign in is required.");

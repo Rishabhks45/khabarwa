@@ -1,0 +1,140 @@
+@page "/editorial/news/{Id:guid}/workflow"
+@layout EditorialLayout
+@attribute [Authorize(Roles = "SuperAdmin,BackOfficeUser")]
+@using Khabarwa.Application.Contracts.News
+@inject EditorialApiClient Api
+@inject AuthenticationStateProvider Authentication
+@inject ToastService Toasts
+@implements IDisposable
+
+<PageTitle>News Review | Khabarwa</PageTitle>
+<a href="editorial/news" class="text-sm font-medium text-red-700">← All news</a>
+<h1 class="mt-2 text-2xl font-bold">Article workflow</h1>
+@if (error is not null) { <p role="alert" class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p> }
+@if (loading) { <div class="mt-5 h-48 animate-pulse rounded-xl bg-slate-200" aria-label="Loading article review"></div> }
+else if (article is not null)
+{
+    <div class="mt-5 grid min-w-0 gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <section class="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
+            <div class="flex flex-wrap items-center gap-2"><span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold">@article.Status</span><span class="text-xs text-slate-500">@article.Origin · Version @article.Article.Version</span></div>
+            <h2 lang="hi" class="mt-4 text-2xl font-bold">@article.Article.Title</h2>
+            <p lang="hi" class="mt-3 font-medium text-slate-600">@article.Article.Summary</p>
+            @if (image is not null) { <img src="@image" alt="Featured image preview" class="mt-4 max-h-72 w-full rounded-lg object-contain" /> }
+            <div class="mt-5"><ArticleBodyPreview Content="@article.Article.Content" /></div>
+            <h3 class="mt-6 border-t pt-4 font-semibold">Source references</h3>
+            @foreach (var source in article.Article.Sources)
+            {
+                <div class="mt-2 break-all text-sm"><p class="font-medium">@source.Name</p><a href="@source.Url" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">@source.Url</a></div>
+            }
+            @if (article.Article.Sources.Count == 0) { <p class="mt-2 text-sm text-red-700">A source is required for submission and publication.</p> }
+            <div class="mt-5 flex flex-wrap gap-2"><a href="@($"editorial/news/{Id}")" class="rounded-lg border px-3 py-2 text-sm">Open article editor</a><a href="@($"editorial/news/{Id}/revisions")" class="rounded-lg border px-3 py-2 text-sm">Content revisions</a></div>
+        </section>
+        <div class="min-w-0 space-y-4">
+            <section class="rounded-xl border border-slate-200 bg-white p-5">
+                <h2 class="font-semibold">Editorial actions</h2>
+                <p class="mt-1 text-xs text-slate-500">Actions apply to the saved article version.</p>
+                <div class="mt-4 flex flex-wrap gap-2">
+                    @foreach (var action in Actions)
+                    {
+                        <button type="button" disabled="@(busy || refreshing)" @onclick="() => Begin(action)" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50">@ActionLabel(action)</button>
+                    }
+                </div>
+                @if (!Actions.Any()) { <p class="mt-3 text-sm text-slate-500">No actions available for this role and status.</p> }
+                <button disabled="@(busy || refreshing)" @onclick="ReloadAsync" class="mt-3 text-sm text-red-700">Refresh saved version</button>
+            </section>
+            @if (isAdmin)
+            {
+                <section class="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 class="font-semibold">Duplicate suggestions</h2>
+                    <p class="mt-1 text-xs text-slate-500">Advisory only; verify sources and context manually.</p>
+                    @if (duplicateError) { <p class="mt-2 text-sm text-red-700">Duplicate check unavailable.</p> }
+                    else if (duplicates.Count == 0) { <p class="mt-3 text-sm text-slate-500">No candidates found in the checked set.</p> }
+                    @foreach (var candidate in duplicates)
+                    {
+                        <div @key="candidate.Id" class="mt-3 border-t pt-3 text-sm"><a href="@($"editorial/news/{candidate.Id}/workflow")" target="_blank" rel="noopener noreferrer" class="break-words font-medium text-blue-800">@candidate.Title</a><p class="mt-1 text-xs text-slate-500">@candidate.Status · @candidate.HeadlineSimilarity.ToString("P0") headline overlap @(candidate.SharedSource ? "· Shared source" : "")</p></div>
+                    }
+                </section>
+            }
+            <section class="rounded-xl border border-slate-200 bg-white p-5">
+                <h2 class="font-semibold">Approval history</h2>
+                @if (historyError) { <p class="mt-2 text-sm text-red-700">History unavailable.</p> }
+                else if (history.Count == 0) { <p class="mt-3 text-sm text-slate-500">No transitions recorded.</p> }
+                @foreach (var entry in history)
+                {
+                    <article @key="entry.Version" class="mt-3 border-t pt-3 text-sm"><p class="font-medium">@entry.FromStatus → @entry.ToStatus</p><p class="mt-1 text-xs text-slate-500">@entry.ActorName · @entry.CreatedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm") IST</p>@if (!string.IsNullOrWhiteSpace(entry.Note)) { <p class="mt-2 whitespace-pre-wrap break-words">@entry.Note</p> }</article>
+                }
+            </section>
+        </div>
+    </div>
+}
+<UiDialog Open="@(selected.HasValue)" OpenChanged="CloseDialog" Title="Confirm editorial action" Busy="@busy">
+    @if (selected is NewsAction pending)
+    {
+        <p class="text-sm">Apply <strong>@ActionLabel(pending)</strong> to the saved article?</p>
+        <label class="mt-4 block text-sm">Editorial note @(pending is NewsAction.Reject or NewsAction.Archive ? "(required)" : "(optional)")<textarea @bind="note" rows="4" maxlength="2000" disabled="@busy" class="mt-1 block w-full rounded-lg border p-2"></textarea></label>
+        @if (dialogError is not null) { <p role="alert" class="mt-2 text-sm text-red-700">@dialogError</p> }
+        <div class="mt-4 flex justify-end gap-2"><button type="button" disabled="@busy" @onclick="Cancel" class="rounded border px-4 py-2 text-sm">Cancel</button><button type="button" disabled="@busy" @onclick="ConfirmAsync" class="rounded bg-red-700 px-4 py-2 text-sm text-white">Confirm @ActionLabel(pending)</button></div>
+    }
+</UiDialog>
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private readonly CancellationTokenSource stop = new();
+    private ArticleDetail? article;
+    private List<NewsHistoryItem> history=[];
+    private List<DuplicateCandidate> duplicates=[];
+    private bool isAdmin, loading=true, busy, refreshing, historyError, duplicateError;
+    private string? error, image, dialogError;
+    private string note="";
+    private NewsAction? selected;
+    private IEnumerable<NewsAction> Actions => article?.Status switch
+    {
+        "Draft" or "Rejected" => [NewsAction.Submit],
+        "PendingApproval" when isAdmin => [NewsAction.Review, NewsAction.Approve, NewsAction.Reject],
+        "UnderReview" when isAdmin => [NewsAction.Approve, NewsAction.Reject],
+        "Approved" when isAdmin => [NewsAction.Publish, NewsAction.Reject],
+        "Published" when isAdmin => [NewsAction.Archive],
+        _ => []
+    };
+    private static string ActionLabel(NewsAction action) => action switch { NewsAction.Submit => "Submit for approval", NewsAction.Review => "Start review", _ => action.ToString() };
+    protected override async Task OnParametersSetAsync()
+    {
+        isAdmin=(await Authentication.GetAuthenticationStateAsync()).User.IsInRole("SuperAdmin");
+        await ReloadAsync();
+    }
+    private async Task ReloadAsync()
+    {
+        loading=true; refreshing=true; error=null; article=null; image=null; history=[]; duplicates=[]; historyError=duplicateError=false;
+        try
+        {
+            article=await Api.GetNewsAsync(Id,stop.Token);
+            try { history=await Api.GetNewsHistoryAsync(Id,stop.Token); } catch (Exception ex) when (IsExpected(ex)) { historyError=true; }
+            if (isAdmin) { try { duplicates=await Api.GetDuplicatesAsync(Id,stop.Token); } catch (Exception ex) when (IsExpected(ex)) { duplicateError=true; } }
+            if (article.Article.FeaturedMediaId is Guid mediaId) { try { image=await Api.GetMediaPreviewAsync(mediaId,stop.Token); } catch (Exception ex) when (IsExpected(ex)) { } }
+        }
+        catch (Exception ex) when (IsExpected(ex)) { error="Could not load the saved article."; }
+        finally { loading=false; refreshing=false; }
+    }
+    private static bool IsExpected(Exception ex) => ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
+    private void Begin(NewsAction action) { if (!busy && Actions.Contains(action)) { selected=action; note=""; dialogError=null; } }
+    private void CloseDialog(bool open) { if (!open && !busy) Cancel(); }
+    private void Cancel() { selected=null; dialogError=null; }
+    private async Task ConfirmAsync()
+    {
+        if (busy || article is null || selected is not NewsAction action) return;
+        if ((action is NewsAction.Reject or NewsAction.Archive) && string.IsNullOrWhiteSpace(note)) { dialogError="A reason is required."; return; }
+        busy=true; dialogError=null;
+        try
+        {
+            var result=await Api.TransitionNewsAsync(Id,action,new(article.Article.Version,note),stop.Token);
+            article=article with { Status=result.Status, Article=article.Article with { Version=result.Version }, UpdatedAt=result.UpdatedAt, PublishedAt=result.PublishedAt };
+            selected=null;
+            Toasts.Success($"Article status: {result.Status}.");
+            await ReloadAsync();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict) { dialogError="Article version or status has changed. Cancel and refresh before retrying."; }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.BadRequest) { dialogError="Check required sources, active classifications and editorial note."; }
+        catch (Exception ex) when (IsExpected(ex)) { dialogError="The action could not be confirmed."; }
+        finally { busy=false; }
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

@@ -39,7 +39,7 @@
                         <td class="p-4">@CategoryName(item.CategoryId)<p class="text-xs text-slate-500">@DistrictName(item.DistrictId)</p></td>
                         <td class="p-4"><span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs">@item.Status</span></td>
                         <td class="whitespace-nowrap p-4 text-slate-600">@item.UpdatedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm")</td>
-                        <td class="whitespace-nowrap p-4"><a href="@($"editorial/news/{item.Id}")" class="font-medium text-red-700">@(item.Status is "Draft" or "Rejected" ? "Edit" : "View")</a><a href="@($"editorial/news/{item.Id}/revisions")" class="ml-3 text-slate-600">History</a></td>
+                        <td class="whitespace-nowrap p-4"><a href="@($"editorial/news/{item.Id}")" class="font-medium text-red-700">@(item.Status is "Draft" or "Rejected" ? "Edit" : "View")</a><a href="@($"editorial/news/{item.Id}/workflow")" class="ml-3 text-slate-600">Workflow</a><a href="@($"editorial/news/{item.Id}/revisions")" class="ml-3 text-slate-600">History</a></td>
                     </tr>
                 }
             }

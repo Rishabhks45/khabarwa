@@ -64,4 +64,8 @@ public sealed class ApiClient(HttpClient httpClient)
 [JsonSerializable(typeof(List<RevisionItem>))]
 [JsonSerializable(typeof(MediaPage))]
 [JsonSerializable(typeof(MediaItem))]
+[JsonSerializable(typeof(List<NewsHistoryItem>))]
+[JsonSerializable(typeof(List<DuplicateCandidate>))]
+[JsonSerializable(typeof(NewsTransitionRequest))]
+[JsonSerializable(typeof(NewsTransitionResponse))]
 internal sealed partial class ApiJsonContext : JsonSerializerContext;

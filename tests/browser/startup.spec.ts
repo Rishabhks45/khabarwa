@@ -180,3 +180,48 @@ test('editor creates a Hindi draft with sources and reads revision history', asy
   await page.getByRole('navigation', { name: 'Editorial navigation' }).getByRole('link', { name: 'News articles' }).click();
   await expect(page.getByText('पटना समाचार परीक्षण', { exact: true })).toBeVisible();
 });
+
+test('superadmin reviews and publishes only after approval', async ({ page }) => {
+  const id = '00000000-0000-4000-9000-000000000009';
+  const user = { id: 'a12b34c5-1234-4321-9876-123456789abc', email: 'admin@example.test', displayName: 'Admin', role: 'SuperAdmin' };
+  const now = new Date().toISOString();
+  const session = { accessToken: 'test-admin-access', refreshToken: 'test-admin-refresh', accessTokenExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), user };
+  let status = 'PendingApproval', version = 2;
+  const history: any[] = [];
+  const fields = { title: 'पटना समीक्षा परीक्षण', slug: 'review-test', summary: 'सारांश', content: 'विवरण', categoryId: '00000000-0000-4000-7000-000000000001', districtId: null, seoTitle: '', seoDescription: '', socialCaption: '', isBreakingNews: false, isFeatured: false, eventAt: null, sources: [{ name: 'Official', url: 'https://example.test/news' }], tags: [], additionalDistrictIds: [], featuredMediaId: null };
+  await page.route('**/api/v1/auth/login', route => route.fulfill({ json: session }));
+  await page.route('**/api/v1/editorial/overview', route => route.fulfill({ json: { states: 1, divisions: 9, districts: 38, categories: 14, activeStaff: 1, inactiveStaff: 0 } }));
+  await page.route('**/api/v1/admin/news**', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (req.method() === 'POST') {
+      const action = url.pathname.split('/').at(-1);
+      expect(req.postDataJSON().version).toBe(version);
+      const from = status;
+      if (action === 'approve') { expect(status).toBe('PendingApproval'); status = 'Approved'; }
+      else if (action === 'publish') { expect(status).toBe('Approved'); status = 'Published'; }
+      else throw new Error('Unexpected workflow action');
+      version++;
+      history.unshift({ fromStatus: from, toStatus: status, actorId: user.id, actorName: user.displayName, version, note: '', createdAt: now });
+      return route.fulfill({ json: { articleId: id, status, version, updatedAt: now, publishedAt: status === 'Published' ? now : null } });
+    }
+    if (url.pathname.endsWith('/history')) return route.fulfill({ json: history });
+    if (url.pathname.endsWith('/duplicates')) return route.fulfill({ json: [] });
+    if (url.pathname.endsWith(id)) return route.fulfill({ json: { id, authorId: user.id, status, origin: 'Manual', article: { ...fields, version }, createdAt: now, updatedAt: now, publishedAt: status === 'Published' ? now : null } });
+    const items = url.searchParams.get('status') === status ? [{ id, title: fields.title, slug: fields.slug, status, origin: 'Manual', categoryId: fields.categoryId, districtId: null, isBreakingNews: false, isFeatured: false, updatedAt: now, version }] : [];
+    return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 20 } });
+  });
+  await page.goto('/login');
+  await page.getByLabel('Email address').fill(user.email);
+  await page.getByLabel('Password', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Approval queue' }).click();
+  await page.getByRole('link', { name: 'Open review' }).click();
+  await expect(page.getByRole('heading', { name: fields.title })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm Approve' }).click();
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm Publish' }).click();
+  await expect(page.getByText('Approved → Published', { exact: true })).toBeVisible();
+});

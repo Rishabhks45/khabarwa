@@ -52,11 +52,13 @@ public sealed class MediaService(AppDbContext db, TimeProvider clock) : IMediaSe
             using var input = SKData.CreateCopy(upload.Bytes);
             using var codec = SKCodec.Create(input);
             if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Png or SKEncodedImageFormat.Webp)
-                || codec.FrameCount != 1) return null;
+                || codec.FrameCount > 1) return null;
             width = codec.Info.Width;
             height = codec.Info.Height;
             if (width < 1 || height < 1 || width > MaxDimension || height > MaxDimension || (long)width * height > MaxPixels) return null;
-            using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+            var info = new SKImageInfo(width, height, SKColorType.Bgra8888,
+                codec.Info.AlphaType == SKAlphaType.Opaque ? SKAlphaType.Opaque : SKAlphaType.Premul);
+            using var bitmap = new SKBitmap(info);
             if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success) return null;
             using var image = SKImage.FromBitmap(bitmap);
             using var output = image.Encode(SKEncodedImageFormat.Webp, 82);
