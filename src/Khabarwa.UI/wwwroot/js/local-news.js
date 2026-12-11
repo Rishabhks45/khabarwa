@@ -1,6 +1,7 @@
 // Coordinates are used only in this document. Only the selected district slug persists.
 (() => {
     const key = "khabarwa.local-district";
+    const attemptKey = "khabarwa.local-district-attempt";
     let boundaries;
 
     function findDistrict(latitude, longitude, accuracy, data) {
@@ -52,6 +53,16 @@
 
     async function detect() {
         if (!globalThis.isSecureContext || !navigator.geolocation) return "unsupported";
+        let permission;
+        try { permission = (await navigator.permissions?.query({ name: "geolocation" }))?.state; }
+        catch { /* Some browsers do not expose geolocation permission state. */ }
+        if (permission === "denied") return "denied";
+        if (permission !== "granted") {
+            try {
+                if (sessionStorage.getItem(attemptKey)) return "unavailable";
+                sessionStorage.setItem(attemptKey, "1");
+            } catch { /* Storage may be unavailable. The layout limits attempts per visit. */ }
+        }
         let position;
         try { position = await getPosition(); }
         catch (error) { return error?.code === 1 ? "denied" : "unavailable"; }
