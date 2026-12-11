@@ -23,7 +23,8 @@ else if(data is not null)
     @if(data.Latest.Count>0){<AdSlot Placement="home-top" />}
     @if(data.Breaking.Count>0)
     {
-        <div class="mt-5 flex items-center overflow-hidden rounded-lg border border-red-200"><a href="breaking" class="shrink-0 bg-red-700 px-3 py-3 text-sm font-bold text-white">ब्रेकिंग</a><div class="flex gap-6 overflow-x-auto whitespace-nowrap px-4 text-sm font-medium">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")">@item.Title</a>}</div></div>
+        var tickerDuration = $"{Math.Max(18, data.Breaking.Count * 9)}s";
+        <div class="mt-5 flex items-center overflow-hidden rounded-lg border border-red-200"><a href="breaking" class="relative z-10 shrink-0 bg-red-700 px-3 py-3 text-sm font-bold text-white">ब्रेकिंग</a><div class="kw-ticker-viewport min-w-0 flex-1 overflow-hidden"><div class="kw-ticker-track flex items-center whitespace-nowrap text-sm font-medium" style="@($"--kw-ticker-duration:{tickerDuration}")"><div class="kw-ticker-group flex shrink-0 items-center gap-8 whitespace-nowrap px-4">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")" class="kw-ticker-item inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap hover:text-red-700 hover:underline">@item.Title</a>}</div><div class="kw-ticker-group flex shrink-0 items-center gap-8 whitespace-nowrap px-4" aria-hidden="true">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")" tabindex="-1" class="kw-ticker-item inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap hover:text-red-700 hover:underline">@item.Title</a>}</div></div></div></div>
     }
     @if(Lead is not null)
     {

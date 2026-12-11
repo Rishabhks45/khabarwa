@@ -19,12 +19,17 @@
     window.addEventListener("storage", event => { if (event.key === key || event.key === null) { preference = read(); apply(); } });
     window.khabarwaTheme = {
         get: () => preference,
+        resolved: () => preference === "system" ? (media.matches ? "dark" : "light") : preference,
         set: value => {
             if (!valid(value)) return preference;
             preference = value;
             try { localStorage.setItem(key, value); } catch { /* in-memory preference remains usable */ }
             apply();
             return preference;
+        },
+        toggle: () => {
+            const current = preference === "system" ? (media.matches ? "dark" : "light") : preference;
+            return window.khabarwaTheme.set(current === "dark" ? "light" : "dark");
         }
     };
 })();
