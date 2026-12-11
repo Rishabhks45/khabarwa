@@ -413,22 +413,25 @@ test('theme preference persists across public, login and system changes', async 
   await page.emulateMedia({colorScheme:'light'});
   await page.goto('/login');
   const root=page.locator('html');
-  const picker=page.getByRole('combobox',{name:'Color theme'});
+  const picker=page.getByRole('button',{name:'Color theme'});
   await expect(picker).toBeEnabled();
   await expect(root).toHaveAttribute('data-theme','light');
-  await picker.selectOption('dark');
+  await picker.click();
+  await page.locator('[data-selector-panel] [role="option"][data-option-value="dark"]').click();
   await expect(root).toHaveAttribute('data-theme','dark');
   await expect(page.locator('.kw-auth-main')).toHaveCSS('background-color','rgb(11, 18, 32)');
   await page.reload();
-  await expect(picker).toHaveValue('dark');
+  await expect(picker).toHaveText('Dark');
   await page.getByRole('link',{name:'Back to news'}).click();
-  const publicPicker=page.getByRole('combobox',{name:'रंग थीम'});
-  await expect(publicPicker).toHaveValue('dark');
-  await publicPicker.selectOption('system');
+  const publicPicker=page.getByRole('button',{name:'रंग थीम'});
+  await expect(publicPicker).toHaveText('डार्क');
+  await publicPicker.click();
+  await page.locator('[data-selector-panel] [role="option"][data-option-value="system"]').click();
   await expect(root).toHaveAttribute('data-theme','light');
   await page.emulateMedia({colorScheme:'dark'});
   await expect(root).toHaveAttribute('data-theme','dark');
-  await publicPicker.selectOption('light');
+  await publicPicker.click();
+  await page.locator('[data-selector-panel] [role="option"][data-option-value="light"]').click();
   await expect(root).toHaveAttribute('data-theme','light');
 });
 
@@ -445,8 +448,9 @@ for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:144
     await page.route('**/api/v1/advertisements/active',r=>r.fulfill({json:[]}));
     for(const theme of ['light','dark']){
       await page.goto('/latest');
-      const picker=page.getByRole('combobox',{name:'रंग थीम'});
-      await expect(picker).toBeEnabled();await picker.selectOption(theme);
+      const picker=page.getByRole('button',{name:'रंग थीम'});
+      await expect(picker).toBeEnabled();await picker.click();
+      await page.locator(`[data-selector-panel] [role="option"][data-option-value="${theme}"]`).click();
       await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
       await expect(page.getByRole('heading',{name:news.title,exact:true})).toBeVisible();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
@@ -493,7 +497,8 @@ for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:144
       ['/admin/dashboard','Admin dashboard','Article views'],['/editorial/news','News articles','No news articles found.'],['/admin/news-approval','Approval queue','No articles in this stage.'],['/editorial/media','Media library','No images found'],['/admin/users','Staff users','Audit Admin'],['/admin/regions','Regions','Bihar'],['/admin/categories','News categories','Politics'],['/admin/social/accounts','Social accounts','Audit Facebook page'],['/admin/social/posts','Social publishing','No social posts prepared.'],['/admin/advertisements','Advertisements','Homepage top'],['/admin/analytics','Analytics & reports','Daily article views'],['/admin/integration','News integration','No integration keys issued.'],['/admin/settings','Website settings','Brand preview'],['/account/profile','My profile','Personal information']
     ];
     for(const theme of ['light','dark']){
-      const picker=page.getByRole('combobox',{name:'Color theme'});await expect(picker).toBeEnabled();await picker.selectOption(theme);
+      const picker=page.getByRole('button',{name:'Color theme'});await expect(picker).toBeEnabled();await picker.click();
+      await page.locator(`[data-selector-panel] [role="option"][data-option-value="${theme}"]`).click();
       for(const [path,heading,marker] of routes){
         await page.goto(path);const main=page.locator('#editorial-content');
         await expect(main.getByRole('heading',{name:heading,exact:true})).toBeVisible();

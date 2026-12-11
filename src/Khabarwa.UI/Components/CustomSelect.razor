@@ -10,8 +10,11 @@
     </button>
     @if(open&&!Disabled)
     {
-        <div @ref="panel" popover="manual" class="kw-popover kw-select-popover" data-selector-panel>
-            <input @ref="searchInput" type="search" aria-label="@($"Search {Label}")" placeholder="@SearchPlaceholder" @bind="search" @bind:event="oninput" class="kw-search-input"/>
+        <div @ref="panel" popover="manual" class="kw-popover kw-select-popover" data-selector-panel data-min-width="@(MinWidth>0?MinWidth.ToString():null)">
+            @if(ShowSearch)
+            {
+                <input @ref="searchInput" type="search" aria-label="@($"Search {Label}")" placeholder="@SearchPlaceholder" @bind="search" @bind:event="oninput" class="kw-search-input"/>
+            }
             <div id="@listId" role="listbox" aria-label="@Label" class="kw-options">
                 @if(Placeholder is not null&&AllowClear&&Options.Any()&&string.IsNullOrWhiteSpace(search))
                 {
@@ -42,6 +45,8 @@
     [Parameter]public string EmptyText{get;set;}="No matching options";
     private readonly string listId="select-"+Guid.NewGuid().ToString("N");
     [Parameter]public bool AllowClear{get;set;}=true;
+    [Parameter]public bool ShowSearch{get;set;}=true;
+    [Parameter]public int MinWidth{get;set;}
     [Parameter]public string UnavailableText{get;set;}="No options available";
     private bool open,focusSearch,focusTrigger;
     private IJSObjectReference? module;
@@ -64,7 +69,7 @@
             module??=await JS.InvokeAsync<IJSObjectReference>("import","./js/floating-controls.js");
             self??=DotNetObjectReference.Create(this);
             await module.InvokeVoidAsync("openPanel",trigger,panel,self,"select");
-            if(focusSearch){focusSearch=false;await searchInput.FocusAsync();}
+            if(focusSearch){focusSearch=false;if(ShowSearch)await searchInput.FocusAsync();}
         }
         else if(module is not null)await module.InvokeVoidAsync("closePanel",trigger);
         if(focusTrigger){focusTrigger=false;if(!Disabled)await trigger.FocusAsync();}

@@ -10,6 +10,11 @@ public sealed class PublicSeoRenderer(Uri origin,string publisher)
     public string Url(string path)=>new Uri(origin,path).AbsoluteUri;
     public string ArticleUrl(string slug)=>Url("news/"+Uri.EscapeDataString(slug));
     public string ImageUrl(Guid id)=>Url($"api/v1/media/{id}/social.jpg");
+    private string BrandHeader() =>
+        "<header class=\"border-b border-slate-200 bg-white\">" +
+        "<div class=\"mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 py-4\">" +
+        "<a href=\"/\" class=\"flex items-center gap-3\"><span class=\"flex size-10 shrink-0 items-center justify-center rounded-lg bg-red-700 text-2xl font-black text-white\">ख</span><span><span class=\"block text-xl font-black tracking-tight text-slate-950\">" + E(publisher) + "</span><span class=\"block text-xs font-medium text-red-700\">अपनी मिट्टी, अपनी खबर।</span></span></a>" +
+        "</div></header>";
     public (string Head,string Body) Article(PublicArticle article)
     {
         var n=article.News;
@@ -40,7 +45,7 @@ public sealed class PublicSeoRenderer(Uri origin,string publisher)
         }
         // Default JSON serializer escapes HTML-sensitive characters, including script closing tags.
         head.Append("<script type=\"application/ld+json\">").Append(JsonSerializer.Serialize(json)).Append("</script>");
-        var body=new StringBuilder("<main class=\"mx-auto max-w-3xl p-5\"><nav><a href=\"/\">खबरवा</a></nav><article>");
+        var body=new StringBuilder("<main class=\"min-h-screen bg-slate-50 text-slate-950\">").Append(BrandHeader()).Append("<div class=\"mx-auto max-w-3xl p-5\"><article class=\"rounded-xl border border-slate-200 bg-white p-5\">");
         body.Append("<p class=\"text-sm text-red-700\">").Append(E(n.Category)).Append("</p><h1 class=\"text-3xl font-bold\">").Append(E(n.Title)).Append("</h1><p>").Append(E(n.Summary)).Append("</p><time datetime=\"").Append(E(n.PublishedAt.ToString("O"))).Append("\">").Append(E(n.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd/MM/yyyy HH:mm"))).Append(" IST</time>");
         if(n.FeaturedMediaId is Guid imageId)body.Append("<figure><img class=\"w-full\" src=\"").Append(E(Url($"api/v1/media/{imageId}/content"))).Append("\" alt=\"").Append(E(n.ImageAlt)).Append("\"><figcaption>").Append(E(article.ImageCredit)).Append("</figcaption></figure>");
         foreach(var raw in article.Content.Replace("\r","").Split('\n'))
@@ -64,30 +69,31 @@ public sealed class PublicSeoRenderer(Uri origin,string publisher)
                     body.Append("<li><a rel=\"noopener noreferrer\" href=\"").Append(E(u.AbsoluteUri)).Append("\">").Append(E(s.Name)).Append("</a></li>");
             body.Append("</ul>");
         }
-        body.Append("</article><aside><h2>संबंधित खबरें</h2>").Append(Links(article.Related)).Append("</aside></main>");
+        body.Append("</article><aside class=\"mt-6\"><h2>संबंधित खबरें</h2>").Append(Links(article.Related)).Append("</aside></div></main>");
         return(head.ToString(),body.ToString());
     }
     public (string Head,string Body) Home(PublicHome home,IEnumerable<(string Label,string Path)>? navigation=null)=>
         (Head(publisher+" | बिहार की ताज़ा खबरें","बिहार की स्थानीय खबरें। अपनी मिट्टी, अपनी खबर।",Url(""),"website"),
-        "<main class=\"mx-auto max-w-5xl p-5\"><h1 class=\"text-3xl font-bold\">खबरवा — बिहार की खबरें</h1>"+
+        "<main class=\"min-h-screen bg-slate-50 text-slate-950\">"+BrandHeader()+
+        "<div class=\"mx-auto max-w-5xl p-5\"><h1 class=\"text-2xl font-bold text-slate-950 sm:text-3xl\">खबरवा — बिहार की खबरें</h1>"+
         Navigation([("ताज़ा खबरें","latest"),("ब्रेकिंग","breaking"),("चर्चित खबरें","trending"),("स्थानीय खबरें","local-news"),("हमारे बारे में","about")])+
-        Navigation(navigation??[])+"<h2>ताज़ा खबरें</h2>"+Links(home.Latest)+"</main>");
+        Navigation(navigation??[])+"<h2 class=\"mt-6 border-l-4 border-red-700 pl-3 text-lg font-bold\">ताज़ा खबरें</h2>"+Links(home.Latest)+"</div></main>");
     public (string Head,string Body) Feed(string title,string path,PublicNewsPage page,bool index=true)
     {
         string PagePath(int number)=>path+(number<=1?"":(path.Contains('?')?"&":"?")+"page="+number);
-        var body="<main class=\"mx-auto max-w-5xl p-5\"><a href=\"/\">खबरवा</a><h1 class=\"text-3xl font-bold\">"+E(title)+"</h1>"+
-            (page.Items.Count==0?"<p>कोई खबर नहीं मिली।</p>":Links(page.Items));
+        var body="<main class=\"min-h-screen bg-slate-50 text-slate-950\">"+BrandHeader()+"<div class=\"mx-auto max-w-5xl p-5\"><h1 class=\"text-2xl font-bold text-slate-950 sm:text-3xl\">"+E(title)+"</h1>"+
+            (page.Items.Count==0?"<p class=\"mt-4 rounded-lg border border-slate-200 bg-white p-5 text-slate-600\">कोई खबर नहीं मिली।</p>":Links(page.Items));
         var links=new List<(string Label,string Path)>();
         if(page.Page>1)links.Add(("पिछला",PagePath(page.Page-1)));
         if((long)page.Page*page.PageSize<page.Total)links.Add(("अगला",PagePath(page.Page+1)));
-        return(Head(title+" | "+publisher,title,Url(PagePath(page.Page)),"website",index),body+Navigation(links)+"</main>");
+        return(Head(title+" | "+publisher,title,Url(PagePath(page.Page)),"website",index),body+Navigation(links)+"</div></main>");
     }
     public (string Head,string Body) Info(string title,string path,IEnumerable<string> paragraphs,IEnumerable<(string Label,string Path)> links)=>
-        (Head(title+" | "+publisher,title,Url(path),"website"),"<main class=\"mx-auto max-w-3xl p-5\"><a href=\"/\">खबरवा</a><h1 class=\"text-3xl font-bold\">"+E(title)+"</h1>"+
-            string.Concat(paragraphs.Select(x=>"<p class=\"mt-3\">"+E(x)+"</p>"))+Navigation(links)+"</main>");
-    private string Navigation(IEnumerable<(string Label,string Path)> links)=>"<nav class=\"my-3 flex flex-wrap gap-3\">"+string.Concat(links.Select(x=>"<a href=\""+E(Url(x.Path))+"\">"+E(x.Label)+"</a>"))+"</nav>";
+        (Head(title+" | "+publisher,title,Url(path),"website"),"<main class=\"min-h-screen bg-slate-50 text-slate-950\">"+BrandHeader()+"<div class=\"mx-auto max-w-3xl p-5\"><h1 class=\"text-2xl font-bold text-slate-950 sm:text-3xl\">"+E(title)+"</h1>"+
+            string.Concat(paragraphs.Select(x=>"<p class=\"mt-3 text-slate-700\">"+E(x)+"</p>"))+Navigation(links)+"</div></main>");
+    private string Navigation(IEnumerable<(string Label,string Path)> links)=>"<nav class=\"my-3 flex flex-wrap gap-2\">"+string.Concat(links.Select(x=>"<a class=\"rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:border-red-300 hover:text-red-700\" href=\""+E(Url(x.Path))+"\">"+E(x.Label)+"</a>"))+"</nav>";
     public static string MissingHead=>"<title>खबर उपलब्ध नहीं है</title><meta name=\"robots\" content=\"noindex,follow\">";
-    private string Links(IEnumerable<PublicNewsItem> items)=>"<ul>"+string.Concat(items.Select(x=>"<li class=\"py-2\"><a href=\""+E(ArticleUrl(x.Slug))+"\">"+E(x.Title)+"</a></li>"))+"</ul>";
+    private string Links(IEnumerable<PublicNewsItem> items)=>"<ul class=\"mt-3 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white\">"+string.Concat(items.Select(x=>"<li class=\"px-4 py-3\"><a class=\"font-semibold text-slate-900 hover:text-red-700\" href=\""+E(ArticleUrl(x.Slug))+"\">"+E(x.Title)+"</a></li>"))+"</ul>";
     private static string Meta(string name,string content,bool property=false)=>"<meta "+(property?"property":"name")+"=\""+E(name)+"\" content=\""+E(content)+"\">";
     private string Head(string title,string description,string canonical,string type,bool index=true)=>
         "<title>"+E(title)+"</title><link rel=\"canonical\" href=\""+E(canonical)+"\">"+

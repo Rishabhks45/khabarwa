@@ -4,7 +4,8 @@ function position(state) {
     const {trigger,panel,kind}=state;
     if(!trigger.isConnected||!panel.isConnected)return;
     const r=trigger.getBoundingClientRect(), pad=12, gap=6;
-    const width=Math.min(Math.max(r.width,kind==="calendar"?300:0),window.innerWidth-pad*2);
+    const minWidth=Number(panel.dataset.minWidth)||(kind==="calendar"?300:0);
+    const width=Math.min(Math.max(r.width,minWidth),window.innerWidth-pad*2);
     panel.style.width=width+"px";
     panel.style.left=Math.max(pad,Math.min(r.left,window.innerWidth-pad-width))+"px";
     const below=window.innerHeight-r.bottom-gap-pad, above=r.top-gap-pad;

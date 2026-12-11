@@ -1,27 +1,26 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
 <div class="@($"kw-theme-switcher {(OnDarkSurface?"kw-theme-on-dark":"")}")">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
-    <select aria-label="@(Hindi?"रंग थीम":"Color theme")" title="@(Hindi?"रंग थीम":"Color theme")" value="@preference" @onchange="ChangeAsync" disabled="@(!ready)">
-        <option value="light">@(Hindi?"लाइट":"Light")</option>
-        <option value="dark">@(Hindi?"डार्क":"Dark")</option>
-        <option value="system">@(Hindi?"सिस्टम":"System")</option>
-    </select>
+    <svg class="kw-theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
+    <CustomSelect TValue="string" Label="@(Hindi?"रंग थीम":"Color theme")" Value="@preference" ValueChanged="ChangeAsync" Options="@Options" AllowClear="false" ShowSearch="false" MinWidth="156" Disabled="@(!ready)" Class="kw-theme-select" />
 </div>
 @code{
     [Parameter]public bool Hindi{get;set;}
     [Parameter]public bool OnDarkSurface{get;set;}
     private string preference="light";
     private bool ready;
+    private IReadOnlyList<SelectChoice<string>> Options=>Hindi
+        ?[new("light","लाइट"),new("dark","डार्क"),new("system","सिस्टम")]
+        :[new("light","Light"),new("dark","Dark"),new("system","System")];
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if(!firstRender)return;
         try{preference=await JS.InvokeAsync<string>("khabarwaTheme.get");ready=true;StateHasChanged();}
         catch(JSException){}
     }
-    private async Task ChangeAsync(ChangeEventArgs args)
+    private async Task ChangeAsync(string value)
     {
-        if(args.Value is not string value||value is not ("light" or "dark" or "system"))return;
+        if(value is not ("light" or "dark" or "system"))return;
         try{preference=await JS.InvokeAsync<string>("khabarwaTheme.set",value);}
         catch(JSException){}
     }
