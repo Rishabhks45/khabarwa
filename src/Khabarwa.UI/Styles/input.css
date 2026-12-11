@@ -204,3 +204,22 @@ html[data-theme="dark"] .kw-brand-logo__dark{display:block}
 .kw-brand-logo--mark{width:40px}
 .kw-public-brand .kw-brand-logo:not(.kw-brand-logo--mark){width:clamp(146px, 40vw, 205px)}
 .kw-admin-brand .kw-brand-logo:not(.kw-brand-logo--mark){width:148px}
+
+/* Keep public footer links easy to tap without stacking whole sections on mobile. */
+.kw-footer-brand .kw-brand-logo:not(.kw-brand-logo--mark) { width: 140px; }
+.kw-footer-group a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    max-width: 100%;
+    padding-block: 4px;
+    color: #cbd5e1;
+    font-size: .875rem;
+    line-height: 1.35;
+    text-underline-offset: .2em;
+}
+.kw-footer-group a:hover { text-decoration: underline; }
+.kw-footer-group a:focus-visible { outline: 2px solid #f8fafc; outline-offset: 2px; border-radius: 2px; }
+@media (min-width: 1024px) {
+    .kw-footer-brand .kw-brand-logo:not(.kw-brand-logo--mark) { width: 164px; }
+}

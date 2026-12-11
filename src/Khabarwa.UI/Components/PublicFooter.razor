@@ -1,0 +1,78 @@
+@using Khabarwa.Application.Contracts.Settings
+
+<footer class="kw-public-footer mt-6 bg-slate-950 px-4 pb-4 pt-5 text-slate-200 sm:mt-10 sm:px-6 sm:pb-5 sm:pt-8">
+    <div class="mx-auto max-w-7xl">
+        <div class="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-6 lg:grid-cols-4">
+            <div class="kw-footer-brand col-span-2 min-w-0 border-b border-slate-800 pb-3 lg:col-span-1 lg:border-0 lg:pb-0">
+                <a href="/" aria-label="@($"{Profile.BrandName} होम")" class="inline-flex min-w-0 max-w-full items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+                    @if (Profile.BrandName == SiteProfile.Default.BrandName)
+                    {
+                        <BrandLogo OnDarkSurface="true" />
+                    }
+                    else
+                    {
+                        <BrandLogo MarkOnly="true" OnDarkSurface="true" />
+                        <span class="min-w-0 break-words text-xl font-black text-white">@Profile.BrandName</span>
+                    }
+                </a>
+                @if (!string.IsNullOrWhiteSpace(Profile.Tagline))
+                {
+                    <p class="mt-1 text-xs leading-relaxed text-slate-400 sm:text-sm">@Profile.Tagline</p>
+                }
+            </div>
+
+            <nav aria-labelledby="kw-footer-news" class="kw-footer-group min-w-0">
+                <h2 id="kw-footer-news" class="text-sm font-semibold text-white">खबरें</h2>
+                <ul class="mt-1">
+                    <li><a href="latest">ताज़ा खबरें</a></li>
+                    <li><a href="breaking">ब्रेकिंग</a></li>
+                    <li><a href="trending">चर्चित खबरें</a></li>
+                    <li><a href="local-news">स्थानीय खबरें</a></li>
+                </ul>
+            </nav>
+
+            <nav aria-labelledby="kw-footer-info" class="kw-footer-group min-w-0">
+                <h2 id="kw-footer-info" class="text-sm font-semibold text-white">खबरवा के बारे में</h2>
+                <ul class="mt-1">
+                    <li><a href="about">हमारे बारे में</a></li>
+                    <li><a href="editorial-policy">संपादकीय प्रक्रिया</a></li>
+                    <li><a href="contact">संपर्क</a></li>
+                    @foreach (var policy in PublishedPolicyKeys)
+                    {
+                        <li><a href="@policy">@PolicyLabel(policy)</a></li>
+                    }
+                </ul>
+            </nav>
+
+            <nav aria-labelledby="kw-footer-join" class="kw-footer-group kw-footer-join col-span-2 min-w-0 border-t border-slate-800 pt-1 lg:col-span-1 lg:border-0 lg:pt-0">
+                <h2 id="kw-footer-join" class="sr-only text-sm font-semibold text-white lg:not-sr-only">जुड़ें</h2>
+                <ul class="flex flex-wrap items-center gap-x-4 lg:mt-1 lg:block">
+                    <li><a href="login">संपादकीय लॉगिन</a></li>
+                    @if (!string.IsNullOrWhiteSpace(Profile.FacebookUrl))
+                    {
+                        <li><a href="@Profile.FacebookUrl" target="_blank" rel="noopener noreferrer">Facebook</a></li>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Profile.InstagramUrl))
+                    {
+                        <li><a href="@Profile.InstagramUrl" target="_blank" rel="noopener noreferrer">Instagram</a></li>
+                    }
+                </ul>
+            </nav>
+        </div>
+        <p class="mt-2 text-xs text-slate-400 lg:mt-5 lg:border-t lg:border-slate-800 lg:pt-3">© @DateTime.UtcNow.Year @Profile.BrandName</p>
+    </div>
+</footer>
+
+@code {
+    [Parameter, EditorRequired] public SiteProfile Profile { get; set; } = SiteProfile.Default;
+    [Parameter, EditorRequired] public IReadOnlyList<string> PublishedPolicyKeys { get; set; } = [];
+
+    private static string PolicyLabel(string key) => key switch
+    {
+        "privacy-policy" => "गोपनीयता नीति",
+        "terms" => "नियम एवं शर्तें",
+        "corrections-policy" => "सुधार नीति",
+        "grievance-policy" => "शिकायत निवारण नीति",
+        _ => key
+    };
+}

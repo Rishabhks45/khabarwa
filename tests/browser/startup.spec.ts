@@ -681,3 +681,51 @@ test('district geolocation does not run on a shared district link', async ({page
   await expect(page).toHaveURL('/district/saran');
   expect(boundaryRequests).toBe(0);
 });
+
+for (const view of [
+  {width:320,height:700,theme:'light'},
+  {width:390,height:844,theme:'dark'},
+  {width:1280,height:900,theme:'dark'}
+]) {
+  test(`public footer stays compact at ${view.width}px in ${view.theme}`, async ({page},info) => {
+    await page.setViewportSize({width:view.width,height:view.height});
+    await page.addInitScript(theme=>localStorage.setItem('khabarwa.theme',theme),view.theme);
+    await page.route('**/api/v1/masters/**', route=>route.fulfill({json:[]}));
+    await page.route('**/api/v1/site/settings', route=>route.fulfill({json:{
+      profile:{brandName:'खबरवा',tagline:'अपनी मिट्टी, अपनी खबर।',publisherName:'',contactEmail:'',grievanceEmail:'',grievanceOfficer:'',officeAddress:'',facebookUrl:'https://www.facebook.com/khabarwa',instagramUrl:'https://www.instagram.com/khabarwa',version:0},
+      publishedPolicyKeys:['privacy-policy','terms','corrections-policy','grievance-policy']
+    }}));
+    const now=new Date().toISOString();
+    const news={slug:'footer-test',title:'बिहार की खबर',summary:'समाचार का सारांश',category:'बिहार',categorySlug:'bihar',district:null,districtSlug:null,featuredMediaId:null,imageAlt:null,publishedAt:now,isBreakingNews:false,isFeatured:false};
+    await page.route('**/api/v1/news/footer-test', route=>route.fulfill({json:{news,content:'यह बिहार की एक परीक्षण खबर है।',seoTitle:'',seoDescription:'',eventAt:null,updatedAt:now,imageCredit:null,tags:[],sources:[],related:[],corrections:[]}}));
+    await page.goto('/news/footer-test');
+    await expect(page.getByRole('heading',{name:news.title,exact:true})).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme',view.theme);
+    const footer=page.getByRole('contentinfo');
+    const newsGroup=footer.getByRole('navigation',{name:'खबरें',exact:true});
+    const infoGroup=footer.getByRole('navigation',{name:'खबरवा के बारे में'});
+    const joinGroup=footer.getByRole('navigation',{name:'जुड़ें'});
+    await expect(infoGroup.getByRole('link',{name:'गोपनीयता नीति'})).toHaveAttribute('href','privacy-policy');
+    await expect(infoGroup.getByRole('link',{name:'शिकायत निवारण नीति'})).toHaveAttribute('href','grievance-policy');
+    await expect(newsGroup.getByRole('link',{name:'स्थानीय खबरें'})).toHaveAttribute('href','local-news');
+    await expect(joinGroup.getByRole('link',{name:'संपादकीय लॉगिन'})).toHaveAttribute('href','login');
+    await expect(joinGroup.getByRole('link',{name:'Facebook'})).toBeVisible();
+    await expect(joinGroup.getByRole('link',{name:'Instagram'})).toBeVisible();
+    const left=await newsGroup.boundingBox();
+    const right=await infoGroup.boundingBox();
+    expect(Math.abs(left!.y-right!.y)).toBeLessThan(2);
+    expect(right!.x).toBeGreaterThan(left!.x+80);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    if(view.width<640) {
+      expect((await footer.boundingBox())!.height).toBeLessThan(460);
+      await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+      const copyright=footer.getByText(/©/);
+      const bottomNav=page.getByRole('navigation',{name:'मोबाइल नेविगेशन'});
+      await expect.poll(async()=>{
+        const row=(await copyright.boundingBox())!;
+        return row.y+row.height < (await bottomNav.boundingBox())!.y;
+      }).toBe(true);
+    }
+    await footer.screenshot({path:info.outputPath('footer.png'),animations:'disabled'});
+  });
+}
