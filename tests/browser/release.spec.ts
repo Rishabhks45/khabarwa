@@ -6,7 +6,8 @@ test('published production package boots WASM and authenticates with real API', 
   if(!email||!password)throw new Error('Disposable release fixture credentials are required.');
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.name));
-  await page.goto('/');
+  const document=await page.goto('/');
+  expect(document?.headers()['permissions-policy']).toContain('geolocation=(self)');
   await expect(page.getByRole('button',{name:'रंग थीम'})).toBeEnabled({timeout:60_000});
   await expect(page.getByText('अभी कोई खबर प्रकाशित नहीं हुई है।',{exact:true})).toBeVisible({timeout:20_000});
   await page.screenshot({path:info.outputPath('public-home.png'),animations:'disabled'});

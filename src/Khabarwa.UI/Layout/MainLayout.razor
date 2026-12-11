@@ -2,8 +2,10 @@
 @using Khabarwa.Application.Contracts.Masters
 @using Khabarwa.Application.Contracts.Settings
 @using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.JSInterop
 @inject ApiClient Api
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 @implements IDisposable
 
 <div class="kw-public min-h-screen bg-white text-slate-950">
@@ -44,6 +46,24 @@
                 </div>
                 @if(districtFailed){<div role="alert" class="flex flex-wrap items-center gap-2 text-xs text-red-800"><span>जिले लोड नहीं हो सके।</span><button type="button" @onclick="LoadDistrictsAsync" class="font-semibold underline">फिर कोशिश करें</button></div>}
                 else if(!districtLoading&&districts.Count==0){<p class="text-xs text-slate-500">अभी कोई जिला उपलब्ध नहीं है।</p>}
+                @if (!districtLoading && districts.Count > 0)
+                {
+                    <div class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:w-auto">
+                        <button type="button" class="inline-flex min-h-10 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-900 hover:bg-slate-100 focus-visible:outline-2 disabled:opacity-60"
+                                aria-describedby="local-location-privacy" disabled="@locating" @onclick="DetectDistrictAsync">
+                            @(locating ? "जिला खोज रहे हैं…" : "मेरी लोकेशन से जिला चुनें")
+                        </button>
+                        @if (SelectedDistrict.Length > 0)
+                        {
+                            <button type="button" class="min-h-10 text-xs font-semibold text-red-700 underline" @onclick="ShowStatewideAsync">बिहार की सभी खबरें</button>
+                        }
+                        <span id="local-location-privacy" class="sr-only">लोकेशन की जाँच इसी ब्राउज़र में होती है। सिर्फ़ चुना हुआ जिला याद रखा जाता है।</span>
+                    </div>
+                }
+                @if (locationMessage.Length > 0)
+                {
+                    <p role="status" class="w-full text-xs text-slate-600">@locationMessage</p>
+                }
                 <a href="local-news" class="hidden items-center gap-1.5 text-xs font-semibold text-red-700 hover:underline sm:ml-auto sm:inline-flex">सभी स्थानीय खबरें <span aria-hidden="true">→</span></a>
             </div>
         </div>
@@ -89,7 +109,10 @@
     private IReadOnlyList<string> policies=[];
     private static string PolicyLabel(string key)=>key switch{"privacy-policy"=>"गोपनीयता नीति","terms"=>"नियम एवं शर्तें","corrections-policy"=>"सुधार नीति","grievance-policy"=>"शिकायत निवारण नीति",_=>key};
     private string search="";
-    private bool districtLoading=true,districtFailed;
+    private bool districtLoading = true, districtFailed, locating, preferenceChecked, disposed;
+    private string locationMessage = "";
+    private int navigationVersion;
+    private bool canRestorePreference;
     private string SelectedDistrict
     {
         get
@@ -100,7 +123,8 @@
     }
     protected override async Task OnInitializedAsync()
     {
-        Navigation.LocationChanged+=LocationChanged;
+        canRestorePreference = Navigation.ToBaseRelativePath(Navigation.Uri).Length == 0;
+        Navigation.LocationChanged += LocationChanged;
         var districtTask=LoadDistrictsAsync();
         try { var site=await Api.GetSiteSettingsAsync(stop.Token);if(site is not null){profile=site.Profile;policies=site.PublishedPolicyKeys;} }
         catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
@@ -118,7 +142,91 @@
         catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){districtFailed=!stop.IsCancellationRequested;}
         finally{districtLoading=false;}
     }
-    private void DistrictChanged(string slug){if(!string.IsNullOrWhiteSpace(slug))Navigation.NavigateTo("district/"+Uri.EscapeDataString(slug));}
-    private void LocationChanged(object? sender,LocationChangedEventArgs e)=>_ = InvokeAsync(StateHasChanged);
-    public void Dispose(){Navigation.LocationChanged-=LocationChanged;stop.Cancel();stop.Dispose();}
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (preferenceChecked || districtLoading) return;
+        preferenceChecked = true;
+        if (!canRestorePreference || navigationVersion != 0 || districts.Count == 0) return;
+        var saved = await InvokeLocationAsync("getPreference");
+        if (!disposed && navigationVersion == 0 && IsAvailableDistrict(saved))
+            NavigateToDistrict(saved, replace: true);
+    }
+
+    private bool IsAvailableDistrict(string slug) => districts.Any(d => d.IsActive && d.Slug == slug);
+
+    private async Task DistrictChanged(string slug)
+    {
+        if (!IsAvailableDistrict(slug)) return;
+        var version = ++navigationVersion;
+        locationMessage = "";
+        await SaveDistrictPreferenceAsync(slug);
+        if (!disposed && version == navigationVersion)
+            NavigateToDistrict(slug);
+    }
+
+    private async Task DetectDistrictAsync()
+    {
+        if (locating) return;
+        var version = navigationVersion;
+        locating = true;
+        locationMessage = "";
+        try
+        {
+            var result = await InvokeLocationAsync("detect");
+            if (disposed || version != navigationVersion) return;
+            const string prefix = "district:";
+            if (result.StartsWith(prefix, StringComparison.Ordinal) && IsAvailableDistrict(result[prefix.Length..]))
+            {
+                await DistrictChanged(result[prefix.Length..]);
+                return;
+            }
+
+            locationMessage = result switch
+            {
+                "denied" => "लोकेशन की अनुमति नहीं मिली। आप अपना जिला सूची से चुन सकते हैं।",
+                "unsupported" => "इस ब्राउज़र या कनेक्शन पर लोकेशन उपलब्ध नहीं है। जिला सूची से चुनें।",
+                "unavailable" => "अभी लोकेशन नहीं मिल पाई। फिर कोशिश करें या जिला सूची से चुनें।",
+                _ => "लोकेशन से बिहार का जिला तय नहीं हो सका। कृपया सूची से चुनें।"
+            };
+        }
+        finally { locating = false; }
+    }
+
+    private async Task ShowStatewideAsync()
+    {
+        var version = ++navigationVersion;
+        await SaveDistrictPreferenceAsync("");
+        if (!disposed && version == navigationVersion)
+            Navigation.NavigateTo("/");
+    }
+
+    private async Task<string> InvokeLocationAsync(string method)
+    {
+        try { return await JS.InvokeAsync<string>("khabarwaLocalNews." + method, stop.Token); }
+        catch (Exception ex) when (ex is JSException or OperationCanceledException) { return "unavailable"; }
+    }
+
+    private async Task SaveDistrictPreferenceAsync(string slug)
+    {
+        try { await JS.InvokeVoidAsync("khabarwaLocalNews.setPreference", stop.Token, slug); }
+        catch (Exception ex) when (ex is JSException or OperationCanceledException) { }
+    }
+
+    private void NavigateToDistrict(string slug, bool replace = false) =>
+        Navigation.NavigateTo("district/" + Uri.EscapeDataString(slug), replace: replace);
+
+    private void LocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        navigationVersion++;
+        locationMessage = "";
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Navigation.LocationChanged -= LocationChanged;
+        stop.Cancel();
+        stop.Dispose();
+    }
 }

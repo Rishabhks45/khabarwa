@@ -56,7 +56,9 @@ public static class ProductionSecurity
                 headers.TryAdd("X-Content-Type-Options","nosniff");
                 headers.TryAdd("X-Frame-Options","DENY");
                 headers.TryAdd("Referrer-Policy","strict-origin-when-cross-origin");
-                headers.TryAdd("Permissions-Policy","camera=(), microphone=(), geolocation=()");
+                // Document routes share a WASM shell; allow its own origin, never external frames.
+                var geolocation = context.Request.Path.StartsWithSegments("/api") ? "()" : "(self)";
+                headers.TryAdd("Permissions-Policy",$"camera=(), microphone=(), geolocation={geolocation}");
                 // Restrict framing, plugins and base injection without blocking WASM or consent-gated ads.
                 headers.TryAdd("Content-Security-Policy","base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
                 if(IsPrivate(context.Request.Path))

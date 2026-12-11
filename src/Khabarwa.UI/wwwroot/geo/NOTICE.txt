@@ -1,0 +1,7 @@
+Bihar district lookup data
+Derived from geoBoundaries India ADM2 (2021 boundaries), boundary ID IND-ADM2-76128533.
+Sources: Pathways Data Pvt. Ltd. and the Local Government Directory (lgdirectory.gov.in), via geoBoundaries.
+Snapshot: https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/IND/ADM2/geoBoundaries-IND-ADM2_simplified.geojson
+License for bihar-districts.json: Open Data Commons Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
+This extracted, quantized database is distributed under the same license. The app code is separate. The script tools/geo/build-bihar-districts.py regenerates this file from the pinned snapshot.
+The data is for local-news suggestions, not a legal or official boundary determination.

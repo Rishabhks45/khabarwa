@@ -552,3 +552,108 @@ test('approved branding loads in public light/dark themes, footer, and login', a
   await page.goto('/login');
   await expect(page.locator('.kw-auth-mobile-brand img.kw-brand-logo__dark')).toBeVisible();
 });
+
+async function stubLocalDistrictFeeds(page: import('@playwright/test').Page) {
+  const districts = [
+    {id:'00000000-0000-4000-3000-000000000001',parentId:null,name:'Patna',nameHindi:'पटना',slug:'patna',isActive:true},
+    {id:'00000000-0000-4000-3000-000000000007',parentId:null,name:'Saran',nameHindi:'सारण',slug:'saran',isActive:true}
+  ];
+  await page.route('**/api/v1/masters/**', route => route.fulfill({json:route.request().url().endsWith('/District') ? districts : []}));
+  await page.route('**/api/v1/homepage', route => route.fulfill({json:{featured:[],breaking:[],latest:[]}}));
+  await page.route('**/api/v1/news/district/**', route => route.fulfill({json:{items:[],total:0,page:1,pageSize:20}}));
+}
+
+test('district geolocation requests consent only on click, then remembers district', async ({page,context}) => {
+  await page.setViewportSize({width:390,height:844});
+  await context.grantPermissions(['geolocation'],{origin:'http://localhost:5101'});
+  await context.setGeolocation({latitude:25.5941,longitude:85.1376,accuracy:30});
+  await stubLocalDistrictFeeds(page);
+  let boundariesRequests = 0;
+  page.on('request', request => {
+    if (request.url().endsWith('/geo/bihar-districts.json')) boundariesRequests++;
+  });
+  await page.goto('/');
+  const locate = page.getByRole('button',{name:'मेरी लोकेशन से जिला चुनें'});
+  await expect(locate).toBeEnabled();
+  await expect(page).toHaveURL('/');
+  expect(boundariesRequests).toBe(0);
+  const districtRequest = page.waitForRequest('**/api/v1/news/district/patna**');
+  await locate.click();
+  await expect(page).toHaveURL('/district/patna');
+  await districtRequest;
+  expect(boundariesRequests).toBe(1);
+  await expect(page.getByRole('button',{name:'जिला चुनें',exact:true})).toContainText('पटना');
+  expect(await page.evaluate(()=>localStorage.getItem('khabarwa.local-district'))).toBe('patna');
+
+  await context.clearPermissions();
+  await page.goto('/');
+  await expect(page).toHaveURL('/district/patna');
+  expect(boundariesRequests).toBe(1);
+  await page.getByRole('button',{name:'जिला चुनें',exact:true}).click();
+  await page.locator('[role="option"][data-option-value="saran"]').click();
+  await expect(page).toHaveURL('/district/saran');
+  await page.goto('/');
+  await expect(page).toHaveURL('/district/saran');
+  await page.getByRole('button',{name:'बिहार की सभी खबरें'}).click();
+  await expect(page).toHaveURL('/');
+  await page.reload();
+  await expect(locate).toBeEnabled();
+  await expect(page).toHaveURL('/');
+  expect(await page.evaluate(()=>localStorage.getItem('khabarwa.local-district'))).toBeNull();
+});
+
+test('district geolocation denial keeps the manual selector usable', async ({page}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator,'geolocation',{value:{
+      getCurrentPosition(_:unknown, reject:(error:{code:number})=>void){ reject({code:1}); }
+    }});
+  });
+  await stubLocalDistrictFeeds(page);
+  await page.goto('/');
+  await page.getByRole('button',{name:'मेरी लोकेशन से जिला चुनें'}).click();
+  await expect(page.getByText('लोकेशन की अनुमति नहीं मिली। आप अपना जिला सूची से चुन सकते हैं।')).toBeVisible();
+  await expect(page).toHaveURL('/');
+  await page.getByRole('button',{name:'जिला चुनें',exact:true}).click();
+  await page.locator('[role="option"][data-option-value="saran"]').click();
+  await expect(page).toHaveURL('/district/saran');
+});
+
+for (const position of [
+  {name:'outside Bihar',latitude:28.6139,longitude:77.209,accuracy:30},
+  {name:'low accuracy',latitude:25.5941,longitude:85.1376,accuracy:14000},
+  {name:'close to boundary',latitude:25.24963,longitude:84.87453,accuracy:25}
+]) {
+  test(`district geolocation does not guess when ${position.name}`, async ({page,context}) => {
+    await context.grantPermissions(['geolocation'],{origin:'http://localhost:5101'});
+    const {name, ...coordinates} = position;
+    await context.setGeolocation(coordinates);
+    await stubLocalDistrictFeeds(page);
+    await page.goto('/');
+    await page.getByRole('button',{name:'मेरी लोकेशन से जिला चुनें'}).click();
+    await expect(page.getByText('लोकेशन से बिहार का जिला तय नहीं हो सका। कृपया सूची से चुनें।')).toBeVisible();
+    await expect(page).toHaveURL('/');
+    expect(await page.evaluate(()=>localStorage.getItem('khabarwa.local-district'))).toBeNull();
+  });
+}
+
+test('manual district choice wins over a pending location lookup', async ({page}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator,'geolocation',{value:{
+      getCurrentPosition(resolve:PositionCallback) {
+        (window as Window & {finishDistrictLookup?:()=>void}).finishDistrictLookup = () =>
+          resolve({coords:{latitude:25.5941,longitude:85.1376,accuracy:30}} as GeolocationPosition);
+      }
+    }});
+  });
+  await stubLocalDistrictFeeds(page);
+  await page.goto('/');
+  await page.getByRole('button',{name:'मेरी लोकेशन से जिला चुनें'}).click();
+  await expect(page.getByRole('button',{name:'जिला खोज रहे हैं…'})).toBeDisabled();
+  await page.getByRole('button',{name:'जिला चुनें',exact:true}).click();
+  await page.locator('[role="option"][data-option-value="saran"]').click();
+  await expect(page).toHaveURL('/district/saran');
+  await page.evaluate(()=>(window as Window & {finishDistrictLookup?:()=>void}).finishDistrictLookup?.());
+  await expect(page.getByRole('button',{name:'मेरी लोकेशन से जिला चुनें'})).toBeEnabled();
+  await expect(page).toHaveURL('/district/saran');
+  expect(await page.evaluate(()=>localStorage.getItem('khabarwa.local-district'))).toBe('saran');
+});
