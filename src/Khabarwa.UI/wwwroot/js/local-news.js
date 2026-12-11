@@ -5,19 +5,19 @@
     let boundaries;
 
     function findDistrict(latitude, longitude, accuracy, data) {
-        // Treat the reported accuracy as a radius; also leave room for simplified map edges.
         if (![latitude, longitude, accuracy].every(Number.isFinite) ||
-            accuracy < 0 || accuracy > 10000 || latitude < 24 || latitude > 28 ||
-            longitude < 82.9 || longitude > 89) return "";
+            accuracy < 0 || accuracy > 100000 || latitude < 23.5 || latitude > 31.5 ||
+            longitude < 77 || longitude > 89) return "";
 
         const qx = longitude * 10000, qy = latitude * 10000;
         const xScale = 11.132 * Math.cos(latitude * Math.PI / 180), yScale = 11.132;
-        const bufferSquared = (accuracy + 500) ** 2;
         let match = "";
+        let nearestSlug = "";
+        let nearestDistSq = 25000 ** 2;
 
         for (const [slug, polygons] of Object.entries(data)) {
             for (const polygon of polygons) {
-                let inside = false, close = false;
+                let inside = false;
                 for (const ring of polygon) {
                     let rx = 0, ry = 0, x0, y0;
                     for (let i = 0; i < ring.length; i += 2) {
@@ -30,19 +30,23 @@
                             const dx = x1 - x0, dy = y1 - y0, lengthSquared = dx * dx + dy * dy;
                             if (lengthSquared > 0) {
                                 const t = Math.max(0, Math.min(1, -(x0 * dx + y0 * dy) / lengthSquared));
-                                if ((x0 + t * dx) ** 2 + (y0 + t * dy) ** 2 <= bufferSquared) close = true;
+                                const distSq = (x0 + t * dx) ** 2 + (y0 + t * dy) ** 2;
+                                if (distSq < nearestDistSq) {
+                                    nearestDistSq = distSq;
+                                    nearestSlug = slug;
+                                }
                             }
                         }
                         x0 = x1; y0 = y1;
                     }
                 }
                 if (inside) {
-                    if (close || (match && match !== slug)) return "";
+                    if (match && match !== slug) return nearestSlug || "";
                     match = slug;
                 }
             }
         }
-        return match;
+        return match || nearestSlug;
     }
 
     function getPosition() {
@@ -68,7 +72,7 @@
         catch (error) { return error?.code === 1 ? "denied" : "unavailable"; }
 
         try {
-            boundaries ??= fetch(new URL("geo/bihar-districts.json", document.baseURI),
+            boundaries ??= fetch(new URL("geo/bihar-districts.json?v=20261212a", document.baseURI),
                 { signal: AbortSignal.timeout(5000) })
                 .then(response => {
                     if (!response.ok) throw new Error("District data unavailable");
