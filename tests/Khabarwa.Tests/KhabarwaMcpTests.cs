@@ -1181,12 +1181,18 @@ public sealed class KhabarwaMcpTests
 
         var validChallenge = Base64Url.EncodeToString(SHA256.HashData("verifier_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"u8));
 
-        // Disallowed host and non-HTTPS rejected in Production
-        Assert.False(service.PrepareAuthorize(keyId.ToString("D"), "https://evil.example/cb", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
+        // Disallowed host and non-HTTPS rejected in Production (with host surfaced safely in error)
+        var disallowed = service.PrepareAuthorize(keyId.ToString("D"), "https://evil.example/cb", "code", validChallenge, "S256", "s", "mcp:draft");
+        Assert.False(disallowed.IsSuccess);
+        Assert.Contains("(host: evil.example)", disallowed.ErrorMessage, StringComparison.Ordinal);
         Assert.False(service.PrepareAuthorize(keyId.ToString("D"), "http://localhost:3000/cb", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
         Assert.False(service.PrepareAuthorize(keyId.ToString("D"), "https://gemini.google.com/cb", "code", validChallenge, "S256", "s", "mcp:publish").IsSuccess);
 
-        // Allowed Gemini / OpenAI / configured redirect URIs accepted
+        // Allowed Gemini / Googleusercontent / OpenAI / configured redirect URIs accepted, including long state (<= 4096)
+        var longState = new string('a', 1024);
+        Assert.True(service.PrepareAuthorize(keyId.ToString("D"), "https://oauth-redirect.googleusercontent.com/r/test-app", "code", validChallenge, "S256", longState, "mcp:draft").IsSuccess);
+        Assert.True(service.PrepareAuthorize(keyId.ToString("D"), "https://oauth-redirect-sandbox.googleusercontent.com/r/test-app", "code", validChallenge, "S256", longState, "mcp:draft").IsSuccess);
+        Assert.False(service.PrepareAuthorize(keyId.ToString("D"), "https://oauth-redirect.googleusercontent.com/r/test-app", "code", validChallenge, "S256", new string('a', 4097), "mcp:draft").IsSuccess);
         Assert.True(service.PrepareAuthorize(keyId.ToString("D"), "https://vertexaisearch.cloud.google.com/oauth-redirect", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
         Assert.True(service.PrepareAuthorize(keyId.ToString("D"), "https://chatgpt.com/aip/callback", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
         Assert.True(service.PrepareAuthorize(keyId.ToString("D"), "https://custom-mcp.example.org/cb", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);

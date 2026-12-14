@@ -105,6 +105,8 @@ public sealed class McpOAuthService(
         "gemini.google.com",
         "bard.google.com",
         "vertexaisearch.cloud.google.com",
+        "oauth-redirect.googleusercontent.com",
+        "oauth-redirect-sandbox.googleusercontent.com",
         "chatgpt.com",
         "platform.openai.com",
         "auth.openai.com"
@@ -137,7 +139,12 @@ public sealed class McpOAuthService(
 
         var trimmedRedirectUri = redirectUri?.Trim();
         if (!IsAllowedRedirectUri(trimmedRedirectUri))
-            return new McpOAuthAuthorizePrepareResult(false, "Invalid or unauthorized redirect_uri.", null, null, null, null);
+        {
+            var hostHint = Uri.TryCreate(trimmedRedirectUri, UriKind.Absolute, out var badUri) && !string.IsNullOrWhiteSpace(badUri.Host)
+                ? $" (host: {badUri.Host})"
+                : "";
+            return new McpOAuthAuthorizePrepareResult(false, $"Invalid or unauthorized redirect_uri{hostHint}.", null, null, null, null);
+        }
 
         if (!string.Equals(codeChallengeMethod?.Trim(), "S256", StringComparison.Ordinal))
             return new McpOAuthAuthorizePrepareResult(false, "PKCE code_challenge_method=S256 is required.", null, null, null, null);
@@ -146,7 +153,7 @@ public sealed class McpOAuthService(
         if (!IsValidCodeChallenge(trimmedChallenge))
             return new McpOAuthAuthorizePrepareResult(false, "Invalid PKCE code_challenge.", null, null, null, null);
 
-        if (state is not null && state.Length > 512)
+        if (state is not null && state.Length > 4096)
             return new McpOAuthAuthorizePrepareResult(false, "State parameter exceeds maximum length.", null, null, null, null);
 
         if (!TryNormalizeScope(scope, out var normalizedScope))
