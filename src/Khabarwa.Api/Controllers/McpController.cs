@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Unicode;
 using Khabarwa.Application.Mcp;
+using Khabarwa.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -15,7 +16,8 @@ namespace Khabarwa.Api.Controllers;
 public sealed class McpController(
     IMcpGateway gateway,
     McpJsonRpcProcessor processor,
-    IConfiguration configuration) : ControllerBase
+    IConfiguration configuration,
+    IMcpOAuthService mcpOAuth) : ControllerBase
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -49,7 +51,9 @@ public sealed class McpController(
 
         try
         {
-            var auth = await gateway.VerifyCallerAsync(bearerToken, ct);
+            var auth = !bearerToken.StartsWith("khm_", StringComparison.Ordinal) && bearerToken.Contains('.', StringComparison.Ordinal)
+                ? await mcpOAuth.VerifyAccessTokenAsync(bearerToken, ct)
+                : await gateway.VerifyCallerAsync(bearerToken, ct);
             if (!auth.IsAuthorized)
             {
                 var statusCode = auth.StatusCode is >= 400 and <= 599
@@ -112,7 +116,10 @@ public sealed class McpController(
     private ContentResult AuthFailure(int statusCode, string message)
     {
         if (statusCode == StatusCodes.Status401Unauthorized)
-            Response.Headers.WWWAuthenticate = "Bearer";
+        {
+            var metadataUrl = $"{McpOAuthController.GetPublicOrigin(Request)}/.well-known/oauth-protected-resource";
+            Response.Headers.WWWAuthenticate = $"Bearer resource_metadata=\"{metadataUrl}\"";
+        }
 
         return new ContentResult
         {

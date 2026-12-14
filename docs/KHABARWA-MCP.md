@@ -24,7 +24,8 @@ Both hosting modes enforce identical draft-only guardrails: AI assistants can lo
   └── POST /mcp                 (In-process MCP via McpController + InProcessMcpGateway)
         ▲
         │  Authorization: Bearer <khm_... MCP Caller Key>
-[MCP Client / OAuth 2.1 Proxy]
+        │                 OR OAuth 2.1 + PKCE JWT (from /oauth/token)
+[MCP Client / Gemini Web / ChatGPT Developer Mode]
 
 Optional standalone host (src/Khabarwa.Mcp — publish_mcp):
   • Local --stdio / remote HTTP bridge -> calls Khabarwa.Api /api/v1/integration/*
@@ -69,11 +70,16 @@ Before forwarding to `/api/v1/integration/news/ingest` (defined in `docs/integra
      dotnet run --project src/Khabarwa.Api --no-launch-profile -- --migrate
      ```
    - **SuperAdmin UI & API management (`/admin/integration`):** SuperAdmins manage keys dynamically in the **"MCP Access Keys"** section of `/admin/integration` (backed by `[Authorize(Roles = "SuperAdmin")]` endpoints under `/api/v1/admin/integration/mcp-keys`: `GET`, `POST`, `PUT {id}/access`, and `POST {id}/revoke`). Keys (`khm_...` shown once at creation) can be created with `Draft` or `Publish` `AccessMode` and `Enabled` state, toggled **Enable / Disable** or switched between **Draft / Publish** in the database without restarting `Khabarwa.Api` or `Khabarwa.Mcp`, or revoked.
-   - **Dynamic runtime verification (`IMcpKeyService` / `POST /api/v1/integration/mcp/verify-caller`):** Every `POST /mcp` call (`Authorization: Bearer <key>`) on `Khabarwa.Api` (in-process via `InProcessMcpGateway` -> `IMcpKeyService`) or standalone `Khabarwa.Mcp` (`--stdio` `KHABARWA_MCP_CALLER_KEY` / `--caller-key` or HTTP via `POST /api/v1/integration/mcp/verify-caller` using `X-API-Key`) is verified dynamically against PostgreSQL, enforcing:
-     - Missing, malformed, unknown, revoked, or expired key -> `401 Unauthorized`
+   - **Dynamic runtime verification (`IMcpKeyService` / `IMcpOAuthService` / `POST /api/v1/integration/mcp/verify-caller`):** Every `POST /mcp` call accepts either a direct `khm_...` Bearer token or an OAuth 2.1 JWT issued by `/oauth/token` (and standalone `Khabarwa.Mcp` accepts `Authorization: Bearer <khm_...>` or `--stdio` `KHABARWA_MCP_CALLER_KEY` / `--caller-key` via `POST /api/v1/integration/mcp/verify-caller`). Both direct keys and OAuth JWTs (`mcp_key_id`) are dynamically re-verified against PostgreSQL on every request, enforcing:
+     - Missing, malformed, unknown, revoked, or expired key/token -> `401 Unauthorized` (with `WWW-Authenticate: Bearer resource_metadata="https://<api-host>/.well-known/oauth-protected-resource"` on `Khabarwa.Api`)
      - `IsEnabled == false` -> `403 Forbidden` (`"MCP caller key is disabled."`)
      - `AccessMode != Draft` (e.g., `Publish`) -> `403 Forbidden` (`"This MCP server is draft-only; publish access is disabled."`) — live publication remains strictly with SuperAdmin.
-3. **Optional local/offline fallback (`KeysFilePath` / `CallerKeys` in standalone `Khabarwa.Mcp`):** `KhabarwaMcp:KeysFilePath`, inline `KhabarwaMcp:CallerKeys`, and the key-management CLI (`--create-key`, `--list-keys`, `--enable-key`, `--disable-key`, `--set-mode`) store SHA-256 hashes only and serve solely as a local/offline fallback on standalone `Khabarwa.Mcp` when DB verification is unavailable or a caller key is not present in PostgreSQL.
+3. **Built-in OAuth 2.1 + PKCE (`RFC 9728`, `RFC 8414`, `RFC 7636`) on `Khabarwa.Api`:**
+   - **Discovery:** `GET /.well-known/oauth-protected-resource` (and `/mcp` suffix) and `GET /.well-known/oauth-authorization-server` (and `/.well-known/openid-configuration`) advertise `authorization_endpoint` (`/oauth/authorize`), `token_endpoint` (`/oauth/token`), `code_challenge_methods_supported: ["S256"]`, `grant_types_supported: ["authorization_code", "refresh_token"]`, `token_endpoint_auth_methods_supported: ["client_secret_post", "client_secret_basic"]`, and `scopes_supported: ["mcp:draft"]`.
+   - **Interactive SuperAdmin consent (`GET`/`POST /oauth/authorize`):** Requires `response_type=code`, `code_challenge_method=S256`, an allowlisted HTTPS `redirect_uri`, and `mcp:draft` scope (`mcp:publish` is rejected). Renders an interactive SuperAdmin sign-in/consent page (HMAC-SHA256 signed request token with 10-min TTL & single-use nonce; CSP `form-action 'self' https:`)—no auto-approve—and issues a single-use 120-second authorization `code`.
+   - **Token exchange & refresh (`POST /oauth/token`):** Requires `client_secret` (`khm_...`, matching `client_id` if GUID) + PKCE `S256` `code_verifier` (or `refresh_token`), issuing a 60-minute `access_token` JWT and 30-day `refresh_token` JWT signed with `Jwt:SigningKey`. Disabling, switching to `Publish`, or revoking the key in `/admin/integration` immediately blocks subsequent `/mcp` calls even for already-issued JWTs.
+   - **Allowed OAuth redirect hosts:** HTTPS on `gemini.google.com`, `bard.google.com`, `vertexaisearch.cloud.google.com`, `chatgpt.com`, `platform.openai.com`, `auth.openai.com` (and subdomains), plus `KhabarwaMcp:AllowedOAuthRedirectHosts` (`localhost`/`127.0.0.1` only in non-Production). Any other redirect URI is rejected (`400`).
+4. **Optional local/offline fallback (`KeysFilePath` / `CallerKeys` in standalone `Khabarwa.Mcp`):** `KhabarwaMcp:KeysFilePath`, inline `KhabarwaMcp:CallerKeys`, and the key-management CLI (`--create-key`, `--list-keys`, `--enable-key`, `--disable-key`, `--set-mode`) store SHA-256 hashes only and serve solely as a local/offline fallback on standalone `Khabarwa.Mcp` when DB verification is unavailable or a caller key is not present in PostgreSQL.
 
 ### Idempotency & Untrusted-Source Boundary
 
@@ -94,27 +100,37 @@ Before forwarding to `/api/v1/integration/news/ingest` (defined in `docs/integra
 | `KhabarwaMcp:ApiBaseUrl` / `KhabarwaMcp__ApiBaseUrl` | *(Standalone `Khabarwa.Mcp` bridge/`--stdio` only)* Deployed HTTPS origin of Khabarwa API (e.g., `https://api.example.com`; never `localhost` for remote cloud callers). |
 | `KhabarwaMcp:KeysFilePath` / `KhabarwaMcp__KeysFilePath` | *(Optional standalone local/offline fallback)* Path to JSON file storing hashed MCP caller keys (`KeyHash` only). |
 | `KhabarwaMcp__CallerKeys__...` | *(Optional standalone local/offline fallback)* Environment overrides for inline `KhabarwaMcp:CallerKeys` entries (e.g., `KhabarwaMcp__CallerKeys__0__Id`, `...__Name`, `...__KeyHash`, `...__Enabled`, `...__AccessMode`). |
-| `KHABARWA_MCP_CALLER_KEY` | Plaintext `khm_...` MCP caller Bearer token (created in `/admin/integration` **MCP Access Keys**, or fallback store) passed to `--stdio` clients or as `Authorization: Bearer <key>` over HTTP. |
+| `KHABARWA_MCP_CALLER_KEY` | Plaintext `khm_...` MCP caller Bearer token / OAuth `Client secret` (created in `/admin/integration` **MCP Access Keys**, or fallback store) passed to `--stdio` clients or as `Authorization: Bearer <key>` over HTTP. |
+| `KhabarwaMcp:AllowedOAuthRedirectHosts` / `KhabarwaMcp__AllowedOAuthRedirectHosts__...` | *(Optional)* Additional HTTPS OAuth redirect hostnames permitted by `McpOAuthService` beyond the built-in Google Gemini and OpenAI redirect domains. |
+| `Jwt:SigningKey` | Existing API signing key used to sign/verify Khabarwa auth JWTs as well as MCP OAuth 2.1 request tokens, access tokens, and refresh tokens. |
 | Khabarwa API `X-API-Key` | Integration credential created in Khabarwa SuperAdmin `/admin/integration` for a dedicated active `BackOfficeUser` (auto-resolved from PostgreSQL by `Khabarwa.Api` `POST /mcp`, or pinned via `KhabarwaMcp:IntegrationApiKey`); core app secrets like `ConnectionStrings:DefaultConnection` and `Jwt:SigningKey` remain in server config/secrets. |
 
 ---
 
-## 3. Supported Private ChatGPT Connection Path & Account Limitations
+## 3. Supported Private Connection Paths (Gemini Web, ChatGPT & MCP Clients)
+
+### Account & Connector Limitations
 
 Do **not** assume ChatGPT Plus (or any tier) can attach static custom HTTP headers directly to a remote MCP URL:
 
-- **Developer Mode & tier/workspace eligibility:** Custom remote MCP connectors in ChatGPT require **Developer Mode** (`Settings -> Apps & Connectors -> Advanced Settings -> Developer Mode`) on an eligible paid account, or a workspace/private app enabled by an admin (Business/Enterprise/Edu workspaces require admin permission to create/use custom MCP connectors). Your MCP endpoint must be reachable over **public HTTPS** (`/mcp`); `localhost` is inaccessible to ChatGPT cloud runners.
+- **Developer Mode & tier/workspace eligibility:** Custom remote MCP connectors in ChatGPT require **Developer Mode** (`Settings -> Apps & Connectors -> Advanced Settings -> Developer Mode`) on an eligible paid account, or a workspace/private app enabled by an admin (Business/Enterprise/Edu workspaces require admin permission to create/use custom MCP connectors). Your MCP endpoint must be reachable over **public HTTPS** (`/mcp`); `localhost` is inaccessible to cloud runners.
 - **No static custom HTTP headers in ChatGPT web UI:** ChatGPT's custom MCP connector form supports **OAuth 2.1** (Authorization Code + PKCE with `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` or OIDC discovery, and CIMD/DCR) or **No Auth**.
 - **Never use No Auth for write tools:** Because `submit_news_draft` creates records in Khabarwa, `POST /mcp` must never be exposed unauthenticated.
 
 ### Supported Connection Options
 
-1. **ChatGPT Web (Developer Mode + OAuth 2.1 Auth Proxy — required if using ChatGPT web connectors):**
+1. **Gemini Web (`gemini.google.com` -> Connect to an MCP server) via Built-in OAuth 2.1 + PKCE:**
+   - In `/admin/integration` (**MCP Access Keys**), create a `Draft` + `Enabled` key and copy both its **OAuth Client ID** (`<MCP Key ID GUID>`) and **MCP Key / OAuth Client Secret** (`<khm_... Key>`). Existing keys also display their GUID under the key name with a **Copy ID** button.
+   - In Gemini Web's **Connect to an MCP server** dialog, enter:
+     - **MCP Server URL:** `https://<api-host>/mcp`
+     - **Client ID:** `<MCP Key ID GUID>`
+     - **Client secret:** `<khm_... Key>`
+   - Clicking **Next** runs `S256` PKCE against `/.well-known/oauth-protected-resource` / `/.well-known/oauth-authorization-server` and opens the Khabarwa SuperAdmin interactive consent form (`/oauth/authorize`) for `mcp:draft` scope. Disabling, switching to `Publish`, or revoking the key in `/admin/integration` blocks further `/mcp` calls immediately.
+2. **ChatGPT Web (Developer Mode + OAuth 2.1):**
    - Confirm Developer Mode / custom MCP connector (or private plugin/app) eligibility in your ChatGPT account settings.
-   - Place an **OAuth 2.1 auth proxy** (API gateway / reverse proxy backed by your identity provider) in front of `POST https://<api-host>/mcp` (served by `Khabarwa.Api`, or standalone `Khabarwa.Mcp`).
-   - The proxy performs OAuth 2.1 + PKCE with ChatGPT, verifies the user's OAuth token and allowlist, and swaps/injects `Authorization: Bearer <KHABARWA_MCP_CALLER_KEY>` when forwarding upstream to `POST /mcp`.
-2. **Compatible MCP Clients (`--stdio` or Bearer HTTP):**
-   - Use any MCP client or automation runner that supports static `Authorization: Bearer <key>` over Streamable HTTP `POST https://<api-host>/mcp` or spawns standalone `Khabarwa.Mcp --stdio` with `KHABARWA_MCP_CALLER_KEY`.
+   - Connect to `https://<api-host>/mcp` using OAuth 2.1 (`Khabarwa.Api`'s built-in OAuth 2.1 + PKCE endpoints support `chatgpt.com` / `platform.openai.com` / `auth.openai.com` redirect hosts when configured with the MCP Key GUID + `khm_...` secret; if your workspace uses Dynamic Client Registration or an external corporate IdP, place an OAuth 2.1 auth proxy in front of `POST https://<api-host>/mcp` that injects `Authorization: Bearer <KHABARWA_MCP_CALLER_KEY>`).
+3. **Compatible MCP Clients (`--stdio` or Bearer HTTP):**
+   - Use any MCP client or automation runner that supports static `Authorization: Bearer <khm_...>` over Streamable HTTP `POST https://<api-host>/mcp` or spawns standalone `Khabarwa.Mcp --stdio` with `KHABARWA_MCP_CALLER_KEY`.
 
 ### Mandatory Verification Sequence Before Enabling Recurring Automation
 

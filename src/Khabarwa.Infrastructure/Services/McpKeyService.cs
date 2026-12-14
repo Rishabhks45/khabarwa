@@ -93,7 +93,25 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
             return new VerifyMcpCallerResponse(false, 401, "Invalid MCP caller key.");
         }
 
-        var now = clock.GetUtcNow();
+        return EvaluateKey(key, clock.GetUtcNow());
+    }
+
+    public async Task<VerifyMcpCallerResponse> VerifyByIdAsync(Guid id, CancellationToken ct)
+    {
+        if (id == Guid.Empty)
+            return new VerifyMcpCallerResponse(false, 401, "Invalid MCP caller key.");
+
+        var key = await db.McpAccessKeys.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id, ct);
+
+        return EvaluateKey(key, clock.GetUtcNow());
+    }
+
+    private static VerifyMcpCallerResponse EvaluateKey(McpAccessKey? key, DateTimeOffset now)
+    {
+        if (key is null)
+            return new VerifyMcpCallerResponse(false, 401, "Invalid MCP caller key.");
+
         if (key.RevokedAt is not null || key.ExpiresAt <= now)
             return new VerifyMcpCallerResponse(false, 401, "MCP caller key is revoked or expired.");
 

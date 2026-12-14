@@ -37,6 +37,8 @@ public static class DependencyInjection
         services.AddScoped<INewsWorkflowService, NewsWorkflowService>();
         services.AddScoped<IIntegrationKeyService, IntegrationKeyService>();
         services.AddScoped<IMcpKeyService, McpKeyService>();
+        services.AddSingleton<McpOAuthStateStore>();
+        services.AddScoped<IMcpOAuthService, McpOAuthService>();
         services.AddScoped<INewsIntegrationService, NewsIntegrationService>();
         services.AddScoped<IMcpGateway, InProcessMcpGateway>();
         services.AddScoped<McpToolService>();

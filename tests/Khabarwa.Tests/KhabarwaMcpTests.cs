@@ -1,26 +1,35 @@
 extern alias KhabarwaMcp;
 
+using System.Buffers.Text;
 using System.Collections.Concurrent;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Services;
+using Khabarwa.Domain.Entities;
 using Khabarwa.Domain.Enums;
 using Khabarwa.Infrastructure.Auth;
 using Khabarwa.Infrastructure.Data;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Xunit;
 using McpCli = KhabarwaMcp::Khabarwa.Mcp.Cli.KeyManagementCli;
@@ -830,6 +839,390 @@ public sealed class KhabarwaMcpTests
     }
 
     [Fact]
+    public async Task Api_oauth_2_1_pkce_flow_issues_tokens_and_enforces_live_draft_key_state()
+    {
+        var signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var fakeBackend = new InMemoryInProcessMcpServices(TestIntegrationApiKey);
+        var draftKeyId = fakeBackend.AddCallerKey(TestCallerSecret, isEnabled: true, McpKeyAccessMode.Draft);
+        fakeBackend.AddCallerKey(DisabledCallerSecret, isEnabled: false, McpKeyAccessMode.Draft);
+        fakeBackend.AddCallerKey(PublishCallerSecret, isEnabled: true, McpKeyAccessMode.Publish);
+
+        var jwtOptions = new JwtOptions { SigningKey = signingKey };
+        var inMemoryOAuth = new InMemoryTestMcpOAuthService(
+            fakeBackend,
+            jwtOptions,
+            "admin@example.test",
+            "Admin-password-123!");
+
+        await using var apiApp = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureAppConfiguration(c => c.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:SigningKey"] = signingKey,
+                ["KhabarwaMcp:IntegrationApiKey"] = TestIntegrationApiKey
+            }));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IMcpKeyService>();
+                services.RemoveAll<IIntegrationKeyService>();
+                services.RemoveAll<IMasterDataService>();
+                services.RemoveAll<INewsIntegrationService>();
+                services.RemoveAll<IMcpOAuthService>();
+                services.AddSingleton<IMcpKeyService>(fakeBackend);
+                services.AddSingleton<IIntegrationKeyService>(fakeBackend);
+                services.AddSingleton<IMasterDataService>(fakeBackend);
+                services.AddSingleton<INewsIntegrationService>(fakeBackend);
+                services.AddSingleton<IMcpOAuthService>(inMemoryOAuth);
+            });
+        });
+
+        using var client = apiApp.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // 1. Metadata discovery endpoints (RFC 9728 & RFC 8414)
+        foreach (var prPath in new[] { "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp" })
+        {
+            using var prResp = await client.GetAsync(prPath);
+            Assert.Equal(HttpStatusCode.OK, prResp.StatusCode);
+            using var prDoc = await ReadJsonAsync(prResp);
+            Assert.Equal("http://localhost/mcp", prDoc.RootElement.GetProperty("resource").GetString());
+            Assert.Contains("http://localhost", prDoc.RootElement.GetProperty("authorization_servers").EnumerateArray().Select(x => x.GetString()));
+            Assert.Contains("mcp:draft", prDoc.RootElement.GetProperty("scopes_supported").EnumerateArray().Select(x => x.GetString()));
+        }
+
+        foreach (var asPath in new[] { "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration" })
+        {
+            using var asResp = await client.GetAsync(asPath);
+            Assert.Equal(HttpStatusCode.OK, asResp.StatusCode);
+            using var asDoc = await ReadJsonAsync(asResp);
+            Assert.Equal("http://localhost", asDoc.RootElement.GetProperty("issuer").GetString());
+            Assert.Equal("http://localhost/oauth/authorize", asDoc.RootElement.GetProperty("authorization_endpoint").GetString());
+            Assert.Equal("http://localhost/oauth/token", asDoc.RootElement.GetProperty("token_endpoint").GetString());
+            Assert.Contains("S256", asDoc.RootElement.GetProperty("code_challenge_methods_supported").EnumerateArray().Select(x => x.GetString()));
+        }
+
+        // 2. Unauthenticated POST /mcp returns 401 with WWW-Authenticate resource_metadata
+        using (var unauth = await PostJsonRpcAsync(client, bearerToken: null, "tools/list", new { }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+            var wwwAuth = string.Join(" ", unauth.Headers.WwwAuthenticate.Select(h => h.ToString()));
+            Assert.Contains("Bearer", wwwAuth, StringComparison.Ordinal);
+            Assert.Contains("resource_metadata=\"http://localhost/.well-known/oauth-protected-resource\"", wwwAuth, StringComparison.Ordinal);
+        }
+
+        // 3. GET /oauth/authorize rejects disallowed redirect_uri and allows Gemini redirect with S256 PKCE
+        var codeVerifier = "verifier_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        var codeChallenge = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
+        const string googleRedirect = "https://vertexaisearch.cloud.google.com/oauth-redirect";
+        var clientIdStr = draftKeyId.ToString("D");
+
+        using (var evilResp = await client.GetAsync(
+            $"/oauth/authorize?client_id={Uri.EscapeDataString(clientIdStr)}&redirect_uri={Uri.EscapeDataString("https://evil.example/cb")}&response_type=code&code_challenge={Uri.EscapeDataString(codeChallenge)}&code_challenge_method=S256&state=s1"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, evilResp.StatusCode);
+        }
+
+        async Task<(string Code, string State)> AuthorizeViaConsentAsync(string stateValue)
+        {
+            var authorizeUrl = $"/oauth/authorize?client_id={Uri.EscapeDataString(clientIdStr)}&redirect_uri={Uri.EscapeDataString(googleRedirect)}&response_type=code&code_challenge={Uri.EscapeDataString(codeChallenge)}&code_challenge_method=S256&state={Uri.EscapeDataString(stateValue)}&scope=mcp:draft";
+            using var getAuth = await client.GetAsync(authorizeUrl);
+            Assert.Equal(HttpStatusCode.OK, getAuth.StatusCode);
+            var csp = Assert.Single(getAuth.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains("form-action 'self' https:", csp, StringComparison.Ordinal);
+
+            var html = await getAuth.Content.ReadAsStringAsync();
+            var requestToken = ExtractHiddenInputValue(html, "request_token");
+
+            // Wrong SuperAdmin password -> 401 with retry token
+            using var badPost = await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["request_token"] = requestToken,
+                ["email"] = "admin@example.test",
+                ["password"] = "Wrong-Password!"
+            }));
+            Assert.Equal(HttpStatusCode.Unauthorized, badPost.StatusCode);
+            var badHtml = await badPost.Content.ReadAsStringAsync();
+            var retryToken = ExtractHiddenInputValue(badHtml, "request_token");
+
+            // Valid SuperAdmin password -> 302 redirect to Google with code + state
+            using var goodPost = await client.PostAsync("/oauth/authorize", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["request_token"] = retryToken,
+                ["email"] = "admin@example.test",
+                ["password"] = "Admin-password-123!"
+            }));
+            Assert.Equal(HttpStatusCode.Redirect, goodPost.StatusCode);
+            var postCsp = Assert.Single(goodPost.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains("form-action 'self' https:", postCsp, StringComparison.Ordinal);
+
+            var location = goodPost.Headers.Location!;
+            Assert.StartsWith(googleRedirect, location.AbsoluteUri, StringComparison.Ordinal);
+            var query = QueryHelpers.ParseQuery(location.Query);
+            return (query["code"].ToString(), query["state"].ToString());
+        }
+
+        // 4. First code: wrong PKCE verifier fails, and single-use code cannot be reused afterwards
+        var (firstCode, firstState) = await AuthorizeViaConsentAsync("state-one");
+        Assert.Equal("state-one", firstState);
+
+        using (var wrongVerifierResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = firstCode,
+            ["redirect_uri"] = googleRedirect,
+            ["code_verifier"] = "wrong_verifier_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+            ["client_id"] = clientIdStr,
+            ["client_secret"] = TestCallerSecret
+        })))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, wrongVerifierResp.StatusCode);
+        }
+
+        using (var consumedCodeResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = firstCode,
+            ["redirect_uri"] = googleRedirect,
+            ["code_verifier"] = codeVerifier,
+            ["client_id"] = clientIdStr,
+            ["client_secret"] = TestCallerSecret
+        })))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, consumedCodeResp.StatusCode);
+        }
+
+        // 5. Second code: verify disabled/publish/mismatched client checks, then valid exchange + replay rejection
+        var (secondCode, secondState) = await AuthorizeViaConsentAsync("state-two");
+        Assert.Equal("state-two", secondState);
+
+        using (var disabledSecretResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = secondCode,
+            ["redirect_uri"] = googleRedirect,
+            ["code_verifier"] = codeVerifier,
+            ["client_id"] = clientIdStr,
+            ["client_secret"] = DisabledCallerSecret
+        })))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, disabledSecretResp.StatusCode);
+        }
+
+        using (var publishSecretResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = secondCode,
+            ["redirect_uri"] = googleRedirect,
+            ["code_verifier"] = codeVerifier,
+            ["client_id"] = clientIdStr,
+            ["client_secret"] = PublishCallerSecret
+        })))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, publishSecretResp.StatusCode);
+        }
+
+        using (var mismatchClientResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = secondCode,
+            ["redirect_uri"] = googleRedirect,
+            ["code_verifier"] = codeVerifier,
+            ["client_id"] = Guid.NewGuid().ToString("D"),
+            ["client_secret"] = TestCallerSecret
+        })))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, mismatchClientResp.StatusCode);
+        }
+
+        string accessToken;
+        string refreshToken;
+        using (var tokenResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = secondCode,
+            ["redirect_uri"] = googleRedirect,
+            ["code_verifier"] = codeVerifier,
+            ["client_id"] = clientIdStr,
+            ["client_secret"] = TestCallerSecret
+        })))
+        {
+            Assert.Equal(HttpStatusCode.OK, tokenResp.StatusCode);
+            using var tokenDoc = await ReadJsonAsync(tokenResp);
+            accessToken = tokenDoc.RootElement.GetProperty("access_token").GetString()!;
+            refreshToken = tokenDoc.RootElement.GetProperty("refresh_token").GetString()!;
+            Assert.Equal("Bearer", tokenDoc.RootElement.GetProperty("token_type").GetString());
+            Assert.Equal(3600, tokenDoc.RootElement.GetProperty("expires_in").GetInt32());
+            Assert.Equal("mcp:draft", tokenDoc.RootElement.GetProperty("scope").GetString());
+            Assert.False(accessToken.StartsWith("khm_", StringComparison.Ordinal));
+        }
+
+        // Replaying already-exchanged authorization_code fails
+        using (var replayCodeResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = secondCode,
+            ["redirect_uri"] = googleRedirect,
+            ["code_verifier"] = codeVerifier,
+            ["client_id"] = clientIdStr,
+            ["client_secret"] = TestCallerSecret
+        })))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, replayCodeResp.StatusCode);
+        }
+
+        // 6. Use OAuth access_token against POST /mcp for tools/list and submit_news_draft
+        using (var toolsResp = await PostJsonRpcAsync(client, accessToken, "tools/list", new { }))
+        {
+            Assert.Equal(HttpStatusCode.OK, toolsResp.StatusCode);
+            using var toolsDoc = await ReadJsonAsync(toolsResp);
+            var toolNames = toolsDoc.RootElement
+                .GetProperty("result")
+                .GetProperty("tools")
+                .EnumerateArray()
+                .Select(t => t.GetProperty("name").GetString()!)
+                .OrderBy(n => n, StringComparer.Ordinal)
+                .ToArray();
+            Assert.Equal(["check_duplicate", "get_draft_status", "list_categories", "list_regions", "submit_news_draft"], toolNames);
+        }
+
+        using (var draftResp = await CallToolAsync(client, accessToken, "submit_news_draft", new
+        {
+            idempotencyKey = "oauth-mcp-draft-01",
+            article = new
+            {
+                title = "पटना में ओऑथ एमसीपी ड्राफ्ट परीक्षण",
+                slug = "patna-oauth-mcp-draft-test",
+                summary = "ओऑथ 2.1 टोकन से ड्राफ्ट जमा करने का परीक्षण।",
+                content = "बिहार की राजधानी पटना में ओऑथ एक्सेस टोकन के माध्यम से समाचार ड्राफ्ट जमा किया गया।",
+                categoryId = fakeBackend.Category.Id,
+                districtId = fakeBackend.District.Id,
+                seoTitle = "पटना ओऑथ एमसीपी",
+                seoDescription = "पटना ओऑथ 2.1 एमसीपी परीक्षण विवरण।",
+                socialCaption = "पटना समाचार परीक्षण।",
+                isBreakingNews = false,
+                isFeatured = false,
+                sources = new[] { new { name = "Official Portal", url = "https://example.test/oauth-mcp" } }
+            }
+        }))
+        {
+            var structured = AssertToolSuccess(draftResp);
+            Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+            Assert.False(structured.GetProperty("replayed").GetBoolean());
+        }
+
+        // 7. Dynamically disabling or switching key to Publish immediately blocks ALREADY-ISSUED OAuth JWT & refresh_token
+        fakeBackend.SetCallerKeyState(draftKeyId, isEnabled: false, McpKeyAccessMode.Draft);
+        using (var disabledJwtResp = await PostJsonRpcAsync(client, accessToken, "ping", new { }))
+            Assert.Equal(HttpStatusCode.Forbidden, disabledJwtResp.StatusCode);
+
+        using (var disabledRefreshResp = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = refreshToken,
+            ["client_id"] = clientIdStr,
+            ["client_secret"] = TestCallerSecret
+        })))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, disabledRefreshResp.StatusCode);
+        }
+
+        fakeBackend.SetCallerKeyState(draftKeyId, isEnabled: true, McpKeyAccessMode.Publish);
+        using (var publishJwtResp = await PostJsonRpcAsync(client, accessToken, "ping", new { }))
+            Assert.Equal(HttpStatusCode.Forbidden, publishJwtResp.StatusCode);
+
+        // 8. Restore Draft+Enabled -> existing JWT works and refresh_token issues fresh working access_token
+        fakeBackend.SetCallerKeyState(draftKeyId, isEnabled: true, McpKeyAccessMode.Draft);
+        using (var restoredJwtResp = await PostJsonRpcAsync(client, accessToken, "ping", new { }))
+            Assert.Equal(HttpStatusCode.OK, restoredJwtResp.StatusCode);
+
+        // Test Basic Auth on refresh_token exchange as well
+        using var refreshRequest = new HttpRequestMessage(HttpMethod.Post, "/oauth/token")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = refreshToken
+            })
+        };
+        var basicBytes = Encoding.UTF8.GetBytes($"{Uri.EscapeDataString(clientIdStr)}:{Uri.EscapeDataString(TestCallerSecret)}");
+        refreshRequest.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(basicBytes));
+        using var refreshedResp = await client.SendAsync(refreshRequest);
+        Assert.Equal(HttpStatusCode.OK, refreshedResp.StatusCode);
+        using var refreshedDoc = await ReadJsonAsync(refreshedResp);
+        var freshAccessToken = refreshedDoc.RootElement.GetProperty("access_token").GetString()!;
+        using (var freshMcpResp = await PostJsonRpcAsync(client, freshAccessToken, "ping", new { }))
+            Assert.Equal(HttpStatusCode.OK, freshMcpResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Real_mcp_oauth_service_validates_redirect_uris_and_refresh_tokens()
+    {
+        var signingKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var jwtOptions = new JwtOptions { SigningKey = signingKey };
+        var fakeBackend = new InMemoryInProcessMcpServices(TestIntegrationApiKey);
+        var keyId = fakeBackend.AddCallerKey(TestCallerSecret, isEnabled: true, McpKeyAccessMode.Draft);
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["KhabarwaMcp:AllowedOAuthRedirectHosts:0"] = "custom-mcp.example.org"
+            })
+            .Build();
+
+        var service = new McpOAuthService(
+            db: null!,
+            new PasswordHasher<User>(),
+            fakeBackend,
+            jwtOptions,
+            config,
+            new TestHostEnvironment(Environments.Production),
+            TimeProvider.System,
+            new McpOAuthStateStore());
+
+        var validChallenge = Base64Url.EncodeToString(SHA256.HashData("verifier_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"u8));
+
+        // Disallowed host and non-HTTPS rejected in Production
+        Assert.False(service.PrepareAuthorize(keyId.ToString("D"), "https://evil.example/cb", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
+        Assert.False(service.PrepareAuthorize(keyId.ToString("D"), "http://localhost:3000/cb", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
+        Assert.False(service.PrepareAuthorize(keyId.ToString("D"), "https://gemini.google.com/cb", "code", validChallenge, "S256", "s", "mcp:publish").IsSuccess);
+
+        // Allowed Gemini / OpenAI / configured redirect URIs accepted
+        Assert.True(service.PrepareAuthorize(keyId.ToString("D"), "https://vertexaisearch.cloud.google.com/oauth-redirect", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
+        Assert.True(service.PrepareAuthorize(keyId.ToString("D"), "https://chatgpt.com/aip/callback", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
+        Assert.True(service.PrepareAuthorize(keyId.ToString("D"), "https://custom-mcp.example.org/cb", "code", validChallenge, "S256", "s", "mcp:draft").IsSuccess);
+
+        // Real McpOAuthService.ExchangeTokenAsync(grant_type=refresh_token) respects live key state
+        var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+        var creds = new SigningCredentials(new SymmetricSecurityKey(jwtOptions.GetSigningKey()), SecurityAlgorithms.HmacSha256);
+        var now = DateTimeOffset.UtcNow;
+        var refreshJwt = handler.WriteToken(new JwtSecurityToken(
+            issuer: jwtOptions.Issuer,
+            audience: "khabarwa-mcp",
+            claims:
+            [
+                new Claim(JwtRegisteredClaimNames.Sub, keyId.ToString("D")),
+                new Claim("typ", "mcp_oauth_refresh"),
+                new Claim("mcp_key_id", keyId.ToString("D")),
+                new Claim("client_id", keyId.ToString("D"))
+            ],
+            notBefore: now.UtcDateTime,
+            expires: now.AddDays(1).UtcDateTime,
+            signingCredentials: creds));
+
+        var okResult = await service.ExchangeTokenAsync("refresh_token", null, null, null, refreshJwt, keyId.ToString("D"), TestCallerSecret, CancellationToken.None);
+        Assert.True(okResult.IsSuccess);
+        Assert.False(string.IsNullOrEmpty(okResult.AccessToken));
+
+        var verifyOk = await service.VerifyAccessTokenAsync(okResult.AccessToken!, CancellationToken.None);
+        Assert.True(verifyOk.IsAuthorized);
+
+        fakeBackend.SetCallerKeyState(keyId, isEnabled: false, McpKeyAccessMode.Draft);
+        var disabledResult = await service.ExchangeTokenAsync("refresh_token", null, null, null, refreshJwt, keyId.ToString("D"), TestCallerSecret, CancellationToken.None);
+        Assert.False(disabledResult.IsSuccess);
+        Assert.Equal(403, disabledResult.StatusCode);
+    }
+
+    [Fact]
     [Trait("Category", "PostgreSql")]
     public async Task End_to_end_with_real_postgres_and_khabarwa_api_enforces_dynamic_db_keys_draft_only_idempotency_and_validation()
     {
@@ -1155,6 +1548,46 @@ public sealed class KhabarwaMcpTests
             Assert.Equal(HttpStatusCode.NotFound, (await publicClient.GetAsync($"/api/v1/news/{apiDirectSlug}")).StatusCode);
             Assert.Equal(2, await db.NewsArticles.CountAsync());
 
+            // 10b. Real PostgreSQL OAuth 2.1 + PKCE flow on Khabarwa.Api
+            using var oauthNoRedirectClient = apiApp.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            var pgCodeVerifier = "pg_verifier_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            var pgChallenge = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(pgCodeVerifier)));
+            const string pgRedirect = "https://vertexaisearch.cloud.google.com/oauth-redirect";
+            var pgClientId = mcpKeyId.ToString("D");
+
+            using (var pgAuthGet = await oauthNoRedirectClient.GetAsync(
+                $"/oauth/authorize?client_id={Uri.EscapeDataString(pgClientId)}&redirect_uri={Uri.EscapeDataString(pgRedirect)}&response_type=code&code_challenge={Uri.EscapeDataString(pgChallenge)}&code_challenge_method=S256&state=pg-state"))
+            {
+                Assert.Equal(HttpStatusCode.OK, pgAuthGet.StatusCode);
+                var pgHtml = await pgAuthGet.Content.ReadAsStringAsync();
+                var pgReqToken = ExtractHiddenInputValue(pgHtml, "request_token");
+
+                using var pgAuthPost = await oauthNoRedirectClient.PostAsync("/oauth/authorize", new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["request_token"] = pgReqToken,
+                    ["email"] = "admin@example.test",
+                    ["password"] = "Admin-password-123!"
+                }));
+                Assert.Equal(HttpStatusCode.Redirect, pgAuthPost.StatusCode);
+                var pgCode = QueryHelpers.ParseQuery(pgAuthPost.Headers.Location!.Query)["code"].ToString();
+
+                using var pgTokenResp = await oauthNoRedirectClient.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "authorization_code",
+                    ["code"] = pgCode,
+                    ["redirect_uri"] = pgRedirect,
+                    ["code_verifier"] = pgCodeVerifier,
+                    ["client_id"] = pgClientId,
+                    ["client_secret"] = mcpCallerRawKey
+                }));
+                Assert.Equal(HttpStatusCode.OK, pgTokenResp.StatusCode);
+                using var pgTokenDoc = await ReadJsonAsync(pgTokenResp);
+                var pgOAuthToken = pgTokenDoc.RootElement.GetProperty("access_token").GetString()!;
+
+                using var pgOAuthMcpResp = await PostJsonRpcAsync(apiDirectMcpClient, pgOAuthToken, "tools/list", new { });
+                Assert.Equal(HttpStatusCode.OK, pgOAuthMcpResp.StatusCode);
+            }
+
             // 11. Revoke MCP key -> 401 Unauthorized on both Khabarwa.Mcp and Khabarwa.Api
             var revokeResp = await adminClient.PostAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/revoke", null);
             Assert.Equal(HttpStatusCode.NoContent, revokeResp.StatusCode);
@@ -1316,6 +1749,16 @@ public sealed class KhabarwaMcpTests
                 sources = sources ?? [new { name = "Official Portal", url = sourceUrl }]
             }
         };
+    }
+
+    private static string ExtractHiddenInputValue(string html, string inputName)
+    {
+        var match = Regex.Match(
+            html,
+            $@"name=""{Regex.Escape(inputName)}""\s+value=""([^""]+)""",
+            RegexOptions.CultureInvariant);
+        Assert.True(match.Success, $"Hidden input '{inputName}' not found in HTML.");
+        return WebUtility.HtmlDecode(match.Groups[1].Value);
     }
 
     private sealed class DelegateHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
@@ -1555,7 +1998,10 @@ public sealed class KhabarwaMcpTests
     private sealed class InMemoryInProcessMcpServices(string expectedIntegrationSecret)
         : IMcpKeyService, IIntegrationKeyService, IMasterDataService, INewsIntegrationService
     {
-        private readonly ConcurrentDictionary<string, (Guid Id, string Name, bool Enabled, McpKeyAccessMode Mode)> _callerKeys = new(StringComparer.Ordinal);
+        private sealed record StoredKey(Guid Id, string Name, string Hash, bool Enabled, McpKeyAccessMode Mode);
+
+        private readonly ConcurrentDictionary<string, StoredKey> _callerKeysByHash = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<Guid, string> _hashById = new();
         private readonly ConcurrentDictionary<string, (string PayloadHash, IngestedNews News)> _receipts = new(StringComparer.Ordinal);
         private readonly IntegrationIdentity _identity = new(Guid.Parse("77777777-7777-7777-7777-777777777777"), Guid.Parse("88888888-8888-8888-8888-888888888888"));
 
@@ -1563,22 +2009,42 @@ public sealed class KhabarwaMcpTests
         public CategoryItem Category { get; } = new(Guid.Parse("66666666-6666-6666-6666-666666666666"), "Governance", "शासन", "governance", true, 1);
         public RegionItem District { get; } = new(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("22222222-2222-2222-2222-222222222222"), "Patna", "पटना", "patna", true);
 
-        public void AddCallerKey(string rawSecret, bool isEnabled, McpKeyAccessMode mode)
+        public Guid AddCallerKey(string rawSecret, bool isEnabled, McpKeyAccessMode mode)
         {
+            var id = Guid.NewGuid();
             var hash = McpCallerKeyStore.ComputeKeyHashHex(rawSecret);
-            _callerKeys[hash] = (Guid.NewGuid(), $"Key-{mode}", isEnabled, mode);
+            _callerKeysByHash[hash] = new StoredKey(id, $"Key-{mode}", hash, isEnabled, mode);
+            _hashById[id] = hash;
+            return id;
+        }
+
+        public void SetCallerKeyState(Guid id, bool isEnabled, McpKeyAccessMode mode)
+        {
+            if (_hashById.TryGetValue(id, out var hash) && _callerKeysByHash.TryGetValue(hash, out var current))
+                _callerKeysByHash[hash] = current with { Enabled = isEnabled, Mode = mode };
         }
 
         public Task<VerifyMcpCallerResponse> VerifyCallerAsync(string callerSecret, CancellationToken ct)
         {
             var hash = McpCallerKeyStore.ComputeKeyHashHex(callerSecret.Trim());
-            if (!_callerKeys.TryGetValue(hash, out var key))
-                return Task.FromResult(new VerifyMcpCallerResponse(false, 401, "Invalid MCP caller key."));
+            return Task.FromResult(Evaluate(_callerKeysByHash.TryGetValue(hash, out var key) ? key : null));
+        }
+
+        public Task<VerifyMcpCallerResponse> VerifyByIdAsync(Guid id, CancellationToken ct)
+        {
+            var key = _hashById.TryGetValue(id, out var hash) && _callerKeysByHash.TryGetValue(hash, out var found) ? found : null;
+            return Task.FromResult(Evaluate(key));
+        }
+
+        private static VerifyMcpCallerResponse Evaluate(StoredKey? key)
+        {
+            if (key is null)
+                return new VerifyMcpCallerResponse(false, 401, "Invalid MCP caller key.");
             if (!key.Enabled)
-                return Task.FromResult(new VerifyMcpCallerResponse(false, 403, "MCP caller key is disabled.", key.Id, key.Name, key.Mode));
+                return new VerifyMcpCallerResponse(false, 403, "MCP caller key is disabled.", key.Id, key.Name, key.Mode);
             if (key.Mode != McpKeyAccessMode.Draft)
-                return Task.FromResult(new VerifyMcpCallerResponse(false, 403, "This MCP server is draft-only; publish access is disabled.", key.Id, key.Name, key.Mode));
-            return Task.FromResult(new VerifyMcpCallerResponse(true, 200, null, key.Id, key.Name, key.Mode));
+                return new VerifyMcpCallerResponse(false, 403, "This MCP server is draft-only; publish access is disabled.", key.Id, key.Name, key.Mode);
+            return new VerifyMcpCallerResponse(true, 200, null, key.Id, key.Name, key.Mode);
         }
 
         public Task<IReadOnlyList<McpAccessKeyItem>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<McpAccessKeyItem>>([]);
@@ -1626,5 +2092,256 @@ public sealed class KhabarwaMcpTests
 
         public Task<DuplicateCheckResponse?> CheckDuplicatesAsync(DuplicateCheckRequest request, CancellationToken ct) =>
             Task.FromResult<DuplicateCheckResponse?>(new DuplicateCheckResponse(false, false, false));
+    }
+
+    private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "Khabarwa.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
+    }
+
+    private sealed class InMemoryTestMcpOAuthService : IMcpOAuthService
+    {
+        private readonly IMcpKeyService _mcpKeys;
+        private readonly JwtOptions _jwtOptions;
+        private readonly string _superAdminEmail;
+        private readonly string _superAdminHash;
+        private readonly User _superAdminUser;
+        private readonly PasswordHasher<User> _passwords = new();
+        private readonly McpOAuthService _realPrepareAndVerify;
+        private readonly ConcurrentDictionary<string, (string ClientId, string RedirectUri, string CodeChallenge, string Scope, DateTimeOffset ExpiresAt)> _codes = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, DateTimeOffset> _usedRequestNonces = new(StringComparer.Ordinal);
+
+        public InMemoryTestMcpOAuthService(
+            IMcpKeyService mcpKeys,
+            JwtOptions jwtOptions,
+            string superAdminEmail,
+            string superAdminPassword)
+        {
+            _mcpKeys = mcpKeys;
+            _jwtOptions = jwtOptions;
+            _superAdminEmail = superAdminEmail.Trim().ToUpperInvariant();
+            _superAdminUser = new User
+            {
+                Id = Guid.NewGuid(),
+                Email = superAdminEmail,
+                NormalizedEmail = _superAdminEmail,
+                DisplayName = "SuperAdmin",
+                Role = UserRole.SuperAdmin,
+                IsActive = true
+            };
+            _superAdminHash = _passwords.HashPassword(_superAdminUser, superAdminPassword);
+            _superAdminUser.PasswordHash = _superAdminHash;
+
+            _realPrepareAndVerify = new McpOAuthService(
+                db: null!,
+                _passwords,
+                mcpKeys,
+                jwtOptions,
+                new ConfigurationBuilder().Build(),
+                new TestHostEnvironment("Testing"),
+                TimeProvider.System,
+                new McpOAuthStateStore());
+        }
+
+        public McpOAuthAuthorizePrepareResult PrepareAuthorize(
+            string? clientId,
+            string? redirectUri,
+            string? responseType,
+            string? codeChallenge,
+            string? codeChallengeMethod,
+            string? state,
+            string? scope) =>
+            _realPrepareAndVerify.PrepareAuthorize(clientId, redirectUri, responseType, codeChallenge, codeChallengeMethod, state, scope);
+
+        public Task<VerifyMcpCallerResponse> VerifyAccessTokenAsync(string jwtToken, CancellationToken ct) =>
+            _realPrepareAndVerify.VerifyAccessTokenAsync(jwtToken, ct);
+
+        public async Task<McpOAuthAuthorizeSubmitResult> AuthorizeWithSuperAdminAsync(
+            string? requestToken,
+            string? email,
+            string? password,
+            CancellationToken ct)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (!TryConsumeRequestToken(requestToken, now, out var payload))
+                return new McpOAuthAuthorizeSubmitResult(false, 400, "Authorization request is invalid or expired.", null);
+
+            var retryToken = ReissueRequestToken(payload, now);
+
+            if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password) ||
+                !string.Equals(email.Trim().ToUpperInvariant(), _superAdminEmail, StringComparison.Ordinal) ||
+                _passwords.VerifyHashedPassword(_superAdminUser, _superAdminHash, password) == PasswordVerificationResult.Failed)
+            {
+                return new McpOAuthAuthorizeSubmitResult(false, 401, "Invalid SuperAdmin email or password.", null,
+                    retryToken, payload.ClientId, payload.RedirectUri, payload.Scope);
+            }
+
+            if (Guid.TryParse(payload.ClientId, out var keyId))
+            {
+                var verify = await _mcpKeys.VerifyByIdAsync(keyId, ct);
+                if (!verify.IsAuthorized)
+                    return new McpOAuthAuthorizeSubmitResult(false, verify.StatusCode, verify.ErrorMessage, null, retryToken, payload.ClientId, payload.RedirectUri, payload.Scope);
+            }
+
+            var code = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+            _codes[code] = (payload.ClientId, payload.RedirectUri, payload.CodeChallenge, payload.Scope, now.AddSeconds(120));
+            var redirectUrl = QueryHelpers.AddQueryString(payload.RedirectUri, "code", code);
+            if (!string.IsNullOrEmpty(payload.State))
+                redirectUrl = QueryHelpers.AddQueryString(redirectUrl, "state", payload.State);
+
+            return new McpOAuthAuthorizeSubmitResult(true, 302, null, redirectUrl);
+        }
+
+        public async Task<McpOAuthTokenResult> ExchangeTokenAsync(
+            string? grantType,
+            string? code,
+            string? redirectUri,
+            string? codeVerifier,
+            string? refreshToken,
+            string? clientId,
+            string? clientSecret,
+            CancellationToken ct)
+        {
+            var trimmedSecret = clientSecret?.Trim();
+            var trimmedClientId = clientId?.Trim();
+            if (string.IsNullOrWhiteSpace(trimmedSecret))
+                return new McpOAuthTokenResult(false, 401, Error: "invalid_client", ErrorDescription: "Client secret is required.");
+
+            var verify = await _mcpKeys.VerifyCallerAsync(trimmedSecret, ct);
+            if (!verify.IsAuthorized || verify.KeyId is null)
+            {
+                var status = verify.StatusCode == 403 ? 403 : 401;
+                return new McpOAuthTokenResult(false, status, Error: status == 403 ? "access_denied" : "invalid_client", ErrorDescription: verify.ErrorMessage);
+            }
+
+            if (Guid.TryParse(trimmedClientId, out var parsedCid) && verify.KeyId.Value != parsedCid)
+                return new McpOAuthTokenResult(false, 401, Error: "invalid_client", ErrorDescription: "Client ID mismatch.");
+
+            var now = DateTimeOffset.UtcNow;
+            if (string.Equals(grantType?.Trim(), "authorization_code", StringComparison.Ordinal))
+            {
+                if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(redirectUri) || string.IsNullOrWhiteSpace(codeVerifier))
+                    return new McpOAuthTokenResult(false, 400, Error: "invalid_request", ErrorDescription: "Missing fields.");
+
+                if (!_codes.TryRemove(code.Trim(), out var entry) || entry.ExpiresAt <= now)
+                    return new McpOAuthTokenResult(false, 400, Error: "invalid_grant", ErrorDescription: "Invalid or expired code.");
+
+                if (!string.IsNullOrWhiteSpace(trimmedClientId) && !string.Equals(entry.ClientId, trimmedClientId, StringComparison.Ordinal))
+                    return new McpOAuthTokenResult(false, 400, Error: "invalid_grant", ErrorDescription: "client_id mismatch.");
+
+                if (!string.Equals(entry.RedirectUri, redirectUri.Trim(), StringComparison.Ordinal))
+                    return new McpOAuthTokenResult(false, 400, Error: "invalid_grant", ErrorDescription: "redirect_uri mismatch.");
+
+                var expectedChallenge = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier.Trim())));
+                if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expectedChallenge), Encoding.ASCII.GetBytes(entry.CodeChallenge)))
+                    return new McpOAuthTokenResult(false, 400, Error: "invalid_grant", ErrorDescription: "PKCE check failed.");
+
+                return IssueTokens(verify.KeyId.Value, verify.KeyName ?? "", entry.ClientId, entry.Scope, now);
+            }
+
+            if (string.Equals(grantType?.Trim(), "refresh_token", StringComparison.Ordinal))
+            {
+                if (string.IsNullOrWhiteSpace(refreshToken))
+                    return new McpOAuthTokenResult(false, 400, Error: "invalid_request", ErrorDescription: "refresh_token is required.");
+
+                var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+                try
+                {
+                    var principal = handler.ValidateToken(refreshToken.Trim(), new TokenValidationParameters
+                    {
+                        ValidateIssuer = true,
+                        ValidIssuer = _jwtOptions.Issuer,
+                        ValidateAudience = true,
+                        ValidAudience = "khabarwa-mcp",
+                        ValidateLifetime = true,
+                        ValidateIssuerSigningKey = true,
+                        IssuerSigningKey = new SymmetricSecurityKey(_jwtOptions.GetSigningKey())
+                    }, out _);
+
+                    if (principal.FindFirst("typ")?.Value != "mcp_oauth_refresh")
+                        return new McpOAuthTokenResult(false, 400, Error: "invalid_grant", ErrorDescription: "Invalid refresh token.");
+
+                    var keyVerify = await _mcpKeys.VerifyByIdAsync(verify.KeyId.Value, ct);
+                    if (!keyVerify.IsAuthorized || keyVerify.KeyId is null)
+                    {
+                        var status = keyVerify.StatusCode == 403 ? 403 : 401;
+                        return new McpOAuthTokenResult(false, status, Error: status == 403 ? "access_denied" : "invalid_grant", ErrorDescription: keyVerify.ErrorMessage);
+                    }
+
+                    return IssueTokens(keyVerify.KeyId.Value, keyVerify.KeyName ?? "", trimmedClientId ?? keyVerify.KeyId.Value.ToString("D"), "mcp:draft", now);
+                }
+                catch (SecurityTokenException)
+                {
+                    return new McpOAuthTokenResult(false, 400, Error: "invalid_grant", ErrorDescription: "Invalid refresh token.");
+                }
+            }
+
+            return new McpOAuthTokenResult(false, 400, Error: "unsupported_grant_type", ErrorDescription: "Unsupported grant_type.");
+        }
+
+        private McpOAuthTokenResult IssueTokens(Guid keyId, string keyName, string clientId, string scope, DateTimeOffset now)
+        {
+            var creds = new SigningCredentials(new SymmetricSecurityKey(_jwtOptions.GetSigningKey()), SecurityAlgorithms.HmacSha256);
+            var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+            var accessJwt = new JwtSecurityToken(
+                issuer: _jwtOptions.Issuer,
+                audience: "khabarwa-mcp",
+                claims:
+                [
+                    new Claim(JwtRegisteredClaimNames.Sub, keyId.ToString("D")),
+                    new Claim("typ", "mcp_oauth"),
+                    new Claim("mcp_key_id", keyId.ToString("D")),
+                    new Claim("mcp_key_name", keyName),
+                    new Claim("scope", scope)
+                ],
+                notBefore: now.UtcDateTime,
+                expires: now.AddSeconds(3600).UtcDateTime,
+                signingCredentials: creds);
+
+            var refreshJwt = new JwtSecurityToken(
+                issuer: _jwtOptions.Issuer,
+                audience: "khabarwa-mcp",
+                claims:
+                [
+                    new Claim(JwtRegisteredClaimNames.Sub, keyId.ToString("D")),
+                    new Claim("typ", "mcp_oauth_refresh"),
+                    new Claim("mcp_key_id", keyId.ToString("D")),
+                    new Claim("client_id", clientId)
+                ],
+                notBefore: now.UtcDateTime,
+                expires: now.AddDays(30).UtcDateTime,
+                signingCredentials: creds);
+
+            return new McpOAuthTokenResult(true, 200, handler.WriteToken(accessJwt), 3600, handler.WriteToken(refreshJwt), scope);
+        }
+
+        private sealed record RequestPayload(string ClientId, string RedirectUri, string CodeChallenge, string? State, string Scope, string Nonce, long Exp);
+
+        private bool TryConsumeRequestToken(string? requestToken, DateTimeOffset now, out RequestPayload payload)
+        {
+            payload = default!;
+            if (string.IsNullOrWhiteSpace(requestToken)) return false;
+            var parts = requestToken.Trim().Split('.');
+            if (parts.Length != 2) return false;
+            var payloadBytes = Base64Url.DecodeFromChars(parts[0]);
+            var sigBytes = Base64Url.DecodeFromChars(parts[1]);
+            var expectedSig = HMACSHA256.HashData(_jwtOptions.GetSigningKey(), payloadBytes);
+            if (!CryptographicOperations.FixedTimeEquals(sigBytes, expectedSig)) return false;
+            var parsed = JsonSerializer.Deserialize<RequestPayload>(payloadBytes);
+            if (parsed is null || parsed.Exp <= now.ToUnixTimeSeconds() || !_usedRequestNonces.TryAdd(parsed.Nonce, now)) return false;
+            payload = parsed;
+            return true;
+        }
+
+        private string ReissueRequestToken(RequestPayload original, DateTimeOffset now)
+        {
+            var next = original with { Nonce = Guid.NewGuid().ToString("N"), Exp = now.AddMinutes(10).ToUnixTimeSeconds() };
+            var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(next);
+            var sig = HMACSHA256.HashData(_jwtOptions.GetSigningKey(), payloadBytes);
+            return $"{Base64Url.EncodeToString(payloadBytes)}.{Base64Url.EncodeToString(sig)}";
+        }
     }
 }
