@@ -86,8 +86,8 @@
     private Task PreviousAsync() { page--; return LoadAsync(); }
     private Task NextAsync() { page++; return LoadAsync(); }
     private void NewUser() { form = new(); mode = "create"; message = null; }
-    private void Edit(StaffUserDto user) { selected = user.Id; form = new() { DisplayName = user.DisplayName, IsActive = user.IsActive }; mode = "edit"; message = null; }
-    private void Reset(StaffUserDto user) { selected = user.Id; form = new(); mode = "reset"; message = null; }
+    private void Edit(StaffUserDto user) { selected = user.Id; form = new() { Email = string.IsNullOrWhiteSpace(user.Email) ? null : user.Email, DisplayName = user.DisplayName, IsActive = user.IsActive }; mode = "edit"; message = null; }
+    private void Reset(StaffUserDto user) { selected = user.Id; form = new() { Email = string.IsNullOrWhiteSpace(user.Email) ? null : user.Email }; mode = "reset"; message = null; }
     private void OnDrawerChanged(bool open){if(!open&&!busy)Cancel();}
     private void Cancel() { form = new(); mode = null; }
     private async Task SaveAsync()
@@ -100,7 +100,7 @@
         message = null;
         try
         {
-            if (mode == "create") await Api.CreateStaffAsync(new(form.Email, form.DisplayName, form.Password));
+            if (mode == "create") await Api.CreateStaffAsync(new(form.Email ?? "", form.DisplayName, form.Password));
             else if (mode == "edit") await Api.UpdateStaffAsync(selected, new(form.DisplayName, form.IsActive));
             else if (mode == "reset") await Api.ResetStaffPasswordAsync(selected, new(form.Password));
             Cancel();
@@ -114,7 +114,7 @@
     private sealed class FormModel
     {
         [System.ComponentModel.DataAnnotations.EmailAddress, System.ComponentModel.DataAnnotations.StringLength(254)]
-        public string Email { get; set; } = "";
+        public string? Email { get; set; } = "";
         [System.ComponentModel.DataAnnotations.StringLength(120)] public string DisplayName { get; set; } = "";
         [System.ComponentModel.DataAnnotations.StringLength(256)] public string Password { get; set; } = "";
         public bool IsActive { get; set; } = true;

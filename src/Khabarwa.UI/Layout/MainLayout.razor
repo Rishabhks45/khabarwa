@@ -85,24 +85,28 @@
     }
     protected override async Task OnInitializedAsync()
     {
+        if (!TryGetToken(out var ct)) return;
         canRestorePreference = Navigation.ToBaseRelativePath(Navigation.Uri).Length == 0;
         Navigation.LocationChanged += LocationChanged;
-        var districtTask=LoadDistrictsAsync();
-        try { var site=await Api.GetSiteSettingsAsync(stop.Token);if(site is not null){profile=site.Profile;policies=site.PublishedPolicyKeys;} }
-        catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
-        try { categories=await Api.GetPublicCategoriesAsync(stop.Token); }
-        catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
-        try { states=await Api.GetPublicStatesAsync(stop.Token); }
-        catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){}
+        var districtTask = LoadDistrictsAsync();
+        try { var site = await Api.GetSiteSettingsAsync(ct); if (site is not null) { profile = site.Profile; policies = site.PublishedPolicyKeys; } }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or ObjectDisposedException) { }
+        if (disposed || ct.IsCancellationRequested) { await districtTask; return; }
+        try { categories = await Api.GetPublicCategoriesAsync(ct); }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or ObjectDisposedException) { }
+        if (disposed || ct.IsCancellationRequested) { await districtTask; return; }
+        try { states = await Api.GetPublicStatesAsync(ct); }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or ObjectDisposedException) { }
         await districtTask;
     }
     private void Search(){if(!string.IsNullOrWhiteSpace(search))Navigation.NavigateTo("search?q="+Uri.EscapeDataString(search.Trim()));}
     private async Task LoadDistrictsAsync()
     {
-        districtLoading=true;districtFailed=false;
-        try{districts=await Api.GetPublicDistrictsAsync(stop.Token);}
-        catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){districtFailed=!stop.IsCancellationRequested;}
-        finally{districtLoading=false;}
+        if (!TryGetToken(out var ct)) return;
+        districtLoading = true; districtFailed = false;
+        try { districts = await Api.GetPublicDistrictsAsync(ct); }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or ObjectDisposedException) { districtFailed = !disposed && !ct.IsCancellationRequested; }
+        finally { districtLoading = false; }
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -145,16 +149,37 @@
             Navigation.NavigateTo("/");
     }
 
+    private bool TryGetToken(out CancellationToken ct)
+    {
+        if (disposed)
+        {
+            ct = CancellationToken.None;
+            return false;
+        }
+        try
+        {
+            ct = stop.Token;
+            return !ct.IsCancellationRequested;
+        }
+        catch (ObjectDisposedException)
+        {
+            ct = CancellationToken.None;
+            return false;
+        }
+    }
+
     private async Task<string> InvokeLocationAsync(string method)
     {
-        try { return await JS.InvokeAsync<string>("khabarwaLocalNews." + method, stop.Token); }
-        catch (Exception ex) when (ex is JSException or OperationCanceledException) { return "unavailable"; }
+        if (!TryGetToken(out var ct)) return "unavailable";
+        try { return await JS.InvokeAsync<string>("khabarwaLocalNews." + method, ct); }
+        catch (Exception ex) when (ex is JSException or OperationCanceledException or ObjectDisposedException) { return "unavailable"; }
     }
 
     private async Task SaveDistrictPreferenceAsync(string slug)
     {
-        try { await JS.InvokeVoidAsync("khabarwaLocalNews.setPreference", stop.Token, slug); }
-        catch (Exception ex) when (ex is JSException or OperationCanceledException) { }
+        if (!TryGetToken(out var ct)) return;
+        try { await JS.InvokeVoidAsync("khabarwaLocalNews.setPreference", ct, slug); }
+        catch (Exception ex) when (ex is JSException or OperationCanceledException or ObjectDisposedException) { }
     }
 
     private void NavigateToDistrict(string slug, bool replace = false) =>
