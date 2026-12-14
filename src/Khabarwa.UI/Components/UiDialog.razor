@@ -2,30 +2,76 @@
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<dialog @ref="element" class="@DialogClass" aria-label="@Title" @oncancel="Cancel" @oncancel:preventDefault="true">
+<dialog @ref="element" class="@DialogClass" aria-labelledby="@titleId" aria-busy="@Busy.ToString().ToLowerInvariant()" @oncancel="Cancel" @oncancel:preventDefault="true">
     <header class="kw-dialog-header">
-        <h2 class="text-lg font-semibold tracking-tight">@Title</h2>
-        <button type="button" @onclick="Cancel" disabled="@Busy" aria-label="Close dialog" class="rounded p-2 hover:bg-slate-100"><UiIcon Name="close" /></button>
+        @if (Drawer)
+        {
+            <div class="kw-drawer-heading">
+                <span class="kw-drawer-icon"><UiIcon Name="@DrawerIcon" /></span>
+                <div class="min-w-0">
+                    <p class="kw-drawer-kicker">@DrawerSection</p>
+                    <h2 id="@titleId" class="kw-drawer-title">@Title</h2>
+                </div>
+            </div>
+        }
+        else
+        {
+            <h2 id="@titleId" class="text-lg font-semibold tracking-tight">@Title</h2>
+        }
+        <button type="button" data-dialog-dismiss @onclick="Cancel" disabled="@Busy" aria-label="Close dialog"
+                class="@(Drawer ? "kw-drawer-close" : "rounded p-2 hover:bg-slate-100")"><UiIcon Name="close" /></button>
     </header>
-    <div class="@(Drawer ? "kw-dialog-body min-h-0 flex-1 overflow-y-auto p-5" : "kw-dialog-body min-h-0 flex-1 overflow-y-auto p-5")">@ChildContent</div>
-    @if (Footer is not null) { <footer class="kw-dialog-footer">@Footer</footer> }
+    <div class="kw-dialog-body min-h-0 flex-1 overflow-y-auto p-5">@ChildContent</div>
+    @if (Drawer || Footer is not null)
+    {
+        <footer class="kw-dialog-footer">
+            @if (Drawer)
+            {
+                <button type="button" disabled="@Busy" @onclick="Cancel" class="kw-secondary-button">@(Footer is null ? "Close" : DrawerCloseLabel)</button>
+            }
+            @Footer
+        </footer>
+    }
 </dialog>
+
 @code {
     [Parameter] public bool Open { get; set; }
     [Parameter] public bool Drawer { get; set; }
     [Parameter] public bool Busy { get; set; }
-    private string DialogClass => "kw-dialog fixed border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 " + (Drawer ? "kw-dialog--drawer inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-[500px] rounded-none open:flex open:flex-col" : "inset-0 m-auto max-h-[calc(100dvh-24px)] w-[min(92vw,32rem)] rounded-xl open:flex open:flex-col");
     [Parameter] public EventCallback<bool> OpenChanged { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string DrawerSection { get; set; } = "Editorial workspace";
+    [Parameter] public string DrawerIcon { get; set; } = "news";
+    [Parameter] public string DrawerCloseLabel { get; set; } = "Cancel";
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? Footer { get; set; }
+    private string DialogClass => "kw-dialog fixed border border-slate-200 bg-white p-0 text-slate-900 shadow-xl " + (Drawer ? "kw-dialog--drawer right-0 left-auto open:flex open:flex-col" : "inset-0 m-auto max-h-[calc(100dvh-24px)] w-[min(92vw,32rem)] rounded-xl open:flex open:flex-col");
+    private readonly string titleId = $"kw-dialog-title-{Guid.NewGuid():N}";
     private ElementReference element;
     private IJSObjectReference? module;
+    private bool closing;
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (module is null && !Open) return;
         module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js");
-        await module.InvokeVoidAsync("syncDialog", element, Open);
+        await module.InvokeVoidAsync("syncDialog", element, Open, Drawer);
     }
-    private Task Cancel() => Busy ? Task.CompletedTask : OpenChanged.InvokeAsync(false);
-    public async ValueTask DisposeAsync() { if (module is not null) await module.DisposeAsync(); }
+
+    private async Task Cancel()
+    {
+        if (Busy || closing || !Open) return;
+        closing = true;
+        try
+        {
+            if (Drawer && module is not null)
+                await module.InvokeVoidAsync("closeDrawer", element);
+            await OpenChanged.InvokeAsync(false);
+        }
+        finally { closing = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null) await module.DisposeAsync();
+    }
 }

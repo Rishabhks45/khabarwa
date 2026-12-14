@@ -27,18 +27,22 @@
     }
 </div>
 @if(!busy&&!FilteredAccounts.Any()){<div class="kw-media-empty mt-4"><UiIcon Name="globe"/><p class="font-semibold">@(accounts.Count==0?"No publishing accounts configured.":"No matching accounts.")</p><p class="text-xs text-slate-500">@(accounts.Count==0?"Add a Facebook Page or Instagram professional account.":"Change your filters to see more accounts.")</p></div>}
-<UiDialog Open="@editing" OpenChanged="CloseEdit" Title="@(rotating is null?"Add social account":"Replace access token")" Drawer="true" Busy="@busy">
-    @if(rotating is null)
-    {
-        <label class="block text-sm">Platform<CustomSelect TValue="string" Label="Platform" @bind-Value="platform" Options="@(new SelectChoice<string>[]{new("Facebook","Facebook"),new("Instagram","Instagram")})" Class="mt-1" /></label>
-        <label class="mt-3 block text-sm">Account name<input @bind="name" maxlength="120" class="kw-auth-input mt-1"/></label>
-        <label class="mt-3 block text-sm">External account ID<input @bind="externalId" inputmode="numeric" maxlength="64" class="kw-auth-input mt-1"/></label>
-    }
-    else{<p class="text-sm">Replace token for @rotating.Name. Saving enables the account again.</p>}
-    <label class="mt-3 block text-sm">Access token<input type="password" autocomplete="off" spellcheck="false" @bind="token" maxlength="2048" class="kw-auth-input mt-1"/></label>
-    <p class="mt-2 text-xs text-slate-500">Never enter a token in a public chat or commit it to source control.</p>
-    @if(dialogError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@dialogError</p>}
-    <button disabled="@busy" @onclick="SaveAsync" class="kw-auth-submit mt-4">Save account</button>
+<UiDialog Open="@editing" OpenChanged="CloseEdit" Title="@(rotating is null?"Add social account":"Replace access token")" Drawer="true" Busy="@busy" DrawerSection="Social channels" DrawerIcon="share">
+    <ChildContent>
+        @if(rotating is null)
+        {
+            <label class="block text-sm">Platform<CustomSelect TValue="string" Label="Platform" @bind-Value="platform" Options="@(new SelectChoice<string>[]{new("Facebook","Facebook"),new("Instagram","Instagram")})" Class="mt-1" /></label>
+            <label class="mt-3 block text-sm">Account name<input @bind="name" maxlength="120" class="kw-auth-input mt-1"/></label>
+            <label class="mt-3 block text-sm">External account ID<input @bind="externalId" inputmode="numeric" maxlength="64" class="kw-auth-input mt-1"/></label>
+        }
+        else{<p class="text-sm">Replace token for @rotating.Name. Saving enables the account again.</p>}
+        <label class="mt-3 block text-sm">Access token<input type="password" autocomplete="off" spellcheck="false" @bind="token" maxlength="2048" class="kw-auth-input mt-1"/></label>
+        <p class="mt-2 text-xs text-slate-500">Never enter a token in a public chat or commit it to source control.</p>
+        @if(dialogError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@dialogError</p>}
+    </ChildContent>
+    <Footer>
+        <button type="button" disabled="@busy" @onclick="SaveAsync" class="kw-drawer-primary">Save account</button>
+    </Footer>
 </UiDialog>
 <ConfirmDialog Open="@(disableAccount is not null)" OpenChanged="CloseDisable" Title="Disable account" Message="@($"Disable {disableAccount?.Name} for future delivery? Existing platform posts remain unchanged.")" ConfirmLabel="Confirm disable" Busy="@busy" Confirm="DisableAsync"/>
 @code {

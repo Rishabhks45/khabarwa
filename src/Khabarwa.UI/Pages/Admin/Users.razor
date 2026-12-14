@@ -16,30 +16,34 @@
 </div>
 @if (mode is not null)
 {
-    <UiDialog Open="true" OpenChanged="OnDrawerChanged" Drawer="true" Busy="@busy" Title="@(mode == "create" ? "Add staff user" : mode == "edit" ? "Edit staff user" : "Reset password")">
-        @if(message is not null){<p role="alert" class="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">@message</p>}
-        <EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-4 space-y-4">
-            <DataAnnotationsValidator />
-            @if (mode == "create")
-            {
-                <label class="block text-sm">Email<InputText type="email" @bind-Value="form.Email" class="kw-auth-input mt-1" /></label>
-            }
-            @if (mode != "reset")
-            {
-                <label class="block text-sm">Display name<InputText @bind-Value="form.DisplayName" class="kw-auth-input mt-1" /></label>
-            }
-            @if (mode != "edit")
-            {
-                <label class="block text-sm">@(mode == "create" ? "Initial password" : "New password")<InputText type="password" autocomplete="new-password" @bind-Value="form.Password" class="kw-auth-input mt-1" /></label>
-                <p class="text-xs text-slate-500">At least 14 characters. Share securely outside the portal.</p>
-            }
-            @if (mode == "edit")
-            {
-                <label class="flex items-center gap-2 text-sm"><InputCheckbox @bind-Value="form.IsActive" /> Active</label>
-            }
-            <ValidationSummary class="text-sm text-red-700" />
-            <div class="flex gap-2"><button type="submit" disabled="@busy" class="rounded-lg bg-red-700 px-4 py-2 text-sm text-white">Save</button><button type="button" disabled="@busy" @onclick="Cancel" class="rounded-lg border px-4 py-2 text-sm">Cancel</button></div>
-        </EditForm>
+    <UiDialog Open="true" OpenChanged="OnDrawerChanged" Drawer="true" Busy="@busy" Title="@(mode == "create" ? "Add staff user" : mode == "edit" ? "Edit staff user" : "Reset password")" DrawerSection="Staff management" DrawerIcon="users">
+        <ChildContent>
+            @if(message is not null){<p role="alert" class="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">@message</p>}
+            <EditForm id="staff-drawer-form" Model="@form" OnValidSubmit="SaveAsync" class="mt-4 space-y-4">
+                <DataAnnotationsValidator />
+                @if (mode == "create")
+                {
+                    <label class="block text-sm">Email<InputText type="email" @bind-Value="form.Email" class="kw-auth-input mt-1" /></label>
+                }
+                @if (mode != "reset")
+                {
+                    <label class="block text-sm">Display name<InputText @bind-Value="form.DisplayName" class="kw-auth-input mt-1" /></label>
+                }
+                @if (mode != "edit")
+                {
+                    <label class="block text-sm">@(mode == "create" ? "Initial password" : "New password")<InputText type="password" autocomplete="new-password" @bind-Value="form.Password" class="kw-auth-input mt-1" /></label>
+                    <p class="text-xs text-slate-500">At least 14 characters. Share securely outside the portal.</p>
+                }
+                @if (mode == "edit")
+                {
+                    <label class="flex items-center gap-2 text-sm"><InputCheckbox @bind-Value="form.IsActive" /> Active</label>
+                }
+                <ValidationSummary class="text-sm text-red-700" />
+            </EditForm>
+        </ChildContent>
+        <Footer>
+            <button type="submit" form="staff-drawer-form" disabled="@busy" class="kw-drawer-primary">Save</button>
+        </Footer>
     </UiDialog>
 }
 <section class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white kw-table-panel">

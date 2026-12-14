@@ -23,41 +23,52 @@
     </tbody></table>
     @if(posts is not null){<TablePager Page="@posts.Page" PageSize="@posts.PageSize" Total="@posts.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>}
 </section>
-<UiDialog Open="@composing" OpenChanged="CloseCompose" Title="Prepare social post" Drawer="true" Busy="@busy">
-    <p class="text-sm text-slate-600">Choose a published article and one enabled destination. Saving creates a local post, not a platform publication.</p>
-    <div class="mt-3 flex gap-2"><input aria-label="Search published articles" @bind="search" class="min-w-0 flex-1 rounded border p-2 text-sm"/><button disabled="@busy" @onclick="SearchArticlesAsync" class="kw-secondary-button">Search</button></div>
-    <label class="mt-3 block text-sm">Published article<CustomSelect TValue="Guid?" Label="Published article" @bind-Value="articleId" @bind-Value:after="ArticleChangedAsync" Options="@(articles.Select(x=>new SelectChoice<Guid?>(x.Id,x.Title)))" Placeholder="Select article" Disabled="@busy" Class="mt-1" /></label>
-    @if(articlePage is { } results){<div class="mt-2 flex justify-between text-xs"><button disabled="@(busy||newsPage<=1)" @onclick="PreviousArticlesAsync">Previous</button><span>Page @newsPage · @results.Total articles</span><button disabled="@(busy||newsPage*results.PageSize>=results.Total)" @onclick="NextArticlesAsync">Next</button></div>}
-    <label class="mt-3 block text-sm">Destination<CustomSelect TValue="Guid?" Label="Destination" @bind-Value="accountId" Options="@(accounts.Where(x=>x.IsActive).Select(x=>new SelectChoice<Guid?>(x.Id,x.Platform+" — "+x.Name)))" Placeholder="Select account" Class="mt-1" /></label>
-    @if(accounts.All(x=>!x.IsActive)){<p class="mt-2 text-sm text-red-700">No enabled destinations. <a href="admin/social/accounts" class="underline">Configure accounts</a>.</p>}
-    @if(selectedArticle is not null)
-    {
-        <div class="mt-4 rounded-lg border p-3"><p class="font-semibold">@selectedArticle.Article.Title</p>@if(articleImage is not null){<img src="@articleImage" alt="Featured image preview" class="mt-2 aspect-video w-full rounded object-contain bg-slate-100"/>}<p class="mt-2 text-xs text-slate-500">Instagram requires a featured image; its final rendition is square.</p></div>
-    }
-    <label class="mt-3 block text-sm">Custom caption (optional)<textarea @bind="caption" @bind:event="oninput" maxlength="1800" rows="5" class="kw-auth-input mt-1"></textarea></label><p class="mt-1 text-xs text-slate-500">@caption.Length / 1800 · Leave blank to use the saved article caption or headline and summary.</p>
-    @if(composeError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@composeError</p>}
-    <button disabled="@(busy||selectedArticle is null||accountId is null)" @onclick="CreateAsync" class="mt-4 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">Save prepared post</button>
-</UiDialog>
-<UiDialog Open="@(inspected is not null)" OpenChanged="CloseInspect" Title="Post preview and delivery" Drawer="true" Busy="@busy">
-    @if(inspected is { } current)
-    {
-        <div class="flex flex-wrap items-center justify-between gap-2"><PlatformBadge Platform="@current.Platform"/><StatusPill Value="@current.Status"/></div><p class="mt-3 text-sm font-semibold">@AccountName(current.AccountId)</p><p class="mt-1 text-xs text-slate-500">Attempts: @current.Attempts</p>
-        @if(!string.IsNullOrEmpty(current.ImageUrl)){<img src="@current.ImageUrl" alt="Prepared Instagram image" class="mt-3 aspect-square w-full rounded bg-slate-100 object-contain"/>}
-        <p class="mt-3 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6">@current.Caption</p>
-        <a href="@current.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-sm text-blue-700">@current.ArticleUrl</a>
-        @if(!string.IsNullOrEmpty(current.ContainerId)){<p class="mt-3 break-all text-xs">Container ID: @current.ContainerId</p>}
-        @if(!string.IsNullOrEmpty(current.ExternalPostId)){<p class="mt-2 break-all text-xs">Platform post ID: @current.ExternalPostId</p>}
-        @if(current.PublishedAt.HasValue){<p class="mt-2 text-xs">Published: @FormatDate(current.PublishedAt.Value) IST</p>}
-        @if(!string.IsNullOrEmpty(current.ErrorCode)){<p class="mt-2 text-sm text-red-700">Outcome: @current.ErrorCode</p>}
-        @if(current.Status is "Ready" or "ContainerReady")
+<UiDialog Open="@composing" OpenChanged="CloseCompose" Title="Prepare social post" Drawer="true" Busy="@busy" DrawerSection="Social publishing" DrawerIcon="share">
+    <ChildContent>
+        <p class="text-sm text-slate-600">Choose a published article and one enabled destination. Saving creates a local post, not a platform publication.</p>
+        <div class="mt-3 flex gap-2"><input aria-label="Search published articles" @bind="search" class="min-w-0 flex-1 rounded border p-2 text-sm"/><button disabled="@busy" @onclick="SearchArticlesAsync" class="kw-secondary-button">Search</button></div>
+        <label class="mt-3 block text-sm">Published article<CustomSelect TValue="Guid?" Label="Published article" @bind-Value="articleId" @bind-Value:after="ArticleChangedAsync" Options="@(articles.Select(x=>new SelectChoice<Guid?>(x.Id,x.Title)))" Placeholder="Select article" Disabled="@busy" Class="mt-1" /></label>
+        @if(articlePage is { } results){<div class="mt-2 flex justify-between text-xs"><button disabled="@(busy||newsPage<=1)" @onclick="PreviousArticlesAsync">Previous</button><span>Page @newsPage · @results.Total articles</span><button disabled="@(busy||newsPage*results.PageSize>=results.Total)" @onclick="NextArticlesAsync">Next</button></div>}
+        <label class="mt-3 block text-sm">Destination<CustomSelect TValue="Guid?" Label="Destination" @bind-Value="accountId" Options="@(accounts.Where(x=>x.IsActive).Select(x=>new SelectChoice<Guid?>(x.Id,x.Platform+" — "+x.Name)))" Placeholder="Select account" Class="mt-1" /></label>
+        @if(accounts.All(x=>!x.IsActive)){<p class="mt-2 text-sm text-red-700">No enabled destinations. <a href="admin/social/accounts" class="underline">Configure accounts</a>.</p>}
+        @if(selectedArticle is not null)
         {
-            <p class="mt-4 text-sm">@(current.Platform=="Instagram"&&current.Status=="Ready"?"First create the remote media container. This does not publish the post yet.":"Confirm this destination and caption before publishing.")</p>
-            <label class="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I confirm this delivery action.</label>
-            <button disabled="@(busy||!confirmed)" @onclick="DeliverAsync" class="mt-3 rounded bg-red-700 px-4 py-2 text-sm text-white disabled:opacity-40">@(current.Platform=="Instagram"&&current.Status=="Ready"?"Create Instagram container":current.Platform=="Instagram"?"Check and publish":"Publish to Facebook")</button>
+            <div class="mt-4 rounded-lg border p-3"><p class="font-semibold">@selectedArticle.Article.Title</p>@if(articleImage is not null){<img src="@articleImage" alt="Featured image preview" class="mt-2 aspect-video w-full rounded object-contain bg-slate-100"/>}<p class="mt-2 text-xs text-slate-500">Instagram requires a featured image; its final rendition is square.</p></div>
         }
-        else if(current.Status is "Unknown" or "Sending" or "Failed"){<p class="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-900">Automatic retry is blocked. Verify the platform outcome; reconciliation is not yet supported in this screen.</p>}
-        @if(deliveryError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@deliveryError</p>}
-    }
+        <label class="mt-3 block text-sm">Custom caption (optional)<textarea @bind="caption" @bind:event="oninput" maxlength="1800" rows="5" class="kw-auth-input mt-1"></textarea></label><p class="mt-1 text-xs text-slate-500">@caption.Length / 1800 · Leave blank to use the saved article caption or headline and summary.</p>
+        @if(composeError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@composeError</p>}
+    </ChildContent>
+    <Footer>
+        <button type="button" disabled="@(busy||selectedArticle is null||accountId is null)" @onclick="CreateAsync" class="kw-drawer-primary">Save prepared post</button>
+    </Footer>
+</UiDialog>
+<UiDialog Open="@(inspected is not null)" OpenChanged="CloseInspect" Title="Post preview and delivery" Drawer="true" Busy="@busy" DrawerSection="Social publishing" DrawerIcon="share" DrawerCloseLabel="Close">
+    <ChildContent>
+        @if(inspected is { } current)
+        {
+            <div class="flex flex-wrap items-center justify-between gap-2"><PlatformBadge Platform="@current.Platform"/><StatusPill Value="@current.Status"/></div><p class="mt-3 text-sm font-semibold">@AccountName(current.AccountId)</p><p class="mt-1 text-xs text-slate-500">Attempts: @current.Attempts</p>
+            @if(!string.IsNullOrEmpty(current.ImageUrl)){<img src="@current.ImageUrl" alt="Prepared Instagram image" class="mt-3 aspect-square w-full rounded bg-slate-100 object-contain"/>}
+            <p class="mt-3 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6">@current.Caption</p>
+            <a href="@current.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-sm text-blue-700">@current.ArticleUrl</a>
+            @if(!string.IsNullOrEmpty(current.ContainerId)){<p class="mt-3 break-all text-xs">Container ID: @current.ContainerId</p>}
+            @if(!string.IsNullOrEmpty(current.ExternalPostId)){<p class="mt-2 break-all text-xs">Platform post ID: @current.ExternalPostId</p>}
+            @if(current.PublishedAt.HasValue){<p class="mt-2 text-xs">Published: @FormatDate(current.PublishedAt.Value) IST</p>}
+            @if(!string.IsNullOrEmpty(current.ErrorCode)){<p class="mt-2 text-sm text-red-700">Outcome: @current.ErrorCode</p>}
+            @if(current.Status is "Ready" or "ContainerReady")
+            {
+                <p class="mt-4 text-sm">@(current.Platform=="Instagram"&&current.Status=="Ready"?"First create the remote media container. This does not publish the post yet.":"Confirm this destination and caption before publishing.")</p>
+                <label class="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><input type="checkbox" @bind="confirmed" disabled="@busy"/> I confirm this delivery action.</label>
+            }
+            else if(current.Status is "Unknown" or "Sending" or "Failed"){<p class="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-900">Automatic retry is blocked. Verify the platform outcome; reconciliation is not yet supported in this screen.</p>}
+            @if(deliveryError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@deliveryError</p>}
+        }
+    </ChildContent>
+    <Footer>
+        @if (inspected is { } current && (current.Status is "Ready" or "ContainerReady"))
+        {
+            <button type="button" disabled="@(busy||!confirmed)" @onclick="DeliverAsync" class="kw-drawer-primary">@(current.Platform=="Instagram"&&current.Status=="Ready"?"Create Instagram container":current.Platform=="Instagram"?"Check and publish":"Publish to Facebook")</button>
+        }
+    </Footer>
 </UiDialog>
 @code {
     [SupplyParameterFromQuery(Name="articleId")]public Guid? InitialArticleId{get;set;}

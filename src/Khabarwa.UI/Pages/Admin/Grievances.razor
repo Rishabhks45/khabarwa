@@ -14,14 +14,22 @@
 @foreach(var item in data?.Items??[]){<tr @key="item.Id"><td><p class="font-semibold">@item.Kind</p><p class="mt-1 text-xs text-slate-500">@(item.ArticleTitle??"General complaint")</p></td><td>@Date(item.CreatedAt)</td><td><StatusPill Value="@item.Status"/></td><td><button type="button" disabled="@busy" @onclick="()=>InspectAsync(item)" class="kw-secondary-button">Review</button></td></tr>}
 @if(!busy&&(data is null||data.Items.Count==0)){<tr><td colspan="4" class="text-center text-slate-500">No grievances found.</td></tr>}
 </tbody></table>@if(data is not null){<TablePager Page="@data.Page" PageSize="@data.PageSize" Total="@data.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>}</div>
-<UiDialog Open="@(selected is not null)" OpenChanged="Close" Title="Review grievance" Drawer="true" Busy="@busy">
-@if(selected is { } item){
-    <div class="space-y-4"><StatusPill Value="@item.Status"/><p class="text-xs text-slate-500">Received @Date(item.CreatedAt) · Version @item.Version</p><p class="break-all text-sm">Reporter email: @item.Email</p><p class="whitespace-pre-wrap break-words rounded-lg border bg-slate-50 p-4 text-sm">@item.Message</p>
-    @if(item.ArticleId is Guid articleId){<a href="@($"editorial/news/{articleId}/workflow")" class="text-sm font-semibold text-red-700">Open related article →</a>}
-    <h3 class="font-semibold">Private review history</h3>@foreach(var entry in history){<div class="border-t pt-2"><StatusPill Value="@entry.Status"/><p class="mt-1 text-xs text-slate-500">@Date(entry.CreatedAt)</p><p class="mt-1 whitespace-pre-wrap break-words text-sm">@entry.Note</p></div>}
-    @if(item.Status is "Submitted" or "InReview"){<CustomSelect TValue="string" Label="Review action" @bind-Value="nextStatus" Options="@Actions(item.Status)" AllowClear="false" Disabled="@busy"/><label class="kw-field-label">Private review note<textarea @bind="note" @bind:event="oninput" maxlength="2000" rows="4" class="kw-auth-input mt-1" disabled="@busy"></textarea></label><button type="button" disabled="@(busy||string.IsNullOrWhiteSpace(note))" @onclick="SaveAsync" class="kw-auth-submit">Save review</button>}
-    @if(dialogError is not null){<p role="alert" class="kw-auth-alert">@dialogError</p>}</div>
-}
+<UiDialog Open="@(selected is not null)" OpenChanged="Close" Title="Review grievance" Drawer="true" Busy="@busy" DrawerSection="Reader grievances" DrawerIcon="mail" DrawerCloseLabel="Close">
+    <ChildContent>
+        @if(selected is { } item){
+            <div class="space-y-4"><StatusPill Value="@item.Status"/><p class="text-xs text-slate-500">Received @Date(item.CreatedAt) · Version @item.Version</p><p class="break-all text-sm">Reporter email: @item.Email</p><p class="whitespace-pre-wrap break-words rounded-lg border bg-slate-50 p-4 text-sm">@item.Message</p>
+            @if(item.ArticleId is Guid articleId){<a href="@($"editorial/news/{articleId}/workflow")" class="text-sm font-semibold text-red-700">Open related article →</a>}
+            <h3 class="font-semibold">Private review history</h3>@foreach(var entry in history){<div class="border-t pt-2"><StatusPill Value="@entry.Status"/><p class="mt-1 text-xs text-slate-500">@Date(entry.CreatedAt)</p><p class="mt-1 whitespace-pre-wrap break-words text-sm">@entry.Note</p></div>}
+            @if(item.Status is "Submitted" or "InReview"){<CustomSelect TValue="string" Label="Review action" @bind-Value="nextStatus" Options="@Actions(item.Status)" AllowClear="false" Disabled="@busy"/><label class="kw-field-label">Private review note<textarea @bind="note" @bind:event="oninput" maxlength="2000" rows="4" class="kw-auth-input mt-1" disabled="@busy"></textarea></label>}
+            @if(dialogError is not null){<p role="alert" class="kw-auth-alert">@dialogError</p>}</div>
+        }
+    </ChildContent>
+    <Footer>
+        @if (selected?.Status is "Submitted" or "InReview")
+        {
+            <button type="button" disabled="@(busy||string.IsNullOrWhiteSpace(note))" @onclick="SaveAsync" class="kw-drawer-primary">Save review</button>
+        }
+    </Footer>
 </UiDialog>
 @code{
     private readonly CancellationTokenSource stop=new();

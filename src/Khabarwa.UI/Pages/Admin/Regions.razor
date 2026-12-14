@@ -35,21 +35,22 @@
     </div>
 </div>
 @if (message is not null) { <p role="status" class="mt-4 rounded-lg border border-slate-200 bg-white p-3 text-sm">@message</p> }
-<UiDialog Open="@editing" OpenChanged="OnDrawerChanged" Title="@($"{(editId.HasValue ? "Edit" : "Add")} {level}")" Drawer="true" Busy="@busy">
-    @if (editing)
-    {
-        @if (message is not null) { <p role="alert" class="mb-3 text-sm text-red-700">@message</p> }
-        @if (level != RegionLevel.State) { <p class="mt-1 text-xs text-slate-500">Parent: @ParentName</p> }
-        <EditForm Model="@form" OnValidSubmit="SaveAsync" class="mt-4 space-y-4">
-            <DataAnnotationsValidator />
-            <RegionFields Model="@form" />
-            <ValidationSummary class="text-sm text-red-700" />
-            <div class="flex gap-2">
-                <button type="submit" disabled="@busy" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Save</button>
-                <button type="button" disabled="@busy" @onclick="CloseEditor" class="rounded-lg border px-4 py-2 text-sm">Cancel</button>
-            </div>
-        </EditForm>
-    }
+<UiDialog Open="@editing" OpenChanged="OnDrawerChanged" Title="@($"{(editId.HasValue ? "Edit" : "Add")} {level}")" Drawer="true" Busy="@busy" DrawerSection="Master data" DrawerIcon="map">
+    <ChildContent>
+        @if (editing)
+        {
+            @if (message is not null) { <p role="alert" class="mb-3 text-sm text-red-700">@message</p> }
+            @if (level != RegionLevel.State) { <p class="mt-1 text-xs text-slate-500">Parent: @ParentName</p> }
+            <EditForm id="region-drawer-form" Model="@form" OnValidSubmit="SaveAsync" class="mt-4 space-y-4">
+                <DataAnnotationsValidator />
+                <RegionFields Model="@form" />
+                <ValidationSummary class="text-sm text-red-700" />
+            </EditForm>
+        }
+    </ChildContent>
+    <Footer>
+        <button type="submit" form="region-drawer-form" disabled="@busy" class="kw-drawer-primary">Save</button>
+    </Footer>
 </UiDialog>
 <section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white kw-table-panel">
     <table class="kw-data-table">

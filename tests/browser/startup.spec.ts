@@ -729,3 +729,75 @@ for (const view of [
     await footer.screenshot({path:info.outputPath('footer.png'),animations:'disabled'});
   });
 }
+
+for (const variant of [
+  { width: 1440, height: 900, theme: 'light', reduced: false },
+  { width: 390, height: 700, theme: 'dark', reduced: true },
+] as const) {
+  test(`shared drawer at ${variant.width}px: footer, dismissal and focus`, async ({ page }, info) => {
+    await page.setViewportSize(variant);
+    if (variant.reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(theme => localStorage.setItem('khabarwa.theme', theme), variant.theme);
+    const user = { id: 'a12b34c5-1234-4321-9876-123456789abc', email: 'preview@example.test', displayName: 'Editorial Preview', role: 'SuperAdmin' };
+    const session = { accessToken: 'fixture', refreshToken: 'fixture', accessTokenExpiresAt: new Date(Date.now()+3600000).toISOString(), user };
+    for (const path of ['login', 'refresh', 'me'])
+      await page.route(`**/api/v1/auth/${path}`, route => route.fulfill({ json: path === 'me' ? user : session }));
+    await page.route('**/api/v1/editorial/overview', route => route.fulfill({ json: { states:1, divisions:9, districts:38, categories:14 } }));
+    await page.route('**/api/v1/admin/masters/categories', route => route.fulfill({ json: [{
+      id:'00000000-0000-4000-7000-000000000001', name:'Local News', nameHindi:'स्थानीय खबरें', slug:'local-news', isActive:true, sortOrder:1
+    }] }));
+    await page.goto('/login');
+    await page.getByLabel('Email address').fill(user.email);
+    await page.getByLabel('Password', { exact:true }).fill('fixture-password');
+    await page.getByRole('button',{name:'Sign in'}).click();
+    await expect(page).toHaveURL(/\/admin\/dashboard$/);
+    await page.goto('/admin/categories');
+    const opener = page.getByRole('button',{name:'Add category'});
+    await opener.click();
+    const drawer = page.getByRole('dialog',{name:'Add category'});
+    const footer = drawer.locator('footer');
+    await expect(drawer).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme',variant.theme);
+    await expect(footer.getByRole('button',{name:'Cancel',exact:true})).toBeVisible();
+    const save = footer.getByRole('button',{name:'Save',exact:true});
+    await expect(save).toBeVisible();
+    expect(await save.evaluate(el => (el as HTMLButtonElement).form?.id)).toBe('category-drawer-form');
+    await expect(drawer).toHaveCSS('animation-name', variant.reduced ? 'none' : 'kw-drawer-in');
+    await drawer.getByLabel('English name').fill('Local news');
+    await drawer.getByLabel('Hindi name').fill('स्थानीय खबरें');
+    await drawer.getByLabel('Slug', { exact:true }).fill('local-news');
+    await page.screenshot({path: info.outputPath(`khabarwa-drawer-${variant.width}-${variant.theme}.png`), animations:'disabled'});
+    const [panel, action] = await Promise.all([drawer.boundingBox(), save.boundingBox()]);
+    expect(action!.x + action!.width).toBeGreaterThan(panel!.x + panel!.width - 32);
+    expect(action!.y + action!.height).toBeGreaterThan(panel!.y + panel!.height - 32);
+    await page.mouse.click(variant.width > 639 ? 16 : 4, 100);
+    await expect(drawer).toBeHidden();
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+
+    if (variant.width > 639) {
+      await page.route('**/api/v1/admin/integration/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        const json = path.endsWith('/overview') ? { activeKeys:0, ingestedArticles:0, pendingApproval:0 }
+          : path.endsWith('/logs') ? { items:[], total:0, page:1, pageSize:20 } : [];
+        return route.fulfill({ json });
+      });
+      await page.goto('/admin/integration');
+      await page.getByRole('button', { name:'Create MCP key' }).click();
+      const integration = page.getByRole('dialog', { name:'Create MCP access key' });
+      await expect(integration.locator('footer').getByRole('button', { name:'Generate MCP key' })).toBeVisible();
+      await integration.getByLabel('Key name').fill('Editorial draft intake');
+      await page.screenshot({path: info.outputPath('khabarwa-drawer-integration.png'), animations:'disabled'});
+      await integration.getByRole('button', {name:'Cancel',exact:true}).click();
+      await expect(integration).toBeHidden();
+      await page.getByRole('button', {name:'Usage guide'}).click();
+      const guide = page.getByRole('dialog',{name:'API & MCP usage guide'});
+      await expect(guide.locator('footer').getByRole('button',{name:'Close',exact:true})).toBeVisible();
+      await guide.getByRole('button',{name:'Close dialog'}).click();
+      await expect(guide).toBeHidden();
+    }
+  });
+}

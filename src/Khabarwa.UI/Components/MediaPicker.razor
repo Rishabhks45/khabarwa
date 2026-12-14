@@ -13,7 +13,7 @@ else{<div class="kw-media-empty"><UiIcon Name="image"/><p class="font-semibold">
 <div class="mt-3 flex flex-wrap gap-2"><button type="button" disabled="@(busy||Disabled)" @onclick="LoadAsync" class="kw-secondary-button">Choose from library</button>@if(!Disabled){<a href="editorial/media" target="_blank" rel="noopener noreferrer" class="kw-secondary-button">Upload image ↗</a>}</div>
 @if(error is not null&&!open){<p role="alert" class="mt-2 text-xs text-red-700">@error</p>}
 </div>
-<UiDialog Open="@open" OpenChanged="Close" Title="Choose featured image" Drawer="true" Busy="@busy">
+<UiDialog Open="@open" OpenChanged="Close" Title="Choose featured image" Drawer="true" Busy="@busy" DrawerSection="Media library" DrawerIcon="image">
     <div class="flex gap-2"><input aria-label="Search media" placeholder="Search filename or alt text" @bind="search" class="kw-filter-input min-w-0 flex-1"/><button type="button" disabled="@busy" @onclick="SearchAsync" class="kw-secondary-button">Search</button></div>
     @if(error is not null){<p role="alert" class="kw-auth-alert mt-3">@error</p>}
     @if(busy){<div role="status" aria-label="Loading media" class="mt-4 space-y-3">@for(var i=0;i<4;i++){<div class="h-16 animate-pulse rounded-lg bg-slate-100"></div>}</div>}

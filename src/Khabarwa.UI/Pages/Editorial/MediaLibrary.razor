@@ -25,21 +25,25 @@ else
     </div>
     <div class="mt-4 rounded-xl border bg-white"><TablePager Page="@data.Page" PageSize="@data.PageSize" Total="@data.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/></div>
 }
-<UiDialog Open="@uploadOpen" OpenChanged="CloseUpload" Title="Upload image" Drawer="true" Busy="@busy">
-    <div class="space-y-4">
-        <p class="text-xs text-slate-500">JPEG, PNG or WebP · Maximum 5 MiB. Provide alt text and confirm image usage rights.</p>
-        <div class="kw-media-upload-zone">
-            @if(uploadPreview is not null){<img src="@uploadPreview" alt="Selected file preview" class="max-h-56 w-full rounded-lg object-contain"/>}
-            else{<UiIcon Name="image"/><p class="font-semibold">Choose an image</p>}
-            <InputFile @key="uploadInputKey" id="media-upload" OnChange="ChooseFile" accept="image/jpeg,image/png,image/webp" disabled="@busy" class="block w-full min-w-0 text-xs"/>
-            @if(file is not null){<p class="break-all text-xs text-slate-600">@file.Name · @FormatSize(file.Size)</p>}
+<UiDialog Open="@uploadOpen" OpenChanged="CloseUpload" Title="Upload image" Drawer="true" Busy="@busy" DrawerSection="Media library" DrawerIcon="image">
+    <ChildContent>
+        <div class="space-y-4">
+            <p class="text-xs text-slate-500">JPEG, PNG or WebP · Maximum 5 MiB. Provide alt text and confirm image usage rights.</p>
+            <div class="kw-media-upload-zone">
+                @if(uploadPreview is not null){<img src="@uploadPreview" alt="Selected file preview" class="max-h-56 w-full rounded-lg object-contain"/>}
+                else{<UiIcon Name="image"/><p class="font-semibold">Choose an image</p>}
+                <InputFile @key="uploadInputKey" id="media-upload" OnChange="ChooseFile" accept="image/jpeg,image/png,image/webp" disabled="@busy" class="block w-full min-w-0 text-xs"/>
+                @if(file is not null){<p class="break-all text-xs text-slate-600">@file.Name · @FormatSize(file.Size)</p>}
+            </div>
+            <label class="kw-field-label">Alt text<input @bind="alt" maxlength="300" disabled="@busy" class="kw-auth-input mt-1" placeholder="Describe what the image shows"/></label>
+            <label class="kw-field-label">Photo credit<input @bind="credit" maxlength="300" disabled="@busy" class="kw-auth-input mt-1" placeholder="Photographer or source"/></label>
+            <label class="kw-field-label">Rights / license note<textarea @bind="rights" maxlength="500" disabled="@busy" rows="3" class="kw-auth-input mt-1" placeholder="Permission, license or own image"></textarea></label>
+            @if(uploadError is not null){<p role="alert" class="kw-auth-alert">@uploadError</p>}
         </div>
-        <label class="kw-field-label">Alt text<input @bind="alt" maxlength="300" disabled="@busy" class="kw-auth-input mt-1" placeholder="Describe what the image shows"/></label>
-        <label class="kw-field-label">Photo credit<input @bind="credit" maxlength="300" disabled="@busy" class="kw-auth-input mt-1" placeholder="Photographer or source"/></label>
-        <label class="kw-field-label">Rights / license note<textarea @bind="rights" maxlength="500" disabled="@busy" rows="3" class="kw-auth-input mt-1" placeholder="Permission, license or own image"></textarea></label>
-        @if(uploadError is not null){<p role="alert" class="kw-auth-alert">@uploadError</p>}
-        <button type="button" disabled="@(busy||file is null)" @onclick="UploadAsync" class="kw-auth-submit">@(busy?"Uploading…":"Upload")</button>
-    </div>
+    </ChildContent>
+    <Footer>
+        <button type="button" disabled="@(busy||file is null)" @onclick="UploadAsync" class="kw-drawer-primary">@(busy?"Uploading…":"Upload")</button>
+    </Footer>
 </UiDialog>
 <UiDialog Open="@showPreview" OpenChanged="ClosePreview" Title="Image preview">
     @if(preview is not null&&previewItem is { } selected){<img src="@preview" alt="@selected.AltText" class="max-h-[48vh] w-full rounded-lg bg-slate-100 object-contain"/><dl class="mt-4 grid gap-3 text-sm"><div><dt class="text-xs text-slate-500">Filename</dt><dd class="break-all font-semibold">@selected.OriginalName</dd></div><div><dt class="text-xs text-slate-500">Dimensions / size</dt><dd>@selected.Width × @selected.Height px · @FormatSize(selected.SizeBytes)</dd></div><div><dt class="text-xs text-slate-500">Alt text</dt><dd class="break-words">@selected.AltText</dd></div><div><dt class="text-xs text-slate-500">Credit</dt><dd class="break-words">@selected.Credit</dd></div><div><dt class="text-xs text-slate-500">Rights / license</dt><dd class="break-words">@selected.RightsNote</dd></div></dl>}
