@@ -52,8 +52,8 @@
     private bool closing;
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (module is null && !Open) return;
-        module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js");
+        if (closing || (module is null && !Open)) return;
+        module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js?v=2");
         await module.InvokeVoidAsync("syncDialog", element, Open, Drawer);
     }
 
@@ -64,10 +64,20 @@
         try
         {
             if (Drawer && module is not null)
-                await module.InvokeVoidAsync("closeDrawer", element);
-            await OpenChanged.InvokeAsync(false);
+            {
+                try
+                {
+                    // Keep the dismissal path compatible with the old dialog module.
+                    await module.InvokeVoidAsync("syncDialog", element, false, true)
+                        .AsTask().WaitAsync(TimeSpan.FromMilliseconds(500));
+                }
+                catch (JSException) { /* The parent state remains the source of truth. */ }
+                catch (TimeoutException) { /* Do not let an animation block dismissal. */ }
+            }
         }
         finally { closing = false; }
+
+        await OpenChanged.InvokeAsync(false);
     }
 
     public async ValueTask DisposeAsync()

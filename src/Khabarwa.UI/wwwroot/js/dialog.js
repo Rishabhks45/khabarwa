@@ -1,4 +1,5 @@
 const drawerState = new WeakMap();
+const closeTimeoutMs = 300;
 
 function registerDrawer(element) {
     const state = { pointerId: null, closePromise: null };
@@ -39,7 +40,11 @@ export function closeDrawer(element) {
         const current = getComputedStyle(element).animationName;
         const animations = current === "kw-drawer-out"
             ? element.getAnimations().filter(animation => animation.animationName === current) : [];
-        state.closePromise = Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+        let timeout;
+        const finished = Promise.allSettled(animations.map(animation => animation.finished));
+        const limit = new Promise(resolve => { timeout = setTimeout(resolve, closeTimeoutMs); });
+        state.closePromise = Promise.race([finished, limit]).then(() => {
+            clearTimeout(timeout);
             if (element.open) element.close();
             delete element.dataset.closing;
             state.closePromise = null;

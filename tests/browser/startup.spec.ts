@@ -731,11 +731,18 @@ for (const view of [
 }
 
 for (const variant of [
-  { width: 1440, height: 900, theme: 'light', reduced: false },
-  { width: 390, height: 700, theme: 'dark', reduced: true },
+  { width: 1440, height: 900, theme: 'light', reduced: false, legacy: false },
+  { width: 390, height: 700, theme: 'dark', reduced: true, legacy: false },
+  { width: 768, height: 780, theme: 'light', reduced: false, legacy: true },
 ] as const) {
-  test(`shared drawer at ${variant.width}px: footer, dismissal and focus`, async ({ page }, info) => {
+  test(`shared drawer at ${variant.width}px: footer, dismissal and focus${variant.legacy ? ' with older dialog JS' : ''}`, async ({ page }, info) => {
     await page.setViewportSize(variant);
+    if (variant.legacy) {
+      await page.route('**/js/dialog.js?v=2', route => route.fulfill({
+        contentType: 'application/javascript',
+        body: 'export function syncDialog(el, open) { if (open && !el.open) el.showModal(); else if (!open && el.open) el.close(); }',
+      }));
+    }
     if (variant.reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(theme => localStorage.setItem('khabarwa.theme', theme), variant.theme);
     const user = { id: 'a12b34c5-1234-4321-9876-123456789abc', email: 'preview@example.test', displayName: 'Editorial Preview', role: 'SuperAdmin' };
@@ -770,7 +777,8 @@ for (const variant of [
     const [panel, action] = await Promise.all([drawer.boundingBox(), save.boundingBox()]);
     expect(action!.x + action!.width).toBeGreaterThan(panel!.x + panel!.width - 32);
     expect(action!.y + action!.height).toBeGreaterThan(panel!.y + panel!.height - 32);
-    await page.mouse.click(variant.width > 639 ? 16 : 4, 100);
+    if (variant.legacy) await drawer.getByRole('button', { name:'Close dialog' }).click();
+    else await page.mouse.click(variant.width > 639 ? 16 : 4, 100);
     await expect(drawer).toBeHidden();
     await expect(opener).toBeFocused();
     await opener.click();
@@ -778,7 +786,15 @@ for (const variant of [
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
 
-    if (variant.width > 639) {
+    for (const name of ['Close dialog', 'Cancel']) {
+      await opener.click();
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('button', { name, exact:true }).click();
+      await expect(drawer).toBeHidden();
+      await expect(opener).toBeFocused();
+    }
+
+    if (variant.width > 639 && !variant.legacy) {
       await page.route('**/api/v1/admin/integration/**', route => {
         const path = new URL(route.request().url()).pathname;
         const json = path.endsWith('/overview') ? { activeKeys:0, ingestedArticles:0, pendingApproval:0 }
