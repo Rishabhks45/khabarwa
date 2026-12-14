@@ -4,6 +4,7 @@
     <Project Path="src/Khabarwa.Application/Khabarwa.Application.csproj" />
     <Project Path="src/Khabarwa.Domain/Khabarwa.Domain.csproj" />
     <Project Path="src/Khabarwa.Infrastructure/Khabarwa.Infrastructure.csproj" />
+    <Project Path="src/Khabarwa.Mcp/Khabarwa.Mcp.csproj" />
     <Project Path="src/Khabarwa.UI/Khabarwa.UI.csproj" />
   </Folder>
   <Folder Name="/tests/">

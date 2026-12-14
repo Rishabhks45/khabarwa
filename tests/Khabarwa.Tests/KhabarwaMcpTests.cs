@@ -1,0 +1,1094 @@
+extern alias KhabarwaMcp;
+
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Khabarwa.Application.Contracts.Auth;
+using Khabarwa.Application.Contracts.Integration;
+using Khabarwa.Application.Contracts.Masters;
+using Khabarwa.Application.Contracts.News;
+using Khabarwa.Infrastructure.Auth;
+using Khabarwa.Infrastructure.Data;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using Xunit;
+using McpCli = KhabarwaMcp::Khabarwa.Mcp.Cli.KeyManagementCli;
+using McpCallerKey = KhabarwaMcp::Khabarwa.Mcp.Options.McpCallerKey;
+using McpCallerKeyStore = KhabarwaMcp::Khabarwa.Mcp.Security.CallerKeyStore;
+using McpKeyAccessMode = KhabarwaMcp::Khabarwa.Mcp.Options.McpKeyAccessMode;
+using McpOptions = KhabarwaMcp::Khabarwa.Mcp.Options.McpOptions;
+using McpProgram = KhabarwaMcp::Program;
+
+namespace Khabarwa.Tests;
+
+public sealed class KhabarwaMcpTests
+{
+    private const string TestIntegrationApiKey = "khb_test_integration_secret_001";
+    private const string TestCallerSecret = "khm_test_caller_secret_draft_001";
+    private const string DisabledCallerSecret = "khm_test_caller_secret_disabled_002";
+    private const string PublishCallerSecret = "khm_test_caller_secret_publish_003";
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    [Fact]
+    public async Task Health_live_succeeds_unauthenticated_and_mcp_rejects_unauthenticated_callers()
+    {
+        var handler = new FakeKhabarwaApiHandler(TestIntegrationApiKey);
+        await using var app = CreateMcpFactory(handler);
+        using var client = app.CreateClient();
+
+        using var liveResponse = await client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, liveResponse.StatusCode);
+        Assert.True(liveResponse.Headers.CacheControl?.NoStore);
+        using var liveDoc = JsonDocument.Parse(await liveResponse.Content.ReadAsStringAsync());
+        Assert.Equal("live", liveDoc.RootElement.GetProperty("status").GetString());
+
+        using var unauthMcp = await PostJsonRpcAsync(client, bearerToken: null, "tools/list", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthMcp.StatusCode);
+
+        using var wrongScheme = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "ping" })
+        };
+        wrongScheme.Headers.Authorization = new AuthenticationHeaderValue("Basic", "dXNlcjpwYXNz");
+        using var wrongSchemeResponse = await client.SendAsync(wrongScheme);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongSchemeResponse.StatusCode);
+
+        using var badToken = await PostJsonRpcAsync(client, "khm_unknown_token_xyz", "ping", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, badToken.StatusCode);
+        Assert.Empty(handler.ObservedRequests);
+    }
+
+    [Fact]
+    public async Task Disabled_and_publish_mode_keys_return_403_and_key_cli_lifecycle_works()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("khabarwa-mcp-keys-");
+        var keysFile = Path.Combine(tempDir.FullName, "mcp-keys.json");
+        try
+        {
+            var handler = new FakeKhabarwaApiHandler(TestIntegrationApiKey);
+            await using var app = CreateMcpFactory(handler, keysFilePath: keysFile);
+            using var client = app.CreateClient();
+
+            // Inline disabled key -> 403
+            using var disabledResp = await PostJsonRpcAsync(client, DisabledCallerSecret, "ping", new { });
+            Assert.Equal(HttpStatusCode.Forbidden, disabledResp.StatusCode);
+
+            // Inline publish-mode key (bound from string "publish" via IConfiguration) -> 403
+            using var publishResp = await PostJsonRpcAsync(client, PublishCallerSecret, "ping", new { });
+            Assert.Equal(HttpStatusCode.Forbidden, publishResp.StatusCode);
+
+            // Create key via CLI
+            var createOut = new StringWriter();
+            var createErr = new StringWriter();
+            var cliOptions = new McpOptions { KeysFilePath = keysFile };
+            var createExit = McpCli.Run(["--create-key", "--name", "scheduler-bot", "--keys-file", keysFile], cliOptions, createOut, createErr);
+            Assert.Equal(0, createExit);
+            Assert.Equal(string.Empty, createErr.ToString());
+
+            using var createdDoc = JsonDocument.Parse(createOut.ToString());
+            var keyId = createdDoc.RootElement.GetProperty("id").GetString()!;
+            var rawKey = createdDoc.RootElement.GetProperty("key").GetString()!;
+            Assert.StartsWith("khm_", rawKey, StringComparison.Ordinal);
+            Assert.True(createdDoc.RootElement.GetProperty("enabled").GetBoolean());
+            Assert.Equal("draft", createdDoc.RootElement.GetProperty("accessMode").GetString());
+
+            // List keys via CLI (must expose prefix only, never raw secret)
+            var listOut = new StringWriter();
+            var listErr = new StringWriter();
+            Assert.Equal(0, McpCli.Run(["--list-keys"], cliOptions, listOut, listErr));
+            Assert.DoesNotContain(rawKey, listOut.ToString(), StringComparison.Ordinal);
+            using var listDoc = JsonDocument.Parse(listOut.ToString());
+            var listed = Assert.Single(listDoc.RootElement.EnumerateArray());
+            Assert.Equal(keyId, listed.GetProperty("id").GetString());
+            Assert.Equal("draft", listed.GetProperty("accessMode").GetString());
+
+            // Created draft key works against /mcp
+            using (var okResp = await PostJsonRpcAsync(client, rawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+
+            // Disable via CLI -> immediately rejected 403
+            var toggleOut = new StringWriter();
+            var toggleErr = new StringWriter();
+            Assert.Equal(0, McpCli.Run(["--disable-key", keyId], cliOptions, toggleOut, toggleErr));
+            using (var disabledCliResp = await PostJsonRpcAsync(client, rawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.Forbidden, disabledCliResp.StatusCode);
+
+            // Re-enable via CLI -> works 200 again
+            toggleOut = new StringWriter();
+            Assert.Equal(0, McpCli.Run(["--enable-key", "--name", "scheduler-bot"], cliOptions, toggleOut, toggleErr));
+            using (var enabledCliResp = await PostJsonRpcAsync(client, rawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.OK, enabledCliResp.StatusCode);
+
+            // Set mode to publish via CLI -> rejected 403
+            toggleOut = new StringWriter();
+            Assert.Equal(0, McpCli.Run(["--set-mode", "scheduler-bot", "publish"], cliOptions, toggleOut, toggleErr));
+            using var modePublishDoc = JsonDocument.Parse(toggleOut.ToString());
+            Assert.Equal("publish", modePublishDoc.RootElement.GetProperty("accessMode").GetString());
+            Assert.Equal(McpKeyAccessMode.Publish, Assert.Single(McpCallerKeyStore.LoadFromFile(keysFile)).AccessMode);
+            using (var publishCliResp = await PostJsonRpcAsync(client, rawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.Forbidden, publishCliResp.StatusCode);
+
+            // Set mode back to draft via CLI -> works 200 again
+            toggleOut = new StringWriter();
+            Assert.Equal(0, McpCli.Run(["--set-mode", keyId, "draft"], cliOptions, toggleOut, toggleErr));
+            Assert.Equal(McpKeyAccessMode.Draft, Assert.Single(McpCallerKeyStore.LoadFromFile(keysFile)).AccessMode);
+            using (var draftCliResp = await PostJsonRpcAsync(client, rawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.OK, draftCliResp.StatusCode);
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Tools_list_exposes_only_five_draft_tools_and_disallowed_tools_are_rejected()
+    {
+        var handler = new FakeKhabarwaApiHandler(TestIntegrationApiKey);
+        await using var app = CreateMcpFactory(handler);
+        using var client = app.CreateClient();
+
+        using var initResp = await PostJsonRpcAsync(client, TestCallerSecret, "initialize", new
+        {
+            protocolVersion = "2025-03-26",
+            clientInfo = new { name = "test-client", version = "1.0" }
+        });
+        Assert.Equal(HttpStatusCode.OK, initResp.StatusCode);
+        using var initDoc = await ReadJsonAsync(initResp);
+        Assert.Equal("khabarwa-mcp", initDoc.RootElement.GetProperty("result").GetProperty("serverInfo").GetProperty("name").GetString());
+
+        using var listResp = await PostJsonRpcAsync(client, TestCallerSecret, "tools/list", new { });
+        Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+        using var listDoc = await ReadJsonAsync(listResp);
+        var toolNames = listDoc.RootElement
+            .GetProperty("result")
+            .GetProperty("tools")
+            .EnumerateArray()
+            .Select(t => t.GetProperty("name").GetString()!)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(
+            ["check_duplicate", "get_draft_status", "list_categories", "list_regions", "submit_news_draft"],
+            toolNames);
+
+        foreach (var forbiddenTool in new[] { "publish", "approve", "publish_news", "approve_news", "delete_news", "unknown_tool" })
+        {
+            using var callResp = await PostJsonRpcAsync(client, TestCallerSecret, "tools/call", new
+            {
+                name = forbiddenTool,
+                arguments = new { }
+            });
+            Assert.Equal(HttpStatusCode.OK, callResp.StatusCode);
+            using var callDoc = await ReadJsonAsync(callResp);
+            var error = callDoc.RootElement.GetProperty("error");
+            Assert.Equal(-32602, error.GetProperty("code").GetInt32());
+            Assert.Contains("Unknown tool", error.GetProperty("message").GetString(), StringComparison.Ordinal);
+        }
+
+        Assert.Empty(handler.ObservedRequests);
+    }
+
+    [Fact]
+    public async Task Read_and_status_tools_inject_server_side_api_key_and_never_forward_bearer_secret()
+    {
+        var handler = new FakeKhabarwaApiHandler(TestIntegrationApiKey);
+        await using var app = CreateMcpFactory(handler);
+        using var client = app.CreateClient();
+
+        // list_regions (default districts)
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "list_regions", new { }))
+        {
+            var structured = AssertToolSuccess(resp);
+            var regions = structured.GetProperty("regions").EnumerateArray().ToList();
+            Assert.Single(regions);
+            Assert.Equal(handler.PatnaDistrict.Id, regions[0].GetProperty("id").GetGuid());
+        }
+
+        // list_regions (State -> Division -> District -> Subdivision -> Block)
+        using (var stateResp = await CallToolAsync(client, TestCallerSecret, "list_regions", new { level = "State" }))
+        {
+            var structured = AssertToolSuccess(stateResp);
+            var state = Assert.Single(structured.GetProperty("regions").EnumerateArray());
+            Assert.Equal("bihar", state.GetProperty("slug").GetString());
+        }
+
+        using (var divResp = await CallToolAsync(client, TestCallerSecret, "list_regions", new { level = "Division", parentId = handler.BiharState.Id }))
+        {
+            var structured = AssertToolSuccess(divResp);
+            var division = Assert.Single(structured.GetProperty("regions").EnumerateArray());
+            Assert.Equal(handler.PatnaDivision.Id, division.GetProperty("id").GetGuid());
+        }
+
+        using (var subResp = await CallToolAsync(client, TestCallerSecret, "list_regions", new { level = "Subdivision", parentId = handler.PatnaDistrict.Id }))
+        {
+            var structured = AssertToolSuccess(subResp);
+            var sub = Assert.Single(structured.GetProperty("regions").EnumerateArray());
+            Assert.Equal(handler.PatnaSadarSubdivision.Id, sub.GetProperty("id").GetGuid());
+        }
+
+        using (var blockResp = await CallToolAsync(client, TestCallerSecret, "list_regions", new { level = "Block", parentId = handler.PatnaSadarSubdivision.Id }))
+        {
+            var structured = AssertToolSuccess(blockResp);
+            var block = Assert.Single(structured.GetProperty("regions").EnumerateArray());
+            Assert.Equal(handler.PhulwariBlock.Id, block.GetProperty("id").GetGuid());
+        }
+
+        // list_categories
+        using (var catResp = await CallToolAsync(client, TestCallerSecret, "list_categories", new { }))
+        {
+            var structured = AssertToolSuccess(catResp);
+            var category = Assert.Single(structured.GetProperty("categories").EnumerateArray());
+            Assert.Equal(handler.ActiveCategory.Id, category.GetProperty("id").GetGuid());
+        }
+
+        // check_duplicate (clean story)
+        using (var dupResp = await CallToolAsync(client, TestCallerSecret, "check_duplicate", new
+        {
+            title = "पटना में नई सड़क परियोजना को मंजूरी",
+            slug = "patna-new-road-project-approval",
+            categoryId = handler.ActiveCategory.Id,
+            districtId = handler.PatnaDistrict.Id,
+            sources = new[] { new { name = "Official Portal", url = "https://example.test/road-project" } }
+        }))
+        {
+            var structured = AssertToolSuccess(dupResp);
+            Assert.False(structured.GetProperty("exactHeadline").GetBoolean());
+            Assert.False(structured.GetProperty("existingSlug").GetBoolean());
+            Assert.False(structured.GetProperty("sharedSource").GetBoolean());
+        }
+
+        // get_draft_status
+        var seededDraftId = handler.SeedExistingDraft("seeded-draft-1", "PendingApproval");
+        using (var statusResp = await CallToolAsync(client, TestCallerSecret, "get_draft_status", new { id = seededDraftId }))
+        {
+            var structured = AssertToolSuccess(statusResp);
+            Assert.Equal(seededDraftId, structured.GetProperty("articleId").GetGuid());
+            Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+        }
+
+        Assert.NotEmpty(handler.ObservedRequests);
+        Assert.All(handler.ObservedRequests, req =>
+        {
+            Assert.Equal(TestIntegrationApiKey, req.ApiKey);
+            Assert.Null(req.AuthorizationHeader);
+        });
+    }
+
+    [Fact]
+    public async Task Submit_news_draft_creates_pending_draft_replays_idempotently_and_rejects_conflicts_and_duplicates()
+    {
+        var handler = new FakeKhabarwaApiHandler(TestIntegrationApiKey);
+        await using var app = CreateMcpFactory(handler);
+        using var client = app.CreateClient();
+
+        var draftArgs = CreateValidDraftArguments(
+            handler,
+            idempotencyKey: "bihar-20261214-patna-metro",
+            slug: "patna-metro-launch-test",
+            title: "पटना में नई मेट्रो लाइन का शुभारंभ",
+            content: "बिहार की राजधानी पटना में आज नई मेट्रो लाइन का औपचारिक शुभारंभ किया गया।",
+            sourceUrl: "https://example.test/patna-metro-launch");
+
+        // Initial submission -> PendingApproval, replayed == false
+        Guid articleId;
+        using (var submitResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", draftArgs))
+        {
+            var structured = AssertToolSuccess(submitResp);
+            articleId = structured.GetProperty("articleId").GetGuid();
+            Assert.NotEqual(Guid.Empty, articleId);
+            Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+            Assert.False(structured.GetProperty("replayed").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, structured.GetProperty("publicUrl").ValueKind);
+        }
+
+        var ingestHeaders = Assert.Single(handler.ObservedRequests, r => r.Path == "/api/v1/integration/news/ingest");
+        Assert.Equal(TestIntegrationApiKey, ingestHeaders.ApiKey);
+        Assert.Equal("bihar-20261214-patna-metro", ingestHeaders.IdempotencyKey);
+        Assert.NotNull(handler.LastIngestedPayload);
+        Assert.Equal(0, handler.LastIngestedPayload!.Article.Version);
+        Assert.Null(handler.LastIngestedPayload.Article.FeaturedMediaId);
+
+        // Verify draft is absent from public feed
+        Assert.Empty(handler.PublicFeed);
+        using (var publicApi = new HttpClient(handler, disposeHandler: false) { BaseAddress = new Uri("https://khabarwa.test") })
+        {
+            var latestPage = await publicApi.GetFromJsonAsync<PublicNewsPage>("/api/v1/news/latest");
+            Assert.NotNull(latestPage);
+            Assert.Empty(latestPage.Items);
+            Assert.Equal(HttpStatusCode.NotFound, (await publicApi.GetAsync("/api/v1/news/patna-metro-launch-test")).StatusCode);
+        }
+
+        // Identical retry with same idempotencyKey -> exact same articleId, replayed == true
+        using (var replayResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", draftArgs))
+        {
+            var structured = AssertToolSuccess(replayResp);
+            Assert.Equal(articleId, structured.GetProperty("articleId").GetGuid());
+            Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+            Assert.True(structured.GetProperty("replayed").GetBoolean());
+        }
+
+        // Changed payload with same idempotencyKey -> 409 Conflict
+        var changedArgs = CreateValidDraftArguments(
+            handler,
+            idempotencyKey: "bihar-20261214-patna-metro",
+            slug: "patna-metro-launch-test",
+            title: "पटना में नई मेट्रो लाइन का शुभारंभ",
+            content: "पटना मेट्रो परियोजना के दूसरे चरण की बदली हुई खबर।",
+            sourceUrl: "https://example.test/patna-metro-launch");
+
+        using (var conflictResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", changedArgs))
+        {
+            var errText = AssertToolError(conflictResp);
+            Assert.Contains("409", errText, StringComparison.Ordinal);
+        }
+
+        // Duplicate detection via check_duplicate and upstream 409 on new idempotencyKey with duplicate slug/title
+        using (var dupCheckResp = await CallToolAsync(client, TestCallerSecret, "check_duplicate", new
+        {
+            title = "पटना में नई मेट्रो लाइन का शुभारंभ",
+            slug = "patna-metro-launch-test",
+            categoryId = handler.ActiveCategory.Id,
+            districtId = handler.PatnaDistrict.Id,
+            sources = new[] { new { name = "Official Portal", url = "https://example.test/patna-metro-launch" } }
+        }))
+        {
+            var structured = AssertToolSuccess(dupCheckResp);
+            Assert.True(structured.GetProperty("exactHeadline").GetBoolean());
+            Assert.True(structured.GetProperty("existingSlug").GetBoolean());
+            Assert.True(structured.GetProperty("sharedSource").GetBoolean());
+        }
+
+        var duplicateNewKeyArgs = CreateValidDraftArguments(
+            handler,
+            idempotencyKey: "bihar-20261214-patna-metro-dup-2",
+            slug: "patna-metro-launch-test",
+            title: "पटना में नई मेट्रो लाइन का शुभारंभ",
+            content: "बिहार की राजधानी पटना में आज नई मेट्रो लाइन का औपचारिक शुभारंभ किया गया।",
+            sourceUrl: "https://example.test/patna-metro-launch");
+
+        using (var dupSubmitResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", duplicateNewKeyArgs))
+        {
+            var errText = AssertToolError(dupSubmitResp);
+            Assert.Contains("409", errText, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Submit_news_draft_rejects_invalid_regions_mismatched_hierarchy_missing_sources_and_non_hindi_text()
+    {
+        var handler = new FakeKhabarwaApiHandler(TestIntegrationApiKey);
+        await using var app = CreateMcpFactory(handler);
+        using var client = app.CreateClient();
+
+        // 1. Unknown districtId
+        var unknownDistrictArgs = CreateValidDraftArguments(handler, "key-invalid-dist", "invalid-dist-slug",
+            districtId: Guid.NewGuid());
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", unknownDistrictArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("Invalid or inactive districtId", err, StringComparison.Ordinal);
+        }
+
+        // 2. Inactive districtId
+        var inactiveDistrictArgs = CreateValidDraftArguments(handler, "key-inactive-dist", "inactive-dist-slug",
+            districtId: handler.InactiveDistrict.Id);
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", inactiveDistrictArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("Invalid or inactive districtId", err, StringComparison.Ordinal);
+        }
+
+        // 3. Mismatched subdivisionId (belongs to Gaya, not Patna)
+        var mismatchedSubArgs = CreateValidDraftArguments(handler, "key-mismatch-sub", "mismatch-sub-slug",
+            districtId: handler.PatnaDistrict.Id,
+            subdivisionId: handler.OtherDistrictSubdivision.Id);
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", mismatchedSubArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("subdivisionId", err, StringComparison.Ordinal);
+        }
+
+        // 4. Mismatched blockId (belongs to another subdivision)
+        var mismatchedBlockArgs = CreateValidDraftArguments(handler, "key-mismatch-blk", "mismatch-blk-slug",
+            districtId: handler.PatnaDistrict.Id,
+            subdivisionId: handler.PatnaSadarSubdivision.Id,
+            blockId: handler.OtherSubdivisionBlock.Id);
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", mismatchedBlockArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("blockId", err, StringComparison.Ordinal);
+        }
+
+        // 5. blockId without subdivisionId
+        var blockWithoutSubArgs = CreateValidDraftArguments(handler, "key-blk-nosub", "blk-nosub-slug",
+            districtId: handler.PatnaDistrict.Id,
+            subdivisionId: null,
+            blockId: handler.PhulwariBlock.Id);
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", blockWithoutSubArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("subdivisionId is required", err, StringComparison.Ordinal);
+        }
+
+        // 6. Missing source URLs (empty sources array)
+        var emptySourcesArgs = CreateValidDraftArguments(handler, "key-no-sources", "no-sources-slug",
+            sources: []);
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", emptySourcesArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("at least 1 verified source", err, StringComparison.Ordinal);
+        }
+
+        // 7. Invalid non-http/https source URL
+        var badUrlArgs = CreateValidDraftArguments(handler, "key-bad-url", "bad-url-slug",
+            sources: [new { name = "FTP", url = "ftp://example.test/file.txt" }]);
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", badUrlArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("http or https URL", err, StringComparison.Ordinal);
+        }
+
+        // 8. Non-Hindi headline
+        var englishTitleArgs = CreateValidDraftArguments(handler, "key-en-title", "en-title-slug",
+            title: "Patna launches new metro corridor today");
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", englishTitleArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("Devanagari Hindi script", err, StringComparison.Ordinal);
+        }
+
+        // 9. Non-Hindi body
+        var englishBodyArgs = CreateValidDraftArguments(handler, "key-en-body", "en-body-slug",
+            content: "This article body is written only in English without Hindi script.");
+        using (var resp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", englishBodyArgs))
+        {
+            var err = AssertToolError(resp);
+            Assert.Contains("Devanagari Hindi script", err, StringComparison.Ordinal);
+        }
+
+        // None of the invalid submissions should ever reach /api/v1/integration/news/ingest
+        Assert.DoesNotContain(handler.ObservedRequests, r => r.Path == "/api/v1/integration/news/ingest");
+    }
+
+    [Fact]
+    public async Task Upstream_error_responses_and_exceptions_redact_integration_and_bearer_secrets()
+    {
+        const string integrationSecret = "custom_integration_secret_98765";
+        const string leakedBearerToken = "caller_bearer_secret_45678";
+        const string leakedKhbToken = "khb_leaked_upstream_token_111";
+        const string leakedKhmToken = "khm_leaked_caller_token_222";
+
+        var handler = new FakeKhabarwaApiHandler(integrationSecret);
+        handler.NextIngestException = new HttpRequestException(
+            $"Upstream transport error using IntegrationApiKey={integrationSecret} X-API-Key: {integrationSecret} Authorization: Bearer {leakedBearerToken}");
+
+        await using var app = CreateMcpFactory(handler, integrationApiKey: integrationSecret);
+        using var client = app.CreateClient();
+
+        // 1. Exception containing IntegrationApiKey and Bearer secret is redacted
+        var validArgs = CreateValidDraftArguments(handler, "key-redact-ex", "redact-ex-slug");
+        using (var exResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", validArgs))
+        {
+            var errText = AssertToolError(exResp);
+            Assert.Contains("[REDACTED]", errText, StringComparison.Ordinal);
+            Assert.DoesNotContain(integrationSecret, errText, StringComparison.Ordinal);
+            Assert.DoesNotContain(leakedBearerToken, errText, StringComparison.Ordinal);
+        }
+
+        // 2. Upstream HTTP 500 error body echoing secrets is redacted
+        handler.NextIngestException = null;
+        handler.NextIngestErrorResponse = (
+            HttpStatusCode.InternalServerError,
+            JsonSerializer.Serialize(new
+            {
+                title = "Upstream failure",
+                detail = $"Rejected {integrationSecret} {leakedKhbToken} {leakedKhmToken} Bearer {leakedBearerToken}"
+            }));
+
+        using (var httpErrResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", validArgs))
+        {
+            var errText = AssertToolError(httpErrResp);
+            Assert.Contains("[REDACTED]", errText, StringComparison.Ordinal);
+            Assert.DoesNotContain(integrationSecret, errText, StringComparison.Ordinal);
+            Assert.DoesNotContain(leakedKhbToken, errText, StringComparison.Ordinal);
+            Assert.DoesNotContain(leakedKhmToken, errText, StringComparison.Ordinal);
+            Assert.DoesNotContain(leakedBearerToken, errText, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "PostgreSql")]
+    public async Task End_to_end_with_real_postgres_and_khabarwa_api_enforces_auth_draft_only_idempotency_and_validation()
+    {
+        var connection = Environment.GetEnvironmentVariable("KHABARWA_TEST_POSTGRES");
+        Assert.False(string.IsNullOrWhiteSpace(connection));
+        var database = new NpgsqlConnectionStringBuilder(connection!) { Database = "mcp_e2e_" + Guid.NewGuid().ToString("N") };
+        var apiConfig = new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:DefaultConnection"] = database.ConnectionString,
+            ["Jwt:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+            ["BootstrapAdmin:Email"] = "admin@example.test",
+            ["BootstrapAdmin:DisplayName"] = "Administrator",
+            ["BootstrapAdmin:Password"] = "Admin-password-123!"
+        };
+
+        await using var apiApp = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseEnvironment("Testing").ConfigureAppConfiguration(c => c.AddInMemoryCollection(apiConfig)));
+        await using var scope = apiApp.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        try
+        {
+            await db.Database.MigrateAsync();
+            Assert.False(db.Database.HasPendingModelChanges());
+            Assert.True(await AdminBootstrap.CreateAsync(scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<IConfiguration>()));
+
+            using var adminClient = apiApp.CreateClient();
+            using var publicClient = apiApp.CreateClient();
+
+            var login = await adminClient.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest("admin@example.test", "Admin-password-123!"));
+            login.EnsureSuccessStatusCode();
+            var session = Assert.IsType<AuthResponse>(await login.Content.ReadFromJsonAsync<AuthResponse>());
+            adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+
+            var staffResponse = await adminClient.PostAsJsonAsync("/api/v1/admin/users",
+                new CreateStaffRequest("mcp-ingestor@example.test", "MCP Ingestor", "Staff-password-123!"));
+            Assert.Equal(HttpStatusCode.Created, staffResponse.StatusCode);
+            var staff = Assert.IsType<StaffUserDto>(await staffResponse.Content.ReadFromJsonAsync<StaffUserDto>());
+
+            var keyResponse = await adminClient.PostAsJsonAsync("/api/v1/admin/integration/keys",
+                new CreateIntegrationKeyRequest("Khabarwa MCP", staff.Id));
+            Assert.Equal(HttpStatusCode.Created, keyResponse.StatusCode);
+            var integrationKey = Assert.IsType<CreatedIntegrationKey>(await keyResponse.Content.ReadFromJsonAsync<CreatedIntegrationKey>());
+
+            var mcpCallerRawKey = "khm_pg_e2e_caller_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            using var apiHandler = apiApp.Server.CreateHandler();
+
+            await using var mcpApp = new WebApplicationFactory<McpProgram>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Testing");
+                builder.ConfigureAppConfiguration(c => c.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["KhabarwaMcp:ApiBaseUrl"] = "http://localhost",
+                    ["KhabarwaMcp:IntegrationApiKey"] = integrationKey.Secret,
+                    ["KhabarwaMcp:CallerKeys:0:Id"] = "e2e-caller",
+                    ["KhabarwaMcp:CallerKeys:0:Name"] = "E2E Draft Caller",
+                    ["KhabarwaMcp:CallerKeys:0:KeyHash"] = McpCallerKeyStore.ComputeKeyHashHex(mcpCallerRawKey),
+                    ["KhabarwaMcp:CallerKeys:0:Enabled"] = "true",
+                    ["KhabarwaMcp:CallerKeys:0:AccessMode"] = "draft"
+                }));
+                builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<IHttpClientFactory>();
+                    services.AddSingleton<IHttpClientFactory>(new DelegateHttpClientFactory(apiHandler));
+                });
+            });
+
+            using var mcpClient = mcpApp.CreateClient();
+
+            // 1. Unauthenticated /mcp rejected
+            using (var unauth = await PostJsonRpcAsync(mcpClient, bearerToken: null, "tools/list", new { }))
+                Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+
+            // 2. Bihar lookup (State -> Divisions -> Districts) and categories
+            Guid biharId;
+            using (var statesResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "list_regions", new { level = "State" }))
+            {
+                var structured = AssertToolSuccess(statesResp);
+                var bihar = Assert.Single(structured.GetProperty("regions").EnumerateArray(),
+                    r => r.GetProperty("slug").GetString() == "bihar");
+                biharId = bihar.GetProperty("id").GetGuid();
+            }
+
+            using (var divResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "list_regions", new { level = "Division", parentId = biharId }))
+            {
+                var structured = AssertToolSuccess(divResp);
+                Assert.Equal(9, structured.GetProperty("regions").GetArrayLength());
+            }
+
+            Guid patnaDistrictId;
+            using (var distResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "list_regions", new { }))
+            {
+                var structured = AssertToolSuccess(distResp);
+                var districts = structured.GetProperty("regions").EnumerateArray().ToList();
+                Assert.Equal(38, districts.Count);
+                patnaDistrictId = districts.First(d => d.GetProperty("slug").GetString() == "patna").GetProperty("id").GetGuid();
+            }
+
+            Guid categoryId;
+            using (var catResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "list_categories", new { }))
+            {
+                var structured = AssertToolSuccess(catResp);
+                var categories = structured.GetProperty("categories").EnumerateArray().ToList();
+                Assert.Equal(14, categories.Count);
+                categoryId = categories[0].GetProperty("id").GetGuid();
+            }
+
+            // 3. Valid Hindi draft -> PendingApproval & absent from public feed
+            const string idempotencyKey = "pg-e2e-bihar-20261214-01";
+            const string slug = "patna-mcp-e2e-draft-test";
+            const string title = "पटना में एमसीपी परीक्षण समाचार ड्राफ्ट";
+            const string sourceUrl = "https://example.test/pg-e2e-patna-draft";
+
+            object BuildPayload(string content) => new
+            {
+                idempotencyKey,
+                article = new
+                {
+                    title,
+                    slug,
+                    summary = "पटना जिले से संबंधित एक परीक्षण समाचार सारांश।",
+                    content,
+                    categoryId,
+                    districtId = patnaDistrictId,
+                    seoTitle = "पटना एमसीपी परीक्षण",
+                    seoDescription = "पटना जिले में एमसीपी एकीकरण परीक्षण का विवरण।",
+                    socialCaption = "पटना समाचार ड्राफ्ट परीक्षण।",
+                    isBreakingNews = false,
+                    isFeatured = false,
+                    sources = new[] { new { name = "Official Bulletin", url = sourceUrl } }
+                }
+            };
+
+            Guid articleId;
+            using (var submitResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft",
+                BuildPayload("बिहार की राजधानी पटना में एमसीपी ड्राफ्ट एकीकरण का सफलतापूर्वक परीक्षण किया गया।")))
+            {
+                var structured = AssertToolSuccess(submitResp);
+                articleId = structured.GetProperty("articleId").GetGuid();
+                Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+                Assert.False(structured.GetProperty("replayed").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, structured.GetProperty("publicUrl").ValueKind);
+            }
+
+            using (var statusResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "get_draft_status", new { id = articleId }))
+            {
+                var structured = AssertToolSuccess(statusResp);
+                Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+            }
+
+            var publicLatest = await publicClient.GetFromJsonAsync<PublicNewsPage>("/api/v1/news/latest");
+            Assert.NotNull(publicLatest);
+            Assert.DoesNotContain(publicLatest.Items, item => item.Slug == slug);
+            Assert.Equal(HttpStatusCode.NotFound, (await publicClient.GetAsync($"/api/v1/news/{slug}")).StatusCode);
+
+            // 4. Same-key replay -> replayed: true, same articleId
+            using (var replayResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft",
+                BuildPayload("बिहार की राजधानी पटना में एमसीपी ड्राफ्ट एकीकरण का सफलतापूर्वक परीक्षण किया गया।")))
+            {
+                var structured = AssertToolSuccess(replayResp);
+                Assert.Equal(articleId, structured.GetProperty("articleId").GetGuid());
+                Assert.True(structured.GetProperty("replayed").GetBoolean());
+            }
+
+            // 5. Changed-payload with same key -> 409 conflict
+            using (var conflictResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft",
+                BuildPayload("पटना समाचार ड्राफ्ट का संशोधित पाठ जो टकराव उत्पन्न करता है।")))
+            {
+                var errText = AssertToolError(conflictResp);
+                Assert.Contains("409", errText, StringComparison.Ordinal);
+            }
+
+            // 6. Duplicate check matches existing title, slug, and source
+            using (var dupResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "check_duplicate", new
+            {
+                title,
+                slug,
+                categoryId,
+                districtId = patnaDistrictId,
+                sources = new[] { new { name = "Official Bulletin", url = sourceUrl } }
+            }))
+            {
+                var structured = AssertToolSuccess(dupResp);
+                Assert.True(structured.GetProperty("exactHeadline").GetBoolean());
+                Assert.True(structured.GetProperty("existingSlug").GetBoolean());
+                Assert.True(structured.GetProperty("sharedSource").GetBoolean());
+            }
+
+            // 7. Invalid region rejected
+            using (var invalidRegionResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft", new
+            {
+                idempotencyKey = "pg-e2e-invalid-region",
+                article = new
+                {
+                    title = "पटना अमान्य क्षेत्र परीक्षण",
+                    slug = "patna-invalid-region-e2e",
+                    summary = "सारांश।",
+                    content = "बिहार में अमान्य जिला पहचानकर्ता का परीक्षण।",
+                    categoryId,
+                    districtId = Guid.NewGuid(),
+                    seoTitle = "परीक्षण",
+                    seoDescription = "विवरण",
+                    socialCaption = "कैप्शन",
+                    isBreakingNews = false,
+                    isFeatured = false,
+                    sources = new[] { new { name = "Official", url = "https://example.test/invalid-region" } }
+                }
+            }))
+            {
+                var errText = AssertToolError(invalidRegionResp);
+                Assert.Contains("Invalid or inactive districtId", errText, StringComparison.Ordinal);
+            }
+
+            // 8. Missing source rejected
+            using (var missingSourceResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft", new
+            {
+                idempotencyKey = "pg-e2e-missing-source",
+                article = new
+                {
+                    title = "पटना बिना स्रोत परीक्षण",
+                    slug = "patna-missing-source-e2e",
+                    summary = "सारांश।",
+                    content = "बिहार में बिना स्रोत लिंक के समाचार जमा करने का परीक्षण।",
+                    categoryId,
+                    districtId = patnaDistrictId,
+                    seoTitle = "परीक्षण",
+                    seoDescription = "विवरण",
+                    socialCaption = "कैप्शन",
+                    isBreakingNews = false,
+                    isFeatured = false,
+                    sources = Array.Empty<object>()
+                }
+            }))
+            {
+                var errText = AssertToolError(missingSourceResp);
+                Assert.Contains("at least 1 verified source", errText, StringComparison.Ordinal);
+            }
+
+            Assert.Equal(1, await db.NewsArticles.CountAsync());
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private static WebApplicationFactory<McpProgram> CreateMcpFactory(
+        HttpMessageHandler upstreamHandler,
+        string integrationApiKey = TestIntegrationApiKey,
+        string? keysFilePath = null)
+    {
+        var config = new Dictionary<string, string?>
+        {
+            ["KhabarwaMcp:ApiBaseUrl"] = "https://khabarwa.test",
+            ["KhabarwaMcp:IntegrationApiKey"] = integrationApiKey,
+            ["KhabarwaMcp:KeysFilePath"] = keysFilePath ?? string.Empty,
+            ["KhabarwaMcp:CallerKeys:0:Id"] = "draft-key",
+            ["KhabarwaMcp:CallerKeys:0:Name"] = "Draft Caller",
+            ["KhabarwaMcp:CallerKeys:0:KeyHash"] = McpCallerKeyStore.ComputeKeyHashHex(TestCallerSecret),
+            ["KhabarwaMcp:CallerKeys:0:Enabled"] = "true",
+            ["KhabarwaMcp:CallerKeys:0:AccessMode"] = "draft",
+            ["KhabarwaMcp:CallerKeys:1:Id"] = "disabled-key",
+            ["KhabarwaMcp:CallerKeys:1:Name"] = "Disabled Caller",
+            ["KhabarwaMcp:CallerKeys:1:KeyHash"] = McpCallerKeyStore.ComputeKeyHashHex(DisabledCallerSecret),
+            ["KhabarwaMcp:CallerKeys:1:Enabled"] = "false",
+            ["KhabarwaMcp:CallerKeys:1:AccessMode"] = "draft",
+            ["KhabarwaMcp:CallerKeys:2:Id"] = "publish-key",
+            ["KhabarwaMcp:CallerKeys:2:Name"] = "Publish Caller",
+            ["KhabarwaMcp:CallerKeys:2:KeyHash"] = McpCallerKeyStore.ComputeKeyHashHex(PublishCallerSecret),
+            ["KhabarwaMcp:CallerKeys:2:Enabled"] = "true",
+            ["KhabarwaMcp:CallerKeys:2:AccessMode"] = "publish"
+        };
+
+        return new WebApplicationFactory<McpProgram>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureAppConfiguration(c => c.AddInMemoryCollection(config));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IHttpClientFactory>();
+                services.AddSingleton<IHttpClientFactory>(new DelegateHttpClientFactory(upstreamHandler));
+            });
+        });
+    }
+
+    private static async Task<HttpResponseMessage> PostJsonRpcAsync(
+        HttpClient client,
+        string? bearerToken,
+        string method,
+        object @params)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = JsonContent.Create(new
+            {
+                jsonrpc = "2.0",
+                id = Guid.NewGuid().ToString("N"),
+                method,
+                @params
+            })
+        };
+
+        if (!string.IsNullOrEmpty(bearerToken))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+
+        return await client.SendAsync(request);
+    }
+
+    private static Task<HttpResponseMessage> CallToolAsync(
+        HttpClient client,
+        string bearerToken,
+        string toolName,
+        object arguments) =>
+        PostJsonRpcAsync(client, bearerToken, "tools/call", new
+        {
+            name = toolName,
+            arguments
+        });
+
+    private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        return JsonDocument.Parse(body);
+    }
+
+    private static JsonElement AssertToolSuccess(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        using var doc = JsonDocument.Parse(json);
+        var result = doc.RootElement.GetProperty("result");
+        Assert.False(result.GetProperty("isError").GetBoolean(), json);
+        return result.GetProperty("structuredContent").Clone();
+    }
+
+    private static string AssertToolError(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        using var doc = JsonDocument.Parse(json);
+        var result = doc.RootElement.GetProperty("result");
+        Assert.True(result.GetProperty("isError").GetBoolean(), json);
+        return result.GetProperty("content")[0].GetProperty("text").GetString() ?? string.Empty;
+    }
+
+    private static object CreateValidDraftArguments(
+        FakeKhabarwaApiHandler handler,
+        string idempotencyKey,
+        string slug,
+        string title = "पटना में नई मेट्रो लाइन का शुभारंभ",
+        string content = "बिहार की राजधानी पटना में आज नई मेट्रो लाइन का औपचारिक शुभारंभ किया गया।",
+        string sourceUrl = "https://example.test/news-source",
+        Guid? districtId = null,
+        Guid? subdivisionId = null,
+        Guid? blockId = null,
+        object[]? sources = null)
+    {
+        return new
+        {
+            idempotencyKey,
+            article = new
+            {
+                title,
+                slug,
+                summary = "पटना में विकास परियोजना से जुड़ा संक्षिप्त समाचार सारांश।",
+                content,
+                categoryId = handler.ActiveCategory.Id,
+                districtId = districtId ?? handler.PatnaDistrict.Id,
+                subdivisionId,
+                blockId,
+                seoTitle = "पटना समाचार परीक्षण",
+                seoDescription = "पटना शहर की प्रमुख खबर का संक्षिप्त विवरण।",
+                socialCaption = "पटना से बड़ी खबर।",
+                isBreakingNews = false,
+                isFeatured = false,
+                sources = sources ?? [new { name = "Official Portal", url = sourceUrl }]
+            }
+        };
+    }
+
+    private sealed class DelegateHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private sealed record ObservedRequest(
+        string Method,
+        string Path,
+        string? ApiKey,
+        string? IdempotencyKey,
+        string? AuthorizationHeader);
+
+    private sealed class FakeKhabarwaApiHandler(string expectedApiKey) : HttpMessageHandler
+    {
+        private readonly ConcurrentDictionary<string, (string PayloadHash, IngestedNews News)> _receipts = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<Guid, (IngestedNews News, SaveArticleRequest Article)> _articles = new();
+
+        public RegionItem BiharState { get; } = new(Guid.Parse("11111111-1111-1111-1111-111111111111"), null, "Bihar", "बिहार", "bihar", true);
+        public RegionItem PatnaDivision { get; } = new(Guid.Parse("22222222-2222-2222-2222-222222222222"), Guid.Parse("11111111-1111-1111-1111-111111111111"), "Patna", "पटना", "patna-div", true);
+        public RegionItem PatnaDistrict { get; } = new(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("22222222-2222-2222-2222-222222222222"), "Patna", "पटना", "patna", true);
+        public RegionItem InactiveDistrict { get; } = new(Guid.Parse("33333333-3333-3333-3333-333333333399"), Guid.Parse("22222222-2222-2222-2222-222222222222"), "Old District", "पुराना जिला", "old-district", false);
+        public RegionItem PatnaSadarSubdivision { get; } = new(Guid.Parse("44444444-4444-4444-4444-444444444444"), Guid.Parse("33333333-3333-3333-3333-333333333333"), "Patna Sadar", "पटना सदर", "patna-sadar", true);
+        public RegionItem OtherDistrictSubdivision { get; } = new(Guid.Parse("44444444-4444-4444-4444-444444444499"), Guid.Parse("33333333-3333-3333-3333-333333333388"), "Gaya Sadar", "गया सदर", "gaya-sadar", true);
+        public RegionItem PhulwariBlock { get; } = new(Guid.Parse("55555555-5555-5555-5555-555555555555"), Guid.Parse("44444444-4444-4444-4444-444444444444"), "Phulwari", "फुलवारी", "phulwari", true);
+        public RegionItem OtherSubdivisionBlock { get; } = new(Guid.Parse("55555555-5555-5555-5555-555555555599"), Guid.Parse("44444444-4444-4444-4444-444444444499"), "Bodh Gaya", "बोधगया", "bodh-gaya", true);
+        public CategoryItem ActiveCategory { get; } = new(Guid.Parse("66666666-6666-6666-6666-666666666666"), "Governance", "शासन", "governance", true, 1);
+
+        public List<ObservedRequest> ObservedRequests { get; } = [];
+        public List<IngestedNews> PublicFeed { get; } = [];
+        public IngestNewsRequest? LastIngestedPayload { get; private set; }
+        public Exception? NextIngestException { get; set; }
+        public (HttpStatusCode StatusCode, string Body)? NextIngestErrorResponse { get; set; }
+
+        public Guid SeedExistingDraft(string slug, string status)
+        {
+            var id = Guid.NewGuid();
+            var news = new IngestedNews(id, status, slug, 1, null);
+            var article = new SaveArticleRequest("सीडेड समाचार", slug, "सारांश", "सामग्री", ActiveCategory.Id, PatnaDistrict.Id,
+                "एसईओ", "विवरण", "कैप्शन", false, false, null, [new ArticleSourceInput("Source", "https://example.test/seeded")]);
+            _articles[id] = (news, article);
+            return id;
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var apiKey = request.Headers.TryGetValues("X-API-Key", out var apiVals) ? apiVals.FirstOrDefault() : null;
+            var idempotencyKey = request.Headers.TryGetValues("Idempotency-Key", out var idemVals) ? idemVals.FirstOrDefault() : null;
+            var authHeader = request.Headers.Authorization?.ToString();
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            var query = request.RequestUri?.Query ?? string.Empty;
+
+            lock (ObservedRequests)
+                ObservedRequests.Add(new ObservedRequest(request.Method.Method, path, apiKey, idempotencyKey, authHeader));
+
+            if (request.Method == HttpMethod.Get && path == "/api/v1/news/latest")
+                return JsonResponse(HttpStatusCode.OK, new PublicNewsPage([], 0, 1, 20));
+
+            if (request.Method == HttpMethod.Get && path.StartsWith("/api/v1/news/", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+            if (!string.Equals(apiKey, expectedApiKey, StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+            if (request.Method == HttpMethod.Get && path == "/api/v1/integration/regions")
+                return JsonResponse(HttpStatusCode.OK, new[] { PatnaDistrict });
+
+            if (request.Method == HttpMethod.Get && path.StartsWith("/api/v1/integration/regions/", StringComparison.Ordinal))
+            {
+                var level = path["/api/v1/integration/regions/".Length..];
+                var parentId = ParseQueryGuid(query, "parentId");
+                var items = level.ToLowerInvariant() switch
+                {
+                    "state" => [BiharState],
+                    "division" when parentId == BiharState.Id => [PatnaDivision],
+                    "district" when parentId == PatnaDivision.Id => [PatnaDistrict],
+                    "subdivision" when parentId == PatnaDistrict.Id => [PatnaSadarSubdivision],
+                    "block" when parentId == PatnaSadarSubdivision.Id => [PhulwariBlock],
+                    _ => Array.Empty<RegionItem>()
+                };
+                return JsonResponse(HttpStatusCode.OK, items);
+            }
+
+            if (request.Method == HttpMethod.Get && path == "/api/v1/integration/categories")
+                return JsonResponse(HttpStatusCode.OK, new[] { ActiveCategory });
+
+            if (request.Method == HttpMethod.Post && path == "/api/v1/integration/news/check-duplicate")
+            {
+                var checkReq = await request.Content!.ReadFromJsonAsync<DuplicateCheckRequest>(WebJson, cancellationToken);
+                Assert.NotNull(checkReq);
+                var exactHeadline = _articles.Values.Any(x => string.Equals(x.Article.Title, checkReq.Title, StringComparison.OrdinalIgnoreCase));
+                var existingSlug = _articles.Values.Any(x => string.Equals(x.Article.Slug, checkReq.Slug, StringComparison.OrdinalIgnoreCase));
+                var requestedUrls = (checkReq.Sources ?? []).Select(s => s.Url).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var sharedSource = _articles.Values.Any(x => x.Article.Sources.Any(s => requestedUrls.Contains(s.Url)));
+                return JsonResponse(HttpStatusCode.OK, new DuplicateCheckResponse(exactHeadline, existingSlug, sharedSource));
+            }
+
+            if (request.Method == HttpMethod.Post && path == "/api/v1/integration/news/ingest")
+            {
+                if (NextIngestException is not null)
+                    throw NextIngestException;
+
+                if (NextIngestErrorResponse is { } errResp)
+                {
+                    return new HttpResponseMessage(errResp.StatusCode)
+                    {
+                        Content = new StringContent(errResp.Body, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (string.IsNullOrWhiteSpace(idempotencyKey))
+                    return JsonResponse(HttpStatusCode.BadRequest, new { title = "Idempotency-Key is required." });
+
+                var rawBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                var ingestReq = JsonSerializer.Deserialize<IngestNewsRequest>(rawBody, WebJson);
+                Assert.NotNull(ingestReq);
+                LastIngestedPayload = ingestReq;
+
+                var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawBody)));
+                if (_receipts.TryGetValue(idempotencyKey, out var existing))
+                {
+                    if (!string.Equals(existing.PayloadHash, payloadHash, StringComparison.Ordinal))
+                        return JsonResponse(HttpStatusCode.Conflict, new { title = "Idempotency key reused with different payload." });
+
+                    return JsonResponse(HttpStatusCode.OK, existing.News);
+                }
+
+                var collision = _articles.Values.Any(x =>
+                    string.Equals(x.Article.Slug, ingestReq.Article.Slug, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(x.Article.Title, ingestReq.Article.Title, StringComparison.OrdinalIgnoreCase));
+                if (collision)
+                    return JsonResponse(HttpStatusCode.Conflict, new { title = "Duplicate article slug or headline." });
+
+                var created = new IngestedNews(Guid.NewGuid(), "PendingApproval", ingestReq.Article.Slug, 1, null);
+                _receipts[idempotencyKey] = (payloadHash, created);
+                _articles[created.NewsId] = (created, ingestReq.Article);
+                return JsonResponse(HttpStatusCode.Created, created);
+            }
+
+            if (request.Method == HttpMethod.Get &&
+                path.StartsWith("/api/v1/integration/news/", StringComparison.Ordinal) &&
+                path.EndsWith("/status", StringComparison.Ordinal))
+            {
+                var idSegment = path["/api/v1/integration/news/".Length..^"/status".Length];
+                if (Guid.TryParse(idSegment, out var id) && _articles.TryGetValue(id, out var found))
+                    return JsonResponse(HttpStatusCode.OK, found.News);
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        private static Guid? ParseQueryGuid(string query, string key)
+        {
+            if (string.IsNullOrWhiteSpace(query))
+                return null;
+
+            foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var idx = pair.IndexOf('=');
+                if (idx <= 0)
+                    continue;
+
+                if (string.Equals(pair[..idx], key, StringComparison.OrdinalIgnoreCase) &&
+                    Guid.TryParse(Uri.UnescapeDataString(pair[(idx + 1)..]), out var parsed))
+                {
+                    return parsed;
+                }
+            }
+
+            return null;
+        }
+
+        private static HttpResponseMessage JsonResponse(HttpStatusCode status, object body) =>
+            new(status)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(body, WebJson), Encoding.UTF8, "application/json")
+            };
+    }
+}

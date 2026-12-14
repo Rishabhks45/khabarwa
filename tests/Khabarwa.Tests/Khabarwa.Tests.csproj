@@ -9,5 +9,8 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
     <ProjectReference Include="../../src/Khabarwa.Api/Khabarwa.Api.csproj" />
+    <ProjectReference Include="../../src/Khabarwa.Mcp/Khabarwa.Mcp.csproj">
+      <Aliases>KhabarwaMcp</Aliases>
+    </ProjectReference>
   </ItemGroup>
 </Project>
