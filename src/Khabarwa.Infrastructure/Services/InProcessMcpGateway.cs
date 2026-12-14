@@ -19,14 +19,14 @@ public sealed class InProcessMcpGateway(
     private async Task<IntegrationIdentity> AuthenticateIntegrationAsync(CancellationToken ct)
     {
         var secret = GetIntegrationApiKey();
-        if (string.IsNullOrWhiteSpace(secret))
-            throw new McpUpstreamException(403, "KhabarwaMcp:IntegrationApiKey is not configured or not authorized.");
+        if (!string.IsNullOrWhiteSpace(secret))
+        {
+            return await integrationKeys.AuthenticateAsync(secret, ct)
+                ?? throw new McpUpstreamException(403, "KhabarwaMcp:IntegrationApiKey is not authorized.");
+        }
 
-        var identity = await integrationKeys.AuthenticateAsync(secret, ct);
-        if (identity is null)
-            throw new McpUpstreamException(403, "KhabarwaMcp:IntegrationApiKey is not configured or not authorized.");
-
-        return identity;
+        return await integrationKeys.ResolveDefaultActiveAsync(ct)
+            ?? throw new McpUpstreamException(403, "No active IntegrationApiKey with an active BackOfficeUser exists in database. Create one in /admin/integration.");
     }
 
     public async Task<VerifyMcpCallerResponse> VerifyCallerAsync(string rawSecret, CancellationToken ct)

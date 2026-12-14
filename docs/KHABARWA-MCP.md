@@ -31,7 +31,7 @@ Optional standalone host (src/Khabarwa.Mcp — publish_mcp):
   • Shares identical validation & JSON-RPC engine from Khabarwa.Application.Mcp
 ```
 
-- **Backend (`publish_api`):** Serves REST endpoints (`/api/v1/*`) and Streamable HTTP MCP (`POST https://<api-host>/mcp`) from one ASP.NET Core process (`McpController` -> `InProcessMcpGateway` -> `IMcpKeyService`, `IIntegrationKeyService`, `IMasterDataService`, `INewsIntegrationService`). Configure `KhabarwaMcp__IntegrationApiKey` directly in `Khabarwa.Api`'s environment/secrets.
+- **Backend (`publish_api`):** Serves REST endpoints (`/api/v1/*`) and Streamable HTTP MCP (`POST https://<api-host>/mcp`) from one ASP.NET Core process (`McpController` -> `InProcessMcpGateway` -> `IMcpKeyService`, `IIntegrationKeyService`, `IMasterDataService`, `INewsIntegrationService`). When `KhabarwaMcp:IntegrationApiKey` is omitted/blank on `Khabarwa.Api`, `InProcessMcpGateway` automatically resolves the latest active PostgreSQL `IntegrationApiKey` (`BackOfficeUser`) via `ResolveDefaultActiveAsync`, allowing 100% DB-driven management in `/admin/integration` without adding MCP keys to `appsettings.Production.json`.
 - **Web Frontend (`publish_ui`):** Deploys separately to its own Web FTP with `ApiBaseUrl` pointing to `https://<api-host>` and matching `Cors__AllowedOrigins__0` configured on `Khabarwa.Api`.
 - **Standalone `Khabarwa.Mcp` (`publish_mcp`):** Optional separate process for `--stdio` MCP clients, a separate HTTP MCP bridge (requiring `KhabarwaMcp__ApiBaseUrl`), or local fallback key CLI commands.
 
@@ -59,7 +59,10 @@ Before forwarding to `/api/v1/integration/news/ingest` (defined in `docs/integra
 
 ### Two-Layer Authentication & Dynamic PostgreSQL Key Controls
 
-1. **Server-side Khabarwa API key (`KhabarwaMcp:IntegrationApiKey`):** Configured in **`Khabarwa.Api`** environment/secrets for in-process `POST /mcp` (and in standalone `Khabarwa.Mcp` if used). Kept strictly server-side, never sent to MCP clients or prompts, and secret patterns (`IntegrationApiKey`, `khb_*`, `khm_*`, `Bearer ...`, `X-API-Key`) are redacted from logs, exceptions, and error payloads.
+1. **Server-side Khabarwa API key (`KhabarwaMcp:IntegrationApiKey` — optional in `Khabarwa.Api`):**
+   - **In-process `Khabarwa.Api` (`POST /mcp`):** Optional. When omitted or blank in `appsettings.Production.json` / environment, `InProcessMcpGateway` automatically resolves the latest active, non-revoked, non-expired `IntegrationApiKey` owned by an active `BackOfficeUser` directly from PostgreSQL (`IIntegrationKeyService.ResolveDefaultActiveAsync`). Set `KhabarwaMcp:IntegrationApiKey` only if you want to pin a specific integration key; otherwise manage everything 100% in PostgreSQL via `/admin/integration` (while `ConnectionStrings:DefaultConnection`, `Jwt:SigningKey`, etc. remain server config/secrets).
+   - **Standalone `Khabarwa.Mcp` (`--stdio` / remote bridge):** Required in server configuration/secret store because standalone `Khabarwa.Mcp` calls `Khabarwa.Api` over HTTP.
+   - Kept strictly server-side, never sent to MCP clients or prompts, and secret patterns (`IntegrationApiKey`, `khb_*`, `khm_*`, `Bearer ...`, `X-API-Key`) are redacted from logs, exceptions, and error payloads.
 2. **Dynamic PostgreSQL MCP caller keys (`McpAccessKeys` table):**
    - Schema added via EF Core migration `20261214121308_McpAccessKeys` (`McpAccessKeys` table with SHA-256 `KeyHash` unique index, `Prefix`, `IsEnabled`, `AccessMode`, `CreatedAt`, `ExpiresAt`, `RevokedAt`). Before promoting, take a database backup and apply the migration with:
      ```text
@@ -85,14 +88,14 @@ Before forwarding to `/api/v1/integration/news/ingest` (defined in `docs/integra
 
 | Setting / Environment Variable | Purpose |
 | :--- | :--- |
-| `KhabarwaMcp:IntegrationApiKey` / `KhabarwaMcp__IntegrationApiKey` | Server-side Khabarwa `X-API-Key` secret for the dedicated active `BackOfficeUser`; set in **`Khabarwa.Api`** environment/secrets for in-process `POST /mcp` (and in standalone `Khabarwa.Mcp` if used). |
+| `KhabarwaMcp:IntegrationApiKey` / `KhabarwaMcp__IntegrationApiKey` | *(Optional in `Khabarwa.Api`; required for standalone `Khabarwa.Mcp`)* Server-side Khabarwa `X-API-Key` secret for a dedicated active `BackOfficeUser`. When omitted/blank in `Khabarwa.Api`, `InProcessMcpGateway` resolves the latest active DB `IntegrationApiKey` automatically via `ResolveDefaultActiveAsync` (no MCP keys needed in `appsettings.Production.json`). |
 | `Cors__AllowedOrigins__0` | Origin of the separate `Khabarwa.UI` frontend (`publish_ui`) configured on `Khabarwa.Api` (`publish_api`). |
 | `ApiBaseUrl` (on `Khabarwa.UI` `wwwroot/appsettings.json`) | Public HTTPS origin of `Khabarwa.Api` (e.g., `https://api.example.com`) used by the separate Web FTP UI. |
 | `KhabarwaMcp:ApiBaseUrl` / `KhabarwaMcp__ApiBaseUrl` | *(Standalone `Khabarwa.Mcp` bridge/`--stdio` only)* Deployed HTTPS origin of Khabarwa API (e.g., `https://api.example.com`; never `localhost` for remote cloud callers). |
 | `KhabarwaMcp:KeysFilePath` / `KhabarwaMcp__KeysFilePath` | *(Optional standalone local/offline fallback)* Path to JSON file storing hashed MCP caller keys (`KeyHash` only). |
 | `KhabarwaMcp__CallerKeys__...` | *(Optional standalone local/offline fallback)* Environment overrides for inline `KhabarwaMcp:CallerKeys` entries (e.g., `KhabarwaMcp__CallerKeys__0__Id`, `...__Name`, `...__KeyHash`, `...__Enabled`, `...__AccessMode`). |
 | `KHABARWA_MCP_CALLER_KEY` | Plaintext `khm_...` MCP caller Bearer token (created in `/admin/integration` **MCP Access Keys**, or fallback store) passed to `--stdio` clients or as `Authorization: Bearer <key>` over HTTP. |
-| Khabarwa API `X-API-Key` | Integration credential created in Khabarwa SuperAdmin `/admin/integration` for a dedicated active `BackOfficeUser`; assigned only to `KhabarwaMcp:IntegrationApiKey`. |
+| Khabarwa API `X-API-Key` | Integration credential created in Khabarwa SuperAdmin `/admin/integration` for a dedicated active `BackOfficeUser` (auto-resolved from PostgreSQL by `Khabarwa.Api` `POST /mcp`, or pinned via `KhabarwaMcp:IntegrationApiKey`); core app secrets like `ConnectionStrings:DefaultConnection` and `Jwt:SigningKey` remain in server config/secrets. |
 
 ---
 

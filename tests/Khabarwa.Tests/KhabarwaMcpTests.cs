@@ -747,6 +747,89 @@ public sealed class KhabarwaMcpTests
     }
 
     [Fact]
+    public async Task Api_inprocess_mcp_resolves_default_active_db_key_when_integration_key_omitted_and_fails_clearly_when_missing()
+    {
+        var fakeBackend = new InMemoryInProcessMcpServices(TestIntegrationApiKey)
+        {
+            HasDefaultActiveKey = true
+        };
+        fakeBackend.AddCallerKey(TestCallerSecret, isEnabled: true, McpKeyAccessMode.Draft);
+
+        await using var apiApp = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureAppConfiguration(c => c.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["KhabarwaMcp:IntegrationApiKey"] = string.Empty
+            }));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IMcpKeyService>();
+                services.RemoveAll<IIntegrationKeyService>();
+                services.RemoveAll<IMasterDataService>();
+                services.RemoveAll<INewsIntegrationService>();
+                services.AddSingleton<IMcpKeyService>(fakeBackend);
+                services.AddSingleton<IIntegrationKeyService>(fakeBackend);
+                services.AddSingleton<IMasterDataService>(fakeBackend);
+                services.AddSingleton<INewsIntegrationService>(fakeBackend);
+            });
+        });
+
+        using var client = apiApp.CreateClient();
+
+        var draftArgs = new
+        {
+            idempotencyKey = "api-default-db-key-01",
+            article = new
+            {
+                title = "पटना में डिफ़ॉल्ट डेटाबेस कुंजी से एमसीपी परीक्षण",
+                slug = "patna-default-db-key-mcp-test",
+                summary = "डिफ़ॉल्ट सक्रिय एकीकरण कुंजी के साथ ड्राफ्ट जमा करने का परीक्षण।",
+                content = "बिहार की राजधानी पटना में बिना स्टैटिक इंटीग्रेशन कुंजी के डेटाबेस से ड्राफ्ट जमा किया गया।",
+                categoryId = fakeBackend.Category.Id,
+                districtId = fakeBackend.District.Id,
+                seoTitle = "पटना एमसीपी परीक्षण",
+                seoDescription = "पटना में डिफ़ॉल्ट डेटाबेस कुंजी परीक्षण।",
+                socialCaption = "पटना एमसीपी।",
+                isBreakingNews = false,
+                isFeatured = false,
+                sources = new[] { new { name = "Official Portal", url = "https://example.test/default-db-key" } }
+            }
+        };
+
+        Guid articleId;
+        using (var submitResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", draftArgs))
+        {
+            var structured = AssertToolSuccess(submitResp);
+            articleId = structured.GetProperty("articleId").GetGuid();
+            Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+            Assert.False(structured.GetProperty("replayed").GetBoolean());
+        }
+
+        using (var statusResp = await CallToolAsync(client, TestCallerSecret, "get_draft_status", new { id = articleId }))
+        {
+            var structured = AssertToolSuccess(statusResp);
+            Assert.Equal(articleId, structured.GetProperty("articleId").GetGuid());
+            Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+        }
+
+        // When no active IntegrationApiKey exists in DB, submit_news_draft & get_draft_status fail clearly (403 McpUpstreamException -> tool error)
+        fakeBackend.HasDefaultActiveKey = false;
+
+        using (var missingSubmitResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", draftArgs))
+        {
+            var errText = AssertToolError(missingSubmitResp);
+            Assert.Contains("No active IntegrationApiKey", errText, StringComparison.Ordinal);
+        }
+
+        using (var missingStatusResp = await CallToolAsync(client, TestCallerSecret, "get_draft_status", new { id = articleId }))
+        {
+            var errText = AssertToolError(missingStatusResp);
+            Assert.Contains("No active IntegrationApiKey", errText, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     [Trait("Category", "PostgreSql")]
     public async Task End_to_end_with_real_postgres_and_khabarwa_api_enforces_dynamic_db_keys_draft_only_idempotency_and_validation()
     {
@@ -791,7 +874,6 @@ public sealed class KhabarwaMcpTests
                 new CreateIntegrationKeyRequest("Khabarwa MCP", staff.Id));
             Assert.Equal(HttpStatusCode.Created, keyResponse.StatusCode);
             var integrationKey = Assert.IsType<CreatedIntegrationKey>(await keyResponse.Content.ReadFromJsonAsync<CreatedIntegrationKey>());
-            scope.ServiceProvider.GetRequiredService<IConfiguration>()["KhabarwaMcp:IntegrationApiKey"] = integrationKey.Secret;
 
             // Create dynamic DB-backed MCP access key via SuperAdmin endpoint (no local CallerKeys configured)
             var mcpKeyCreateResp = await adminClient.PostAsJsonAsync("/api/v1/admin/integration/mcp-keys",
@@ -1477,6 +1559,7 @@ public sealed class KhabarwaMcpTests
         private readonly ConcurrentDictionary<string, (string PayloadHash, IngestedNews News)> _receipts = new(StringComparer.Ordinal);
         private readonly IntegrationIdentity _identity = new(Guid.Parse("77777777-7777-7777-7777-777777777777"), Guid.Parse("88888888-8888-8888-8888-888888888888"));
 
+        public bool HasDefaultActiveKey { get; set; } = true;
         public CategoryItem Category { get; } = new(Guid.Parse("66666666-6666-6666-6666-666666666666"), "Governance", "शासन", "governance", true, 1);
         public RegionItem District { get; } = new(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("22222222-2222-2222-2222-222222222222"), "Patna", "पटना", "patna", true);
 
@@ -1505,6 +1588,8 @@ public sealed class KhabarwaMcpTests
 
         public Task<IntegrationIdentity?> AuthenticateAsync(string secret, CancellationToken ct) =>
             Task.FromResult<IntegrationIdentity?>(string.Equals(secret, expectedIntegrationSecret, StringComparison.Ordinal) ? _identity : null);
+        public Task<IntegrationIdentity?> ResolveDefaultActiveAsync(CancellationToken ct) =>
+            Task.FromResult<IntegrationIdentity?>(HasDefaultActiveKey ? _identity : null);
         public Task<CreatedIntegrationKey?> CreateAsync(CreateIntegrationKeyRequest request, CancellationToken ct) => Task.FromResult<CreatedIntegrationKey?>(null);
         Task<IReadOnlyList<IntegrationKeyItem>> IIntegrationKeyService.ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<IntegrationKeyItem>>([]);
         Task<bool> IIntegrationKeyService.RevokeAsync(Guid id, CancellationToken ct) => Task.FromResult(false);

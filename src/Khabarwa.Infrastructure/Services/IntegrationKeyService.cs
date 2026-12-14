@@ -23,6 +23,16 @@ public sealed class IntegrationKeyService(AppDbContext db, TimeProvider clock) :
                         && u.IsActive && u.Role == UserRole.BackOfficeUser
                       select new IntegrationIdentity(k.Id, k.OwnerId)).SingleOrDefaultAsync(ct);
     }
+    public async Task<IntegrationIdentity?> ResolveDefaultActiveAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return await (from k in db.IntegrationApiKeys.AsNoTracking()
+                      join u in db.Users.AsNoTracking() on k.OwnerId equals u.Id
+                      where k.RevokedAt == null && k.ExpiresAt > now
+                        && u.IsActive && u.Role == UserRole.BackOfficeUser
+                      orderby k.CreatedAt descending, k.Id
+                      select new IntegrationIdentity(k.Id, k.OwnerId)).FirstOrDefaultAsync(ct);
+    }
     public async Task<CreatedIntegrationKey?> CreateAsync(CreateIntegrationKeyRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 120 || request.ValidDays is < 1 or > 365
