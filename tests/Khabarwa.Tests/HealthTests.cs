@@ -38,11 +38,27 @@ public sealed class HealthTests
     }
 
     [Theory]
-    [InlineData("http://localhost:5101", true)]
-    [InlineData("https://untrusted.example", false)]
-    public async Task Cors_allows_only_configured_web_origins(string origin, bool allowed)
+    [InlineData("http://localhost:5101")]
+    [InlineData("https://broad-hat-8d41.iamrishabhsharma0301.workers.dev")]
+    public async Task Cors_allows_all_origins_by_default(string origin)
     {
         await using var app = CreateApp(null);
+        using var client = app.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/health/live");
+        request.Headers.Add("Origin", origin);
+        request.Headers.Add("Access-Control-Request-Method", "GET");
+        using var response = await client.SendAsync(request);
+
+        Assert.True(response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values));
+        Assert.Equal("*", Assert.Single(values!));
+    }
+
+    [Theory]
+    [InlineData("http://localhost:5101", true)]
+    [InlineData("https://untrusted.example", false)]
+    public async Task Cors_allows_only_configured_web_origins_when_restricted(string origin, bool allowed)
+    {
+        await using var app = CreateApp(null, restrictCors: true);
         using var client = app.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Options, "/health/live");
         request.Headers.Add("Origin", origin);
@@ -135,12 +151,13 @@ public sealed class HealthTests
             throw new InvalidOperationException("Set KHABARWA_TEST_POSTGRES to run the PostgreSQL integration test.");
     }
 
-    private static WebApplicationFactory<Program> CreateApp(string? connection, string environment = "Testing") =>
+    private static WebApplicationFactory<Program> CreateApp(string? connection, string environment = "Testing", bool restrictCors = false) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             builder.UseEnvironment(environment).ConfigureAppConfiguration(config =>
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] = connection ?? "",
-                    ["Cors:AllowedOrigins:0"] = "http://localhost:5101"
+                    ["Cors:AllowedOrigins:0"] = "http://localhost:5101",
+                    ["Cors:RestrictToConfiguredOrigins"] = restrictCors ? "true" : "false"
                 })));
 }

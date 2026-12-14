@@ -94,11 +94,14 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddCors();
 builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, configuration) =>
 {
+    var restrictOrigins = configuration.GetValue<bool>("Cors:RestrictToConfiguredOrigins");
     var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
     options.AddPolicy("WebUi", policy =>
     {
-        if (allowedOrigins.Length > 0)
+        if (restrictOrigins && allowedOrigins.Length > 0 && !allowedOrigins.Contains("*", StringComparer.Ordinal))
             policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod();
+        else
+            policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod();
     });
 });
 

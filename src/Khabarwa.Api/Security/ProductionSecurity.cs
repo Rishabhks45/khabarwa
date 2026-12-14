@@ -37,8 +37,15 @@ public static class ProductionSecurity
             // Do not include the credential or the underlying exception in startup logs.
             throw new InvalidOperationException("Production requires a valid JWT configuration and base64 signing key of at least 32 bytes.");
         }
+        var restrictOrigins = app.Configuration.GetValue<bool>("Cors:RestrictToConfiguredOrigins");
         foreach(var origin in app.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()??[])
         {
+            if(origin=="*")
+            {
+                if(restrictOrigins)
+                    throw new InvalidOperationException("Production restricted CORS cannot use wildcard '*'.");
+                continue;
+            }
             if(!Uri.TryCreate(origin,UriKind.Absolute,out var uri)||uri.Scheme!=Uri.UriSchemeHttps||
                 uri.UserInfo.Length!=0||uri.AbsolutePath!="/"||uri.Query.Length!=0||uri.Fragment.Length!=0||
                 origin.EndsWith('/'))
