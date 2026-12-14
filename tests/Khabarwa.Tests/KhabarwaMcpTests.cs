@@ -7,11 +7,11 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Domain.Enums;
 using Khabarwa.Infrastructure.Auth;
 using Khabarwa.Infrastructure.Data;
 using Microsoft.AspNetCore.Hosting;
@@ -23,9 +23,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Xunit;
 using McpCli = KhabarwaMcp::Khabarwa.Mcp.Cli.KeyManagementCli;
-using McpCallerKey = KhabarwaMcp::Khabarwa.Mcp.Options.McpCallerKey;
 using McpCallerKeyStore = KhabarwaMcp::Khabarwa.Mcp.Security.CallerKeyStore;
-using McpKeyAccessMode = KhabarwaMcp::Khabarwa.Mcp.Options.McpKeyAccessMode;
 using McpOptions = KhabarwaMcp::Khabarwa.Mcp.Options.McpOptions;
 using McpProgram = KhabarwaMcp::Program;
 
@@ -66,10 +64,85 @@ public sealed class KhabarwaMcpTests
         wrongScheme.Headers.Authorization = new AuthenticationHeaderValue("Basic", "dXNlcjpwYXNz");
         using var wrongSchemeResponse = await client.SendAsync(wrongScheme);
         Assert.Equal(HttpStatusCode.Unauthorized, wrongSchemeResponse.StatusCode);
+        Assert.Empty(handler.ObservedRequests);
 
         using var badToken = await PostJsonRpcAsync(client, "khm_unknown_token_xyz", "ping", new { });
         Assert.Equal(HttpStatusCode.Unauthorized, badToken.StatusCode);
-        Assert.Empty(handler.ObservedRequests);
+        Assert.All(handler.ObservedRequests, r => Assert.Equal("/api/v1/integration/mcp/verify-caller", r.Path));
+    }
+
+    [Fact]
+    public async Task Dynamic_db_verify_caller_enforces_enabled_draft_mode_revocation_and_no_local_fallback_on_403()
+    {
+        const string dbDraftSecret = "khm_db_draft_active_001";
+        const string dbDisabledSecret = "khm_db_disabled_002";
+        const string dbPublishSecret = "khm_db_publish_003";
+        const string dbRevokedSecret = "khm_db_revoked_004";
+        const string dbExpiredSecret = "khm_db_expired_005";
+
+        var handler = new FakeKhabarwaApiHandler(TestIntegrationApiKey);
+        handler.SeedDbCallerKey("db-draft", "DB Draft Key", dbDraftSecret, isEnabled: true, McpKeyAccessMode.Draft);
+        handler.SeedDbCallerKey("db-disabled", "DB Disabled Key", dbDisabledSecret, isEnabled: false, McpKeyAccessMode.Draft);
+        handler.SeedDbCallerKey("db-publish", "DB Publish Key", dbPublishSecret, isEnabled: true, McpKeyAccessMode.Publish);
+        handler.SeedDbCallerKey("db-revoked", "DB Revoked Key", dbRevokedSecret, isEnabled: true, McpKeyAccessMode.Draft, revoked: true);
+        handler.SeedDbCallerKey("db-expired", "DB Expired Key", dbExpiredSecret, isEnabled: true, McpKeyAccessMode.Draft, expired: true);
+
+        // Also seed dbPublishSecret & dbDisabledSecret in local CallerKeys as enabled+draft to verify DB 403 NEVER falls back to local keys.
+        await using var app = CreateMcpFactory(handler, extraLocalCallerSecrets:
+        [
+            ("shadow-disabled", dbDisabledSecret, true, McpKeyAccessMode.Draft),
+            ("shadow-publish", dbPublishSecret, true, McpKeyAccessMode.Draft)
+        ]);
+        using var client = app.CreateClient();
+
+        using (var okResp = await PostJsonRpcAsync(client, dbDraftSecret, "ping", new { }))
+            Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+
+        using (var disabledResp = await PostJsonRpcAsync(client, dbDisabledSecret, "ping", new { }))
+            Assert.Equal(HttpStatusCode.Forbidden, disabledResp.StatusCode);
+
+        using (var publishResp = await PostJsonRpcAsync(client, dbPublishSecret, "ping", new { }))
+            Assert.Equal(HttpStatusCode.Forbidden, publishResp.StatusCode);
+
+        using (var revokedResp = await PostJsonRpcAsync(client, dbRevokedSecret, "ping", new { }))
+            Assert.Equal(HttpStatusCode.Unauthorized, revokedResp.StatusCode);
+
+        using (var expiredResp = await PostJsonRpcAsync(client, dbExpiredSecret, "ping", new { }))
+            Assert.Equal(HttpStatusCode.Unauthorized, expiredResp.StatusCode);
+
+        // Secret scrubbing when verify-caller fails with an exception or upstream error mentioning both secrets
+        const string callerLeakSecret = "khm_caller_leak_secret_777";
+        const string integrationLeakSecret = "khb_integration_leak_secret_888";
+        var scrubHandler = new FakeKhabarwaApiHandler(integrationLeakSecret)
+        {
+            NextVerifyCallerException = new HttpRequestException(
+                $"Verify failure IntegrationApiKey={integrationLeakSecret} Bearer {callerLeakSecret} secret={callerLeakSecret}")
+        };
+        await using var scrubApp = CreateMcpFactory(scrubHandler, integrationApiKey: integrationLeakSecret);
+        using var scrubClient = scrubApp.CreateClient();
+
+        using var scrubExResp = await PostJsonRpcAsync(scrubClient, callerLeakSecret, "ping", new { });
+        Assert.Equal(HttpStatusCode.BadGateway, scrubExResp.StatusCode);
+        var exBody = await scrubExResp.Content.ReadAsStringAsync();
+        Assert.Contains("[REDACTED]", exBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(integrationLeakSecret, exBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(callerLeakSecret, exBody, StringComparison.Ordinal);
+
+        scrubHandler.NextVerifyCallerException = null;
+        scrubHandler.NextVerifyCallerErrorResponse = (
+            HttpStatusCode.InternalServerError,
+            JsonSerializer.Serialize(new
+            {
+                title = "Verify error",
+                detail = $"Leaked {integrationLeakSecret} and {callerLeakSecret}"
+            }));
+
+        using var scrubHttpResp = await PostJsonRpcAsync(scrubClient, callerLeakSecret, "ping", new { });
+        Assert.Equal(HttpStatusCode.InternalServerError, scrubHttpResp.StatusCode);
+        var httpBody = await scrubHttpResp.Content.ReadAsStringAsync();
+        Assert.Contains("[REDACTED]", httpBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(integrationLeakSecret, httpBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(callerLeakSecret, httpBody, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -116,7 +189,7 @@ public sealed class KhabarwaMcpTests
             Assert.Equal(keyId, listed.GetProperty("id").GetString());
             Assert.Equal("draft", listed.GetProperty("accessMode").GetString());
 
-            // Created draft key works against /mcp
+            // Created draft key works against /mcp (via local fallback when verify-caller returns 401)
             using (var okResp = await PostJsonRpcAsync(client, rawKey, "ping", new { }))
                 Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
 
@@ -200,7 +273,7 @@ public sealed class KhabarwaMcpTests
             Assert.Contains("Unknown tool", error.GetProperty("message").GetString(), StringComparison.Ordinal);
         }
 
-        Assert.Empty(handler.ObservedRequests);
+        Assert.All(handler.ObservedRequests, r => Assert.Equal("/api/v1/integration/mcp/verify-caller", r.Path));
     }
 
     [Fact]
@@ -493,9 +566,11 @@ public sealed class KhabarwaMcpTests
         const string leakedKhbToken = "khb_leaked_upstream_token_111";
         const string leakedKhmToken = "khm_leaked_caller_token_222";
 
-        var handler = new FakeKhabarwaApiHandler(integrationSecret);
-        handler.NextIngestException = new HttpRequestException(
-            $"Upstream transport error using IntegrationApiKey={integrationSecret} X-API-Key: {integrationSecret} Authorization: Bearer {leakedBearerToken}");
+        var handler = new FakeKhabarwaApiHandler(integrationSecret)
+        {
+            NextIngestException = new HttpRequestException(
+                $"Upstream transport error using IntegrationApiKey={integrationSecret} X-API-Key: {integrationSecret} Authorization: Bearer {leakedBearerToken}")
+        };
 
         await using var app = CreateMcpFactory(handler, integrationApiKey: integrationSecret);
         using var client = app.CreateClient();
@@ -533,7 +608,7 @@ public sealed class KhabarwaMcpTests
 
     [Fact]
     [Trait("Category", "PostgreSql")]
-    public async Task End_to_end_with_real_postgres_and_khabarwa_api_enforces_auth_draft_only_idempotency_and_validation()
+    public async Task End_to_end_with_real_postgres_and_khabarwa_api_enforces_dynamic_db_keys_draft_only_idempotency_and_validation()
     {
         var connection = Environment.GetEnvironmentVariable("KHABARWA_TEST_POSTGRES");
         Assert.False(string.IsNullOrWhiteSpace(connection));
@@ -576,7 +651,15 @@ public sealed class KhabarwaMcpTests
             Assert.Equal(HttpStatusCode.Created, keyResponse.StatusCode);
             var integrationKey = Assert.IsType<CreatedIntegrationKey>(await keyResponse.Content.ReadFromJsonAsync<CreatedIntegrationKey>());
 
-            var mcpCallerRawKey = "khm_pg_e2e_caller_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            // Create dynamic DB-backed MCP access key via SuperAdmin endpoint (no local CallerKeys configured)
+            var mcpKeyCreateResp = await adminClient.PostAsJsonAsync("/api/v1/admin/integration/mcp-keys",
+                new CreateMcpKeyRequest("E2E Dynamic MCP Key", ValidDays: 30, IsEnabled: true, AccessMode: McpKeyAccessMode.Draft));
+            Assert.Equal(HttpStatusCode.Created, mcpKeyCreateResp.StatusCode);
+            var createdMcpKey = Assert.IsType<CreatedMcpKey>(await mcpKeyCreateResp.Content.ReadFromJsonAsync<CreatedMcpKey>());
+            Assert.StartsWith("khm_", createdMcpKey.Secret, StringComparison.Ordinal);
+
+            var mcpCallerRawKey = createdMcpKey.Secret;
+            var mcpKeyId = createdMcpKey.Key.Id;
             using var apiHandler = apiApp.Server.CreateHandler();
 
             await using var mcpApp = new WebApplicationFactory<McpProgram>().WithWebHostBuilder(builder =>
@@ -585,12 +668,7 @@ public sealed class KhabarwaMcpTests
                 builder.ConfigureAppConfiguration(c => c.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["KhabarwaMcp:ApiBaseUrl"] = "http://localhost",
-                    ["KhabarwaMcp:IntegrationApiKey"] = integrationKey.Secret,
-                    ["KhabarwaMcp:CallerKeys:0:Id"] = "e2e-caller",
-                    ["KhabarwaMcp:CallerKeys:0:Name"] = "E2E Draft Caller",
-                    ["KhabarwaMcp:CallerKeys:0:KeyHash"] = McpCallerKeyStore.ComputeKeyHashHex(mcpCallerRawKey),
-                    ["KhabarwaMcp:CallerKeys:0:Enabled"] = "true",
-                    ["KhabarwaMcp:CallerKeys:0:AccessMode"] = "draft"
+                    ["KhabarwaMcp:IntegrationApiKey"] = integrationKey.Secret
                 }));
                 builder.ConfigureServices(services =>
                 {
@@ -605,7 +683,32 @@ public sealed class KhabarwaMcpTests
             using (var unauth = await PostJsonRpcAsync(mcpClient, bearerToken: null, "tools/list", new { }))
                 Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
 
-            // 2. Bihar lookup (State -> Divisions -> Districts) and categories
+            // 2. Dynamic DB access control toggles without restarting Khabarwa.Mcp
+            using (var initialPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.OK, initialPing.StatusCode);
+
+            // Disable -> 403
+            var disableResp = await adminClient.PutAsJsonAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/access",
+                new UpdateMcpKeyAccessRequest(IsEnabled: false, AccessMode: McpKeyAccessMode.Draft));
+            disableResp.EnsureSuccessStatusCode();
+            using (var disabledPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.Forbidden, disabledPing.StatusCode);
+
+            // Switch to Publish -> 403
+            var publishModeResp = await adminClient.PutAsJsonAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/access",
+                new UpdateMcpKeyAccessRequest(IsEnabled: true, AccessMode: McpKeyAccessMode.Publish));
+            publishModeResp.EnsureSuccessStatusCode();
+            using (var publishPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.Forbidden, publishPing.StatusCode);
+
+            // Restore Enabled + Draft -> 200
+            var restoreResp = await adminClient.PutAsJsonAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/access",
+                new UpdateMcpKeyAccessRequest(IsEnabled: true, AccessMode: McpKeyAccessMode.Draft));
+            restoreResp.EnsureSuccessStatusCode();
+            using (var restoredPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.OK, restoredPing.StatusCode);
+
+            // 3. Bihar lookup (State -> Divisions -> Districts) and categories
             Guid biharId;
             using (var statesResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "list_regions", new { level = "State" }))
             {
@@ -639,7 +742,7 @@ public sealed class KhabarwaMcpTests
                 categoryId = categories[0].GetProperty("id").GetGuid();
             }
 
-            // 3. Valid Hindi draft -> PendingApproval & absent from public feed
+            // 4. Valid Hindi draft -> PendingApproval & absent from public feed
             const string idempotencyKey = "pg-e2e-bihar-20261214-01";
             const string slug = "patna-mcp-e2e-draft-test";
             const string title = "पटना में एमसीपी परीक्षण समाचार ड्राफ्ट";
@@ -687,7 +790,7 @@ public sealed class KhabarwaMcpTests
             Assert.DoesNotContain(publicLatest.Items, item => item.Slug == slug);
             Assert.Equal(HttpStatusCode.NotFound, (await publicClient.GetAsync($"/api/v1/news/{slug}")).StatusCode);
 
-            // 4. Same-key replay -> replayed: true, same articleId
+            // 5. Same-key replay -> replayed: true, same articleId
             using (var replayResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft",
                 BuildPayload("बिहार की राजधानी पटना में एमसीपी ड्राफ्ट एकीकरण का सफलतापूर्वक परीक्षण किया गया।")))
             {
@@ -696,7 +799,7 @@ public sealed class KhabarwaMcpTests
                 Assert.True(structured.GetProperty("replayed").GetBoolean());
             }
 
-            // 5. Changed-payload with same key -> 409 conflict
+            // 6. Changed-payload with same key -> 409 conflict
             using (var conflictResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft",
                 BuildPayload("पटना समाचार ड्राफ्ट का संशोधित पाठ जो टकराव उत्पन्न करता है।")))
             {
@@ -704,7 +807,7 @@ public sealed class KhabarwaMcpTests
                 Assert.Contains("409", errText, StringComparison.Ordinal);
             }
 
-            // 6. Duplicate check matches existing title, slug, and source
+            // 7. Duplicate check matches existing title, slug, and source
             using (var dupResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "check_duplicate", new
             {
                 title,
@@ -720,7 +823,7 @@ public sealed class KhabarwaMcpTests
                 Assert.True(structured.GetProperty("sharedSource").GetBoolean());
             }
 
-            // 7. Invalid region rejected
+            // 8. Invalid region rejected
             using (var invalidRegionResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft", new
             {
                 idempotencyKey = "pg-e2e-invalid-region",
@@ -745,7 +848,7 @@ public sealed class KhabarwaMcpTests
                 Assert.Contains("Invalid or inactive districtId", errText, StringComparison.Ordinal);
             }
 
-            // 8. Missing source rejected
+            // 9. Missing source rejected
             using (var missingSourceResp = await CallToolAsync(mcpClient, mcpCallerRawKey, "submit_news_draft", new
             {
                 idempotencyKey = "pg-e2e-missing-source",
@@ -771,6 +874,12 @@ public sealed class KhabarwaMcpTests
             }
 
             Assert.Equal(1, await db.NewsArticles.CountAsync());
+
+            // 10. Revoke MCP key -> 401 Unauthorized
+            var revokeResp = await adminClient.PostAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/revoke", null);
+            Assert.Equal(HttpStatusCode.NoContent, revokeResp.StatusCode);
+            using (var revokedPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.Unauthorized, revokedPing.StatusCode);
         }
         finally
         {
@@ -781,7 +890,8 @@ public sealed class KhabarwaMcpTests
     private static WebApplicationFactory<McpProgram> CreateMcpFactory(
         HttpMessageHandler upstreamHandler,
         string integrationApiKey = TestIntegrationApiKey,
-        string? keysFilePath = null)
+        string? keysFilePath = null,
+        (string Id, string RawSecret, bool Enabled, McpKeyAccessMode Mode)[]? extraLocalCallerSecrets = null)
     {
         var config = new Dictionary<string, string?>
         {
@@ -804,6 +914,20 @@ public sealed class KhabarwaMcpTests
             ["KhabarwaMcp:CallerKeys:2:Enabled"] = "true",
             ["KhabarwaMcp:CallerKeys:2:AccessMode"] = "publish"
         };
+
+        if (extraLocalCallerSecrets is not null)
+        {
+            var idx = 3;
+            foreach (var extra in extraLocalCallerSecrets)
+            {
+                config[$"KhabarwaMcp:CallerKeys:{idx}:Id"] = extra.Id;
+                config[$"KhabarwaMcp:CallerKeys:{idx}:Name"] = extra.Id;
+                config[$"KhabarwaMcp:CallerKeys:{idx}:KeyHash"] = McpCallerKeyStore.ComputeKeyHashHex(extra.RawSecret);
+                config[$"KhabarwaMcp:CallerKeys:{idx}:Enabled"] = extra.Enabled ? "true" : "false";
+                config[$"KhabarwaMcp:CallerKeys:{idx}:AccessMode"] = extra.Mode == McpKeyAccessMode.Publish ? "publish" : "draft";
+                idx++;
+            }
+        }
 
         return new WebApplicationFactory<McpProgram>().WithWebHostBuilder(builder =>
         {
@@ -924,10 +1048,20 @@ public sealed class KhabarwaMcpTests
         string? IdempotencyKey,
         string? AuthorizationHeader);
 
+    private sealed record SimulatedDbCallerKey(
+        Guid Id,
+        string Name,
+        string KeyHash,
+        bool IsEnabled,
+        McpKeyAccessMode AccessMode,
+        bool Revoked,
+        bool Expired);
+
     private sealed class FakeKhabarwaApiHandler(string expectedApiKey) : HttpMessageHandler
     {
         private readonly ConcurrentDictionary<string, (string PayloadHash, IngestedNews News)> _receipts = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<Guid, (IngestedNews News, SaveArticleRequest Article)> _articles = new();
+        private readonly ConcurrentDictionary<string, SimulatedDbCallerKey> _dbCallerKeys = new(StringComparer.Ordinal);
 
         public RegionItem BiharState { get; } = new(Guid.Parse("11111111-1111-1111-1111-111111111111"), null, "Bihar", "बिहार", "bihar", true);
         public RegionItem PatnaDivision { get; } = new(Guid.Parse("22222222-2222-2222-2222-222222222222"), Guid.Parse("11111111-1111-1111-1111-111111111111"), "Patna", "पटना", "patna-div", true);
@@ -944,6 +1078,22 @@ public sealed class KhabarwaMcpTests
         public IngestNewsRequest? LastIngestedPayload { get; private set; }
         public Exception? NextIngestException { get; set; }
         public (HttpStatusCode StatusCode, string Body)? NextIngestErrorResponse { get; set; }
+        public Exception? NextVerifyCallerException { get; set; }
+        public (HttpStatusCode StatusCode, string Body)? NextVerifyCallerErrorResponse { get; set; }
+
+        public void SeedDbCallerKey(
+            string idSeed,
+            string name,
+            string rawSecret,
+            bool isEnabled,
+            McpKeyAccessMode accessMode,
+            bool revoked = false,
+            bool expired = false)
+        {
+            var hash = McpCallerKeyStore.ComputeKeyHashHex(rawSecret);
+            var id = Guid.NewGuid();
+            _dbCallerKeys[hash] = new SimulatedDbCallerKey(id, name, hash, isEnabled, accessMode, revoked, expired);
+        }
 
         public Guid SeedExistingDraft(string slug, string status)
         {
@@ -974,6 +1124,34 @@ public sealed class KhabarwaMcpTests
 
             if (!string.Equals(apiKey, expectedApiKey, StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+            if (request.Method == HttpMethod.Post && path == "/api/v1/integration/mcp/verify-caller")
+            {
+                if (NextVerifyCallerException is not null)
+                    throw NextVerifyCallerException;
+
+                if (NextVerifyCallerErrorResponse is { } verifyErr)
+                {
+                    return new HttpResponseMessage(verifyErr.StatusCode)
+                    {
+                        Content = new StringContent(verifyErr.Body, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                var verifyReq = await request.Content!.ReadFromJsonAsync<VerifyMcpCallerRequest>(WebJson, cancellationToken);
+                Assert.NotNull(verifyReq);
+                var incomingHash = McpCallerKeyStore.ComputeKeyHashHex(verifyReq.CallerSecret.Trim());
+                if (!_dbCallerKeys.TryGetValue(incomingHash, out var foundKey) || foundKey.Revoked || foundKey.Expired)
+                    return JsonResponse(HttpStatusCode.OK, new VerifyMcpCallerResponse(false, 401, "Invalid MCP caller key."));
+
+                if (!foundKey.IsEnabled)
+                    return JsonResponse(HttpStatusCode.OK, new VerifyMcpCallerResponse(false, 403, "MCP caller key is disabled.", foundKey.Id, foundKey.Name, foundKey.AccessMode));
+
+                if (foundKey.AccessMode != McpKeyAccessMode.Draft)
+                    return JsonResponse(HttpStatusCode.OK, new VerifyMcpCallerResponse(false, 403, "This MCP server is draft-only; publish access is disabled.", foundKey.Id, foundKey.Name, foundKey.AccessMode));
+
+                return JsonResponse(HttpStatusCode.OK, new VerifyMcpCallerResponse(true, 200, null, foundKey.Id, foundKey.Name, foundKey.AccessMode));
+            }
 
             if (request.Method == HttpMethod.Get && path == "/api/v1/integration/regions")
                 return JsonResponse(HttpStatusCode.OK, new[] { PatnaDistrict });

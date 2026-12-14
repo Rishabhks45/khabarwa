@@ -27,6 +27,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<NewsApprovalHistory> NewsApprovalHistory => Set<NewsApprovalHistory>();
 
     public DbSet<IntegrationApiKey> IntegrationApiKeys => Set<IntegrationApiKey>();
+    public DbSet<McpAccessKey> McpAccessKeys => Set<McpAccessKey>();
     public DbSet<IngestionReceipt> IngestionReceipts => Set<IngestionReceipt>();
 
     public DbSet<IngestionLog> IngestionLogs => Set<IngestionLog>();
@@ -203,6 +204,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(x => x.KeyHash).IsUnique();
             entity.HasIndex(x => x.OwnerId);
             entity.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<McpAccessKey>(entity =>
+        {
+            entity.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            entity.Property(x => x.KeyHash).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.Prefix).HasMaxLength(16).IsRequired();
+            entity.Property(x => x.AccessMode).HasConversion<string>().HasMaxLength(16);
+            entity.HasIndex(x => x.KeyHash).IsUnique();
         });
         model.Entity<IngestionReceipt>(entity =>
         {

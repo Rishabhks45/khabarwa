@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Khabarwa.Application.Contracts;
 using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.Application.Contracts.Integration;
+using Khabarwa.Domain.Enums;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
 using Khabarwa.Application.Contracts.Advertising;
@@ -134,6 +135,12 @@ internal sealed record GrievanceAvailability(bool Enabled);
 [JsonSerializable(typeof(List<IntegrationKeyItem>))]
 [JsonSerializable(typeof(CreateIntegrationKeyRequest))]
 [JsonSerializable(typeof(CreatedIntegrationKey))]
+[JsonSerializable(typeof(List<McpAccessKeyItem>))]
+[JsonSerializable(typeof(McpAccessKeyItem))]
+[JsonSerializable(typeof(CreateMcpKeyRequest))]
+[JsonSerializable(typeof(CreatedMcpKey))]
+[JsonSerializable(typeof(UpdateMcpKeyAccessRequest))]
+[JsonSerializable(typeof(McpKeyAccessMode))]
 [JsonSerializable(typeof(IngestionLogPage))]
 [JsonSerializable(typeof(IntegrationOverview))]
 [JsonSerializable(typeof(PublicHome))]

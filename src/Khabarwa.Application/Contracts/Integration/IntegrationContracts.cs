@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Domain.Enums;
 
 namespace Khabarwa.Application.Contracts.Integration;
 
@@ -13,3 +14,10 @@ public sealed record DuplicateCheckRequest([Required, StringLength(300)] string 
     [Required, StringLength(200)] string Slug, [MaxLength(20)] List<ArticleSourceInput>? Sources = null);
 public sealed record DuplicateCheckResponse(bool ExactHeadline, bool ExistingSlug, bool SharedSource);
 public enum IngestionResult { Created, Replayed, Conflict, Invalid, Forbidden }
+
+public sealed record CreateMcpKeyRequest([Required, StringLength(120)] string Name, [Range(1, 365)] int ValidDays = 90, bool IsEnabled = true, McpKeyAccessMode AccessMode = McpKeyAccessMode.Draft);
+public sealed record UpdateMcpKeyAccessRequest(bool IsEnabled, McpKeyAccessMode AccessMode);
+public sealed record McpAccessKeyItem(Guid Id, string Name, string Prefix, bool IsEnabled, McpKeyAccessMode AccessMode, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? RevokedAt);
+public sealed record CreatedMcpKey(McpAccessKeyItem Key, string Secret);
+public sealed record VerifyMcpCallerRequest([Required, StringLength(256)] string CallerSecret);
+public sealed record VerifyMcpCallerResponse(bool IsAuthorized, int StatusCode, string? ErrorMessage, Guid? KeyId = null, string? KeyName = null, McpKeyAccessMode? AccessMode = null);

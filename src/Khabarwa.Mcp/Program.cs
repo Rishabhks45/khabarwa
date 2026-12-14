@@ -59,7 +59,7 @@ if (isStdio)
     var callerKey = KeyManagementCli.GetOptionValue(args, KeyCliOption.CallerKey)
         ?? Environment.GetEnvironmentVariable("KHABARWA_MCP_CALLER_KEY");
     var authenticator = app.Services.GetRequiredService<CallerKeyAuthenticator>();
-    var auth = authenticator.AuthenticateRawKey(callerKey);
+    var auth = await authenticator.AuthenticateRawKeyAsync(callerKey, app.Lifetime.ApplicationStopping);
     if (!auth.IsAuthorized)
     {
         await Console.Error.WriteLineAsync(auth.ErrorMessage ?? "Unauthorized MCP caller key.");
@@ -92,7 +92,7 @@ app.Map("/mcp", async (
     var authHeader = context.Request.Headers.TryGetValue("Authorization", out var values) && values.Count == 1
         ? values[0]
         : null;
-    var auth = authenticator.AuthenticateBearerHeader(authHeader);
+    var auth = await authenticator.AuthenticateBearerHeaderAsync(authHeader, context.RequestAborted);
     if (!auth.IsAuthorized)
     {
         context.Response.StatusCode = auth.StatusCode;

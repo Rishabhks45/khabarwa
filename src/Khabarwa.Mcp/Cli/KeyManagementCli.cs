@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Khabarwa.Domain.Enums;
 using Khabarwa.Mcp.Options;
 using Khabarwa.Mcp.Security;
 
@@ -52,12 +53,19 @@ public static class KeyManagementCli
             [KeyCliOption.Stdio] = "--stdio"
         };
 
-    private static readonly JsonSerializerOptions IndentedJsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        WriteIndented = true
-    };
+    private static readonly JsonSerializerOptions IndentedJsonOptions = CreateJsonOptions(indented: true);
 
-    private static readonly JsonSerializerOptions CompactJsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions CompactJsonOptions = CreateJsonOptions(indented: false);
+
+    private static JsonSerializerOptions CreateJsonOptions(bool indented)
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            WriteIndented = indented
+        };
+        options.Converters.Add(new McpKeyAccessModeJsonConverter());
+        return options;
+    }
 
     public static bool HasCliCommand(string[] args) =>
         args.Any(arg => FlagToCommand.ContainsKey(arg));

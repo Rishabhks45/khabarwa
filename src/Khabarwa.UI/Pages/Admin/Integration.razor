@@ -3,6 +3,7 @@
 @attribute [Authorize(Roles = "SuperAdmin")]
 @using Khabarwa.Application.Contracts.Integration
 @using Khabarwa.Application.Contracts.Auth
+@using Khabarwa.Domain.Enums
 @inject EditorialApiClient Api
 @inject ToastService Toasts
 @implements IDisposable
@@ -34,6 +35,35 @@
     <p class="mt-3 text-xs text-slate-500">An issued key also requires an active BackOfficeUser owner. Never paste keys into source code or public messages.</p>
 </section>
 <section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 class="font-semibold">MCP Access Keys</h2><p class="text-xs text-slate-500">Manage PostgreSQL-backed MCP caller keys and runtime access controls.</p></div>
+        <button disabled="@busy" @onclick="OpenCreateMcp" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white">Create MCP key</button>
+    </div>
+    <div class="kw-table-toolbar mt-4"><input aria-label="Search MCP access keys" placeholder="Search MCP key name or prefix" @bind="mcpKeySearch" @bind:event="oninput" class="kw-filter-input w-full"/></div>
+    <div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Name</th><th class="p-3">Prefix</th><th class="p-3">Access Mode</th><th class="p-3">Enabled</th><th class="p-3">Expires (IST)</th><th class="p-3">Status</th><th class="p-3">Action</th></tr></thead><tbody>
+        @if(busy&&mcpKeys.Count==0){<TableSkeleton Columns="7"/>}
+        @foreach (var key in mcpKeys.Where(x=>string.IsNullOrWhiteSpace(mcpKeySearch)||x.Name.Contains(mcpKeySearch.Trim(),StringComparison.OrdinalIgnoreCase)||x.Prefix.Contains(mcpKeySearch.Trim(),StringComparison.OrdinalIgnoreCase)))
+        {
+            <tr @key="key.Id" class="border-t">
+                <td class="p-3 font-medium">@key.Name</td>
+                <td class="p-3 font-mono text-xs">@key.Prefix…</td>
+                <td class="p-3">
+                    <CustomSelect TValue="McpKeyAccessMode" Label="@($"Access mode for {key.Name}")" Value="@key.AccessMode" ValueChanged="@(mode => UpdateMcpAccessAsync(key, key.IsEnabled, mode))" Options="@mcpAccessModeOptions" AllowClear="false" ShowSearch="false" Disabled="@(busy || key.RevokedAt.HasValue)" Class="min-w-32" />
+                </td>
+                <td class="p-3 whitespace-nowrap">
+                    <StatusPill Value="@(key.IsEnabled ? "Enabled" : "Disabled")" />
+                    <button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => UpdateMcpAccessAsync(key, !key.IsEnabled, key.AccessMode)" class="ml-2 text-xs font-medium text-slate-700 underline disabled:opacity-40">@(key.IsEnabled ? "Disable" : "Enable")</button>
+                </td>
+                <td class="p-3 whitespace-nowrap">@FormatDate(key.ExpiresAt)</td>
+                <td class="p-3"><StatusPill Value="@(key.RevokedAt.HasValue?"Revoked":key.ExpiresAt<=DateTimeOffset.UtcNow?"Expired":"Active")"/></td>
+                <td class="p-3"><button disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => revokeMcpId=key.Id" class="text-red-700 disabled:opacity-40">Revoke</button></td>
+            </tr>
+        }
+        @if (!busy && mcpKeys.Count==0) { <tr><td colspan="7" class="p-6 text-center text-slate-500">No MCP access keys issued.</td></tr> }
+    </tbody></table></div>
+    <p class="mt-3 text-xs text-slate-500">The MCP server enforces draft-only access; keys set to Publish or Disabled are rejected at verification time.</p>
+</section>
+<section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
     <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold">Ingestion logs</h2><CustomSelect TValue="int?" Label="HTTP status filter" @bind-Value="status" @bind-Value:after="FilterAsync" Options="@(new[]{200,201,400,403,409,500}.Select(x=>new SelectChoice<int?>(x,x.ToString())))" Placeholder="All status codes" Disabled="@busy" Class="min-w-44" /></div>
     <div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Timestamp (IST)</th><th class="p-3">Key name</th><th class="p-3">HTTP status</th><th class="p-3">Duration</th></tr></thead><tbody>
         @if(busy&&logs is null){<TableSkeleton Columns="4"/>}
@@ -61,25 +91,46 @@
     <button @onclick="() => secret=null" class="mt-3 rounded bg-slate-900 px-4 py-2 text-sm text-white">I have saved the key</button>
 </UiDialog>
 <ConfirmDialog Open="@(revokeId.HasValue)" OpenChanged="CloseRevoke" Title="Revoke integration key" Message="This permanently disables the selected credential. Existing articles are retained." ConfirmLabel="Confirm revoke" Busy="@busy" Confirm="RevokeAsync"/>
+<UiDialog Open="@creatingMcp" OpenChanged="CloseCreateMcp" Title="Create MCP access key" Drawer="true" Busy="@busy">
+    <label class="block text-sm">Key name<input @bind="mcpName" maxlength="120" class="kw-auth-input mt-1" /></label>
+    <label class="mt-3 block text-sm">Validity (days)<input type="number" min="1" max="365" @bind="mcpDays" class="kw-auth-input mt-1" /></label>
+    <label class="mt-3 block text-sm">Access mode<CustomSelect TValue="McpKeyAccessMode" Label="MCP access mode" @bind-Value="mcpAccessMode" Options="@mcpAccessModeOptions" AllowClear="false" ShowSearch="false" Class="mt-1" /></label>
+    <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="mcpEnabled" /> Enabled</label>
+    @if(mcpDialogError is not null) { <p role="alert" class="mt-2 text-sm text-red-700">@mcpDialogError</p> }
+    <button disabled="@busy" @onclick="CreateMcpAsync" class="mt-4 rounded-lg bg-red-700 px-4 py-2 text-sm text-white">Generate MCP key</button>
+</UiDialog>
+<UiDialog Open="@(mcpSecret is not null)" OpenChanged="CloseMcpSecret" Title="Save your MCP access key">
+    <p class="text-sm">This MCP caller secret is shown once. Store it securely in the MCP client configuration. It cannot be retrieved later.</p>
+    <textarea readonly aria-label="New MCP access key" rows="3" value="@mcpSecret" class="mt-3 block w-full break-all rounded border p-3 font-mono text-sm"></textarea>
+    <button @onclick="() => mcpSecret=null" class="mt-3 rounded bg-slate-900 px-4 py-2 text-sm text-white">I have saved the key</button>
+</UiDialog>
+<ConfirmDialog Open="@(revokeMcpId.HasValue)" OpenChanged="CloseRevokeMcp" Title="Revoke MCP access key" Message="This permanently disables the selected MCP caller key." ConfirmLabel="Confirm revoke" Busy="@busy" Confirm="RevokeMcpAsync"/>
 @code {
     private readonly CancellationTokenSource stop=new();
     private IntegrationOverview? overview;
     private List<IntegrationKeyItem> keys=[];
+    private List<McpAccessKeyItem> mcpKeys=[];
     private IngestionLogPage? logs;
     private List<StaffUserDto> staffRows=[];
-    private int page=1, days=90, staffTotal;
+    private int page=1, days=90, mcpDays=90, staffTotal;
     private int? status;
-    private Guid? owner,revokeId;
-    private string name="",staffSearch="",keySearch="";
-    private string? error,dialogError,secret;
-    private bool busy,creating;
+    private Guid? owner,revokeId,revokeMcpId;
+    private string name="",staffSearch="",keySearch="",mcpKeySearch="",mcpName="";
+    private string? error,dialogError,secret,mcpDialogError,mcpSecret;
+    private bool busy,creating,creatingMcp,mcpEnabled=true;
+    private McpKeyAccessMode mcpAccessMode=McpKeyAccessMode.Draft;
+    private static readonly SelectChoice<McpKeyAccessMode>[] mcpAccessModeOptions =
+    [
+        new(McpKeyAccessMode.Draft, "Draft"),
+        new(McpKeyAccessMode.Publish, "Publish")
+    ];
     protected override Task OnInitializedAsync()=>RefreshAsync();
     private static string FormatDate(DateTimeOffset value)=>value.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm");
     private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
     private async Task RefreshAsync()
     {
         busy=true;error=null;
-        try { overview=await Api.GetIntegrationOverviewAsync(stop.Token);keys=await Api.ListIntegrationKeysAsync(stop.Token);logs=await Api.ListIngestionLogsAsync(page,status,stop.Token); }
+        try { overview=await Api.GetIntegrationOverviewAsync(stop.Token);keys=await Api.ListIntegrationKeysAsync(stop.Token);mcpKeys=await Api.ListMcpKeysAsync(stop.Token);logs=await Api.ListIngestionLogsAsync(page,status,stop.Token); }
         catch(Exception ex) when(Expected(ex)) { error="Could not load integration data."; }
         finally { busy=false; }
     }
@@ -114,5 +165,40 @@
         catch(Exception ex) when(Expected(ex)){error="Could not revoke key.";revokeId=null;}
         finally {busy=false;}
     }
-    public void Dispose(){secret=null;stop.Cancel();stop.Dispose();}
+    private void OpenCreateMcp(){creatingMcp=true;mcpName="";mcpDays=90;mcpAccessMode=McpKeyAccessMode.Draft;mcpEnabled=true;mcpDialogError=null;}
+    private void CloseCreateMcp(bool open){if(!open&&!busy)creatingMcp=false;}
+    private void CloseMcpSecret(bool open){if(!open)mcpSecret=null;}
+    private void CloseRevokeMcp(bool open){if(!open&&!busy)revokeMcpId=null;}
+    private async Task CreateMcpAsync()
+    {
+        if(busy)return;
+        if(string.IsNullOrWhiteSpace(mcpName)||mcpName.Trim().Length>120||mcpDays is <1 or >365){mcpDialogError="Name and valid duration (1-365 days) are required.";return;}
+        busy=true;mcpDialogError=null;
+        try { var result=await Api.CreateMcpKeyAsync(new(mcpName.Trim(),mcpDays,mcpEnabled,mcpAccessMode),stop.Token);creatingMcp=false;mcpSecret=result.Secret;Toasts.Success("MCP access key created.");await RefreshAsync(); }
+        catch(Exception ex) when(Expected(ex)){mcpDialogError="Could not generate MCP access key.";}
+        finally {busy=false;}
+    }
+    private async Task UpdateMcpAccessAsync(McpAccessKeyItem key, bool isEnabled, McpKeyAccessMode accessMode)
+    {
+        if(busy||key.RevokedAt.HasValue||(key.IsEnabled==isEnabled&&key.AccessMode==accessMode))return;
+        busy=true;error=null;
+        try
+        {
+            var updated=await Api.UpdateMcpKeyAccessAsync(key.Id,new(isEnabled,accessMode),stop.Token);
+            var index=mcpKeys.FindIndex(x=>x.Id==key.Id);
+            if(index>=0)mcpKeys[index]=updated;
+            Toasts.Success("MCP access settings updated.");
+        }
+        catch(Exception ex) when(Expected(ex)){error="Could not update MCP key access.";}
+        finally {busy=false;}
+    }
+    private async Task RevokeMcpAsync()
+    {
+        if(busy||revokeMcpId is not Guid id)return;
+        busy=true;
+        try {await Api.RevokeMcpKeyAsync(id,stop.Token);revokeMcpId=null;Toasts.Success("MCP key revoked.");await RefreshAsync();}
+        catch(Exception ex) when(Expected(ex)){error="Could not revoke MCP key.";revokeMcpId=null;}
+        finally {busy=false;}
+    }
+    public void Dispose(){secret=null;mcpSecret=null;stop.Cancel();stop.Dispose();}
 }

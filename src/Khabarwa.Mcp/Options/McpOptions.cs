@@ -1,14 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Khabarwa.Domain.Enums;
 
 namespace Khabarwa.Mcp.Options;
-
-[JsonConverter(typeof(McpKeyAccessModeJsonConverter))]
-public enum McpKeyAccessMode
-{
-    Draft,
-    Publish
-}
 
 public sealed class McpKeyAccessModeJsonConverter : JsonConverter<McpKeyAccessMode>
 {

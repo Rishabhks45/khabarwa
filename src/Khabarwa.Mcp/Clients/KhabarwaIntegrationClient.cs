@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.Mcp.Options;
@@ -22,17 +23,24 @@ public sealed class KhabarwaIntegrationClient(
 {
     public const string HttpClientName = "KhabarwaApi";
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    private static JsonSerializerOptions CreateJsonOptions()
     {
-        PropertyNameCaseInsensitive = true
-    };
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            PropertyNameCaseInsensitive = true
+        };
+        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: true));
+        return options;
+    }
 
     public Task<ApiCallResult<IReadOnlyList<RegionItem>>> GetDistrictsAsync(Guid? divisionId, CancellationToken ct)
     {
         var path = divisionId.HasValue
             ? $"api/v1/integration/regions?divisionId={divisionId.Value:D}"
             : "api/v1/integration/regions";
-        return SendJsonAsync<IReadOnlyList<RegionItem>>(HttpMethod.Get, path, null, null, ct);
+        return SendJsonAsync<IReadOnlyList<RegionItem>>(HttpMethod.Get, path, null, null, null, ct);
     }
 
     public Task<ApiCallResult<IReadOnlyList<RegionItem>>> GetRegionsByLevelAsync(string level, Guid? parentId, CancellationToken ct)
@@ -41,26 +49,36 @@ public sealed class KhabarwaIntegrationClient(
         var path = parentId.HasValue
             ? $"api/v1/integration/regions/{encodedLevel}?parentId={parentId.Value:D}"
             : $"api/v1/integration/regions/{encodedLevel}";
-        return SendJsonAsync<IReadOnlyList<RegionItem>>(HttpMethod.Get, path, null, null, ct);
+        return SendJsonAsync<IReadOnlyList<RegionItem>>(HttpMethod.Get, path, null, null, null, ct);
     }
 
     public Task<ApiCallResult<IReadOnlyList<CategoryItem>>> GetCategoriesAsync(CancellationToken ct) =>
-        SendJsonAsync<IReadOnlyList<CategoryItem>>(HttpMethod.Get, "api/v1/integration/categories", null, null, ct);
+        SendJsonAsync<IReadOnlyList<CategoryItem>>(HttpMethod.Get, "api/v1/integration/categories", null, null, null, ct);
 
     public Task<ApiCallResult<DuplicateCheckResponse>> CheckDuplicateAsync(DuplicateCheckRequest request, CancellationToken ct) =>
-        SendJsonAsync<DuplicateCheckResponse>(HttpMethod.Post, "api/v1/integration/news/check-duplicate", request, null, ct);
+        SendJsonAsync<DuplicateCheckResponse>(HttpMethod.Post, "api/v1/integration/news/check-duplicate", request, null, null, ct);
 
     public Task<ApiCallResult<IngestedNews>> SubmitDraftAsync(string idempotencyKey, IngestNewsRequest request, CancellationToken ct) =>
-        SendJsonAsync<IngestedNews>(HttpMethod.Post, "api/v1/integration/news/ingest", request, idempotencyKey, ct);
+        SendJsonAsync<IngestedNews>(HttpMethod.Post, "api/v1/integration/news/ingest", request, idempotencyKey, null, ct);
 
     public Task<ApiCallResult<IngestedNews>> GetDraftStatusAsync(Guid id, CancellationToken ct) =>
-        SendJsonAsync<IngestedNews>(HttpMethod.Get, $"api/v1/integration/news/{id:D}/status", null, null, ct);
+        SendJsonAsync<IngestedNews>(HttpMethod.Get, $"api/v1/integration/news/{id:D}/status", null, null, null, ct);
+
+    public Task<ApiCallResult<VerifyMcpCallerResponse>> VerifyMcpCallerAsync(string callerSecret, CancellationToken ct) =>
+        SendJsonAsync<VerifyMcpCallerResponse>(
+            HttpMethod.Post,
+            "api/v1/integration/mcp/verify-caller",
+            new VerifyMcpCallerRequest(callerSecret),
+            idempotencyKey: null,
+            sensitiveRequestSecret: callerSecret,
+            ct);
 
     private async Task<ApiCallResult<T>> SendJsonAsync<T>(
         HttpMethod method,
         string relativePath,
         object? body,
         string? idempotencyKey,
+        string? sensitiveRequestSecret,
         CancellationToken ct)
     {
         var options = optionsMonitor.CurrentValue;
@@ -114,7 +132,7 @@ public sealed class KhabarwaIntegrationClient(
                 return new ApiCallResult<T>(true, statusCode, data, null, replayed);
             }
 
-            var detail = ExtractSafeErrorDetail(rawBody, options.IntegrationApiKey);
+            var detail = ExtractSafeErrorDetail(rawBody, options.IntegrationApiKey, sensitiveRequestSecret);
             var message = statusCode switch
             {
                 400 => string.IsNullOrEmpty(detail)
@@ -134,7 +152,7 @@ public sealed class KhabarwaIntegrationClient(
                     : $"Upstream Khabarwa API error ({statusCode}): {detail}"
             };
 
-            return new ApiCallResult<T>(false, statusCode, default, SecretScrubber.Scrub(message, options.IntegrationApiKey));
+            return new ApiCallResult<T>(false, statusCode, default, SecretScrubber.Scrub(message, options.IntegrationApiKey, sensitiveRequestSecret));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -142,7 +160,7 @@ public sealed class KhabarwaIntegrationClient(
         }
         catch (Exception ex)
         {
-            var scrubbed = SecretScrubber.ScrubException(ex, options.IntegrationApiKey);
+            var scrubbed = SecretScrubber.ScrubException(ex, options.IntegrationApiKey, sensitiveRequestSecret);
             return new ApiCallResult<T>(false, 502, default, $"Upstream Khabarwa API request failed: {scrubbed}");
         }
     }
@@ -158,7 +176,7 @@ public sealed class KhabarwaIntegrationClient(
         return "Upstream Khabarwa API rate limit exceeded (429).";
     }
 
-    private static string ExtractSafeErrorDetail(string rawBody, string integrationApiKey)
+    private static string ExtractSafeErrorDetail(string rawBody, string integrationApiKey, string? sensitiveRequestSecret)
     {
         if (string.IsNullOrWhiteSpace(rawBody))
             return string.Empty;
@@ -199,7 +217,7 @@ public sealed class KhabarwaIntegrationClient(
                 }
 
                 if (parts.Count > 0)
-                    return SecretScrubber.Scrub(string.Join(" | ", parts), integrationApiKey);
+                    return SecretScrubber.Scrub(string.Join(" | ", parts), integrationApiKey, sensitiveRequestSecret);
             }
         }
         catch (JsonException)
@@ -208,6 +226,6 @@ public sealed class KhabarwaIntegrationClient(
         }
 
         var snippet = rawBody.Length > 300 ? rawBody[..300] + "..." : rawBody;
-        return SecretScrubber.Scrub(snippet, integrationApiKey);
+        return SecretScrubber.Scrub(snippet, integrationApiKey, sensitiveRequestSecret);
     }
 }

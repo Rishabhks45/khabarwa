@@ -194,6 +194,31 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         response.EnsureSuccessStatusCode();
     }
 
+    public Task<List<McpAccessKeyItem>> ListMcpKeysAsync(CancellationToken ct) =>
+        ReadAsync("api/v1/admin/integration/mcp-keys", ApiJsonContext.Default.ListMcpAccessKeyItem, ct);
+    public async Task<CreatedMcpKey> CreateMcpKeyAsync(CreateMcpKeyRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, "api/v1/admin/integration/mcp-keys", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.CreateMcpKeyRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.CreatedMcpKey, ct) ?? throw new InvalidOperationException("Missing MCP key response.");
+    }
+    public async Task<McpAccessKeyItem> UpdateMcpKeyAccessAsync(Guid id, UpdateMcpKeyAccessRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Put, $"api/v1/admin/integration/mcp-keys/{id}/access", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.UpdateMcpKeyAccessRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.McpAccessKeyItem, ct) ?? throw new InvalidOperationException("Missing updated MCP key.");
+    }
+    public async Task RevokeMcpKeyAsync(Guid id, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, $"api/v1/admin/integration/mcp-keys/{id}/revoke", ct);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+    }
+
     public Task<List<SocialAccountItem>> ListSocialAccountsAsync(CancellationToken ct) =>
         ReadAsync("api/v1/admin/social/accounts",ApiJsonContext.Default.ListSocialAccountItem,ct);
     public Task<SocialPostPage> ListSocialPostsAsync(int page,CancellationToken ct) =>

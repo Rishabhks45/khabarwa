@@ -12,8 +12,9 @@
         │  or KHABARWA_MCP_CALLER_KEY              (--stdio)
         ▼
 ┌──────────────────────────────────────────────────────────┐
-│  Khabarwa.Mcp (5 Draft-Only Tools, SHA-256 Caller Auth)  │
-│  • Rejects disabled keys & non-"draft" AccessMode (403)  │
+│  Khabarwa.Mcp (5 Draft-Only Tools, Dynamic Caller Auth)  │
+│  • Verifies caller key via POST .../mcp/verify-caller    │
+│  • Rejects disabled keys & non-Draft AccessMode (403)    │
 │  • Forces version=0, featuredMediaId=null                │
 │  • Validates Devanagari Hindi, http/https URLs, active   │
 │    category & region hierarchy before forwarding         │
@@ -48,14 +49,20 @@ Before forwarding to `/api/v1/integration/news/ingest` (defined in `docs/integra
 - **Schema limits:** `slug` (`<= 200`, `^[a-z0-9]+(-[a-z0-9]+)*$`), `seoTitle` (`<= 160`), `seoDescription` (`<= 320`), `socialCaption` (`<= 2200`), `tags` (max `20`, each `<= 80`), `additionalDistrictIds` (max `20`), `isBreakingNews`, `isFeatured`, optional ISO 8601 `eventAt`.
 - **Active classification & geography:** `categoryId` must match an active category from `GET /api/v1/integration/categories`. Any provided `districtId`, `subdivisionId`, `blockId`, or `additionalDistrictIds` must match active regions with valid parent hierarchy (`districtId: null` is allowed only when finer/additional region fields are omitted/empty).
 
-### Two-Layer Authentication & Key Controls
+### Two-Layer Authentication & Dynamic PostgreSQL Key Controls
 
 1. **Server-side Khabarwa API key (`KhabarwaMcp:IntegrationApiKey`):** Kept strictly inside the MCP server configuration/secret store. It is never sent to MCP clients, never placed in prompts, and secret patterns (`IntegrationApiKey`, `khb_*`, `khm_*`, `Bearer ...`, `X-API-Key`) are redacted from logs, exceptions, and error payloads.
-2. **Per-caller MCP key (`McpCallerKey`):** Every `POST /mcp` call requires `Authorization: Bearer <key>` (and `--stdio` requires `KHABARWA_MCP_CALLER_KEY` or `--caller-key`), verified in constant time against SHA-256 `KeyHash` records (`Id`, `Name`, `KeyHash`, `Enabled`, `AccessMode`):
-   - Missing or invalid key -> `401 Unauthorized`
-   - `Enabled == false` -> `403 Forbidden` (`"MCP caller key is disabled."`)
-   - `AccessMode != "draft"` (e.g., `"publish"`) -> `403 Forbidden` (`"This MCP server is draft-only; publish access is disabled."`)
-3. **Key-management CLI:** Manage keys in `KhabarwaMcp:KeysFilePath` (stores SHA-256 hashes only) via `--create-key`, `--list-keys`, `--enable-key`, `--disable-key`, and `--set-mode`.
+2. **Dynamic PostgreSQL MCP caller keys (`McpAccessKeys` table):**
+   - Schema added via EF Core migration `20261214121308_McpAccessKeys` (`McpAccessKeys` table with SHA-256 `KeyHash` unique index, `Prefix`, `IsEnabled`, `AccessMode`, `CreatedAt`, `ExpiresAt`, `RevokedAt`). Before promoting, take a database backup and apply the migration with:
+     ```text
+     dotnet run --project src/Khabarwa.Api --no-launch-profile -- --migrate
+     ```
+   - **SuperAdmin UI & API management (`/admin/integration`):** SuperAdmins manage keys dynamically in the **"MCP Access Keys"** section of `/admin/integration` (backed by `[Authorize(Roles = "SuperAdmin")]` endpoints under `/api/v1/admin/integration/mcp-keys`: `GET`, `POST`, `PUT {id}/access`, and `POST {id}/revoke`). Keys (`khm_...` shown once at creation) can be created with `Draft` or `Publish` `AccessMode` and `Enabled` state, toggled **Enable / Disable** or switched between **Draft / Publish** in the database without restarting `Khabarwa.Mcp`, or revoked.
+   - **Dynamic runtime verification (`POST /api/v1/integration/mcp/verify-caller`):** Every `POST /mcp` call (`Authorization: Bearer <key>`) and `--stdio` invocation (`KHABARWA_MCP_CALLER_KEY` or `--caller-key`) is verified dynamically against PostgreSQL via `Khabarwa.Api`'s `POST /api/v1/integration/mcp/verify-caller` (authenticated by the MCP server's `X-API-Key`), enforcing:
+     - Missing, malformed, unknown, revoked, or expired key -> `401 Unauthorized`
+     - `IsEnabled == false` -> `403 Forbidden` (`"MCP caller key is disabled."`)
+     - `AccessMode != Draft` (e.g., `Publish`) -> `403 Forbidden` (`"This MCP server is draft-only; publish access is disabled."`) — live publication remains strictly with SuperAdmin.
+3. **Optional local/offline fallback (`KeysFilePath` / `CallerKeys`):** `KhabarwaMcp:KeysFilePath`, inline `KhabarwaMcp:CallerKeys`, and the key-management CLI (`--create-key`, `--list-keys`, `--enable-key`, `--disable-key`, `--set-mode`) store SHA-256 hashes only and serve solely as a local/offline fallback when DB verification is unavailable or a caller key is not present in PostgreSQL.
 
 ### Idempotency & Untrusted-Source Boundary
 
@@ -72,9 +79,9 @@ Before forwarding to `/api/v1/integration/news/ingest` (defined in `docs/integra
 | :--- | :--- |
 | `KhabarwaMcp:ApiBaseUrl` / `KhabarwaMcp__ApiBaseUrl` | Deployed HTTPS origin of Khabarwa API (e.g., `https://api.example.com`; never `localhost` for remote cloud callers). |
 | `KhabarwaMcp:IntegrationApiKey` / `KhabarwaMcp__IntegrationApiKey` | Server-side Khabarwa `X-API-Key` secret for the dedicated active `BackOfficeUser`. |
-| `KhabarwaMcp:KeysFilePath` / `KhabarwaMcp__KeysFilePath` | Path to the JSON file storing hashed MCP caller keys (`KeyHash` only). |
-| `KhabarwaMcp__CallerKeys__...` | Environment overrides for inline `KhabarwaMcp:CallerKeys` entries (e.g., `KhabarwaMcp__CallerKeys__0__Id`, `...__Name`, `...__KeyHash`, `...__Enabled`, `...__AccessMode`). |
-| `KHABARWA_MCP_CALLER_KEY` | Plaintext MCP caller Bearer token passed to `--stdio` clients (or sent as `Authorization: Bearer <key>` over HTTP). |
+| `KhabarwaMcp:KeysFilePath` / `KhabarwaMcp__KeysFilePath` | *(Optional local/offline fallback)* Path to JSON file storing hashed MCP caller keys (`KeyHash` only). |
+| `KhabarwaMcp__CallerKeys__...` | *(Optional local/offline fallback)* Environment overrides for inline `KhabarwaMcp:CallerKeys` entries (e.g., `KhabarwaMcp__CallerKeys__0__Id`, `...__Name`, `...__KeyHash`, `...__Enabled`, `...__AccessMode`). |
+| `KHABARWA_MCP_CALLER_KEY` | Plaintext `khm_...` MCP caller Bearer token (created in `/admin/integration` **MCP Access Keys**, or fallback store) passed to `--stdio` clients or as `Authorization: Bearer <key>` over HTTP. |
 | Khabarwa API `X-API-Key` | Integration credential created in Khabarwa SuperAdmin `/admin/integration` for a dedicated active `BackOfficeUser`; assigned only to `KhabarwaMcp:IntegrationApiKey`. |
 
 ---
