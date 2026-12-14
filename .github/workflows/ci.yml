@@ -66,7 +66,7 @@ jobs:
           retention-days: 7
       - name: Publish combined API and WASM deployment through API project
         run: |
-          dotnet publish src/Khabarwa.Api -c Release --no-restore -o artifacts/deploy
+          dotnet publish src/Khabarwa.Api -c Release --no-restore -p:PublishKhabarwaUi=true -o artifacts/deploy
           test -s artifacts/deploy/Khabarwa.Api.dll
           test -s artifacts/deploy/wwwroot/index.html
           test -s artifacts/deploy/wwwroot/css/site.css
@@ -120,7 +120,7 @@ jobs:
           # Non-secret sentinels prove that an ignored local settings file is not published.
           Set-Content src/Khabarwa.Api/appsettings.Production.json '{"CIOnly":true}'
           Set-Content src/Khabarwa.UI/wwwroot/appsettings.Production.json '{"CIOnly":true}'
-          & $dotnet publish src/Khabarwa.Api/Khabarwa.Api.csproj -c Release -o artifacts/windows-deploy
+          & $dotnet publish src/Khabarwa.Api/Khabarwa.Api.csproj -c Release -p:PublishKhabarwaUi=true -o artifacts/windows-deploy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($file in @('Khabarwa.Api.dll','web.config','wwwroot/index.html','wwwroot/css/site.css','wwwroot/_framework/blazor.webassembly.js')) {
             if (!(Test-Path "artifacts/windows-deploy/$file" -PathType Leaf)) { throw "Missing published file: $file" }

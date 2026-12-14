@@ -8,13 +8,13 @@
     <ProjectReference Include="../Khabarwa.Application/Khabarwa.Application.csproj" />
     <ProjectReference Include="../Khabarwa.Infrastructure/Khabarwa.Infrastructure.csproj" />
   </ItemGroup>
-  <!-- A single API publish produces the complete same-origin deployment.
-       The frontend stays a standalone WASM project; no runtime reference is added. -->
+  <!-- Separate API and standalone WASM UI publish is the default.
+       Pass -p:PublishKhabarwaUi=true for a combined same-origin deployment; no runtime reference is added. -->
   <ItemGroup>
     <Content Update="appsettings.Development.json;appsettings.Production.json;appsettings.Production.local.json;appsettings.Local.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
   <Target Name="IncludePublishedKhabarwaUi" AfterTargets="ComputeFilesToPublish"
-          Condition="'$(DesignTimeBuild)' != 'true' and '$(PublishKhabarwaUi)' != 'false'">
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(PublishKhabarwaUi)' == 'true'">
     <PropertyGroup>
       <_UiProject>$(MSBuildProjectDirectory)/../Khabarwa.UI/Khabarwa.UI.csproj</_UiProject>
       <_UiPublishDir>$(MSBuildProjectDirectory)/obj/khabarwa-ui-publish/$(Configuration)</_UiPublishDir>
