@@ -4,14 +4,20 @@
 @using Khabarwa.Application.Contracts.Integration
 @using Khabarwa.Application.Contracts.Auth
 @using Khabarwa.Domain.Enums
+@using Microsoft.JSInterop
 @inject EditorialApiClient Api
+@inject HttpClient ApiHttp
+@inject IJSRuntime JS
 @inject ToastService Toasts
 @implements IDisposable
 
 <PageTitle>Integration | Khabarwa</PageTitle>
 <div class="flex flex-wrap items-center justify-between gap-3">
     <div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">External integrations</p><h1 class="mt-1 text-2xl font-bold">News integration</h1><p class="mt-1 text-sm text-slate-600">Manage ingestion credentials and monitor external submissions.</p></div>
-    <button disabled="@busy" @onclick="RefreshAsync" class="rounded-lg border bg-white px-4 py-2 text-sm">Refresh</button>
+    <div class="flex flex-wrap items-center gap-2">
+        <button type="button" disabled="@busy" @onclick="() => showingGuide = true" class="kw-secondary-button rounded-lg border px-4 py-2 text-sm">Usage guide</button>
+        <button disabled="@busy" @onclick="RefreshAsync" class="rounded-lg border bg-white px-4 py-2 text-sm">Refresh</button>
+    </div>
 </div>
 @if (error is not null) { <p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p> }
 <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -105,6 +111,50 @@
     <button @onclick="() => mcpSecret=null" class="mt-3 rounded bg-slate-900 px-4 py-2 text-sm text-white">I have saved the key</button>
 </UiDialog>
 <ConfirmDialog Open="@(revokeMcpId.HasValue)" OpenChanged="CloseRevokeMcp" Title="Revoke MCP access key" Message="This permanently disables the selected MCP caller key." ConfirmLabel="Confirm revoke" Busy="@busy" Confirm="RevokeMcpAsync"/>
+<UiDialog Open="@showingGuide" OpenChanged="CloseGuide" Title="API &amp; MCP usage guide" Drawer="true">
+    <div class="space-y-5 text-sm text-slate-700">
+        <section class="space-y-3">
+            <h3 class="text-sm font-semibold text-slate-900">1. Live Endpoints</h3>
+            <div>
+                <label for="guide-mcp-url" class="block text-xs font-medium text-slate-600">MCP Endpoint (POST)</label>
+                <div class="mt-1 flex items-center gap-2">
+                    <input id="guide-mcp-url" readonly value="@McpEndpointUrl" class="kw-auth-input min-w-0 flex-1 font-mono text-xs" />
+                    <button type="button" @onclick='() => CopyUrlAsync(McpEndpointUrl, "MCP URL")' class="kw-secondary-button shrink-0 rounded-lg border px-3 py-2 text-xs">Copy</button>
+                </div>
+            </div>
+            <div>
+                <label for="guide-rest-url" class="block text-xs font-medium text-slate-600">REST Integration API</label>
+                <div class="mt-1 flex items-center gap-2">
+                    <input id="guide-rest-url" readonly value="@IntegrationBaseUrl" class="kw-auth-input min-w-0 flex-1 font-mono text-xs" />
+                    <button type="button" @onclick='() => CopyUrlAsync(IntegrationBaseUrl, "Integration URL")' class="kw-secondary-button shrink-0 rounded-lg border px-3 py-2 text-xs">Copy</button>
+                </div>
+            </div>
+        </section>
+        <section class="space-y-2">
+            <h3 class="text-sm font-semibold text-slate-900">2. Quick Setup Steps</h3>
+            <ol class="list-decimal space-y-2 pl-5 text-xs leading-relaxed">
+                <li>Create at least one active <strong>API key</strong> (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">khb_...</code>) owned by an active <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">BackOfficeUser</code> (in-process <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">/mcp</code> automatically resolves the latest active DB API key for draft attribution).</li>
+                <li>Create an <strong>MCP Access Key</strong> (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">khm_...</code>) with <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Access Mode = Draft</code> and <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Enabled</code> checked (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Disabled</code> or <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Publish</code> keys return <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">403</code>; live publishing remains SuperAdmin-only).</li>
+                <li>Connect your MCP client (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">POST @McpEndpointUrl</code> with <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Authorization: Bearer &lt;khm_...&gt;</code> and <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Content-Type: application/json</code>, or an OAuth 2.1 proxy if using ChatGPT Developer Mode — never store secrets in prompts or code).</li>
+                <li>Test first with a <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">[TEST]</code> draft (verify <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">PendingApproval</code> &amp; replay idempotency) and one-time <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">[SCHEDULED TEST]</code> before recurring schedules.</li>
+            </ol>
+        </section>
+        <section class="space-y-2">
+            <h3 class="text-sm font-semibold text-slate-900">3. Allowed MCP Tools (5 Draft-Only)</h3>
+            <ul class="list-disc space-y-1.5 pl-5 text-xs leading-relaxed">
+                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_regions</code></li>
+                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_categories</code></li>
+                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">check_duplicate</code></li>
+                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">submit_news_draft</code> (requires Devanagari Hindi headline/body, active category/region, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">http/https</code> source URLs, and stable <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">idempotencyKey</code>)</li>
+                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_draft_status</code></li>
+            </ul>
+        </section>
+        <section class="space-y-2">
+            <h3 class="text-sm font-semibold text-slate-900">4. Sample JSON-RPC (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs text-slate-800">tools/list</code>)</h3>
+            <pre class="overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed text-slate-800">@SampleJsonRpc</pre>
+        </section>
+    </div>
+</UiDialog>
 @code {
     private readonly CancellationTokenSource stop=new();
     private IntegrationOverview? overview;
@@ -117,7 +167,10 @@
     private Guid? owner,revokeId,revokeMcpId;
     private string name="",staffSearch="",keySearch="",mcpKeySearch="",mcpName="";
     private string? error,dialogError,secret,mcpDialogError,mcpSecret;
-    private bool busy,creating,creatingMcp,mcpEnabled=true;
+    private bool busy,creating,creatingMcp,mcpEnabled=true,showingGuide;
+    private string McpEndpointUrl => ApiHttp.BaseAddress is not null ? new Uri(ApiHttp.BaseAddress, "mcp").ToString() : "/mcp";
+    private string IntegrationBaseUrl => ApiHttp.BaseAddress is not null ? new Uri(ApiHttp.BaseAddress, "api/v1/integration").ToString() : "/api/v1/integration";
+    private string SampleJsonRpc => $"POST {McpEndpointUrl}\nAuthorization: Bearer <YOUR_MCP_KEY>\nContent-Type: application/json\n\n{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{{}}}}";
     private McpKeyAccessMode mcpAccessMode=McpKeyAccessMode.Draft;
     private static readonly SelectChoice<McpKeyAccessMode>[] mcpAccessModeOptions =
     [
@@ -169,6 +222,19 @@
     private void CloseCreateMcp(bool open){if(!open&&!busy)creatingMcp=false;}
     private void CloseMcpSecret(bool open){if(!open)mcpSecret=null;}
     private void CloseRevokeMcp(bool open){if(!open&&!busy)revokeMcpId=null;}
+    private void CloseGuide(bool open){if(!open)showingGuide=false;}
+    private async Task CopyUrlAsync(string url, string label)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", stop.Token, url);
+            Toasts.Success($"{label} copied.");
+        }
+        catch (Exception ex) when (ex is JSException or OperationCanceledException or ObjectDisposedException)
+        {
+            Toasts.Error($"Could not copy {label}.");
+        }
+    }
     private async Task CreateMcpAsync()
     {
         if(busy)return;
