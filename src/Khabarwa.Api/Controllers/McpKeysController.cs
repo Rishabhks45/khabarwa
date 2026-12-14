@@ -1,5 +1,6 @@
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Services;
+using Khabarwa.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,6 +19,9 @@ public sealed class McpKeysController(IMcpKeyService mcpKeys) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CreateMcpKeyRequest request, CancellationToken ct)
     {
+        if (request.AccessMode is not McpKeyAccessMode mode || !Enum.IsDefined(mode))
+            return BadRequest(new ProblemDetails { Title = "Explicit access mode (Draft or Publish) is required." });
+
         var result = await mcpKeys.CreateAsync(request, ct);
         return result is null
             ? BadRequest(new ProblemDetails { Title = "Valid MCP key settings are required." })

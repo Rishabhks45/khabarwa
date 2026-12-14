@@ -96,6 +96,7 @@ public sealed class McpOAuthService(
 {
     private const string McpAudience = "khabarwa-mcp";
     private const string DraftScope = "mcp:draft";
+    private const string PublishScope = "mcp:publish";
     private const string AccessTokenType = "mcp_oauth";
     private const string RefreshTokenType = "mcp_oauth_refresh";
     private const int AccessTokenLifetimeSeconds = 3600;
@@ -157,7 +158,7 @@ public sealed class McpOAuthService(
             return new McpOAuthAuthorizePrepareResult(false, "State parameter exceeds maximum length.", null, null, null, null);
 
         if (!TryNormalizeScope(scope, out var normalizedScope))
-            return new McpOAuthAuthorizePrepareResult(false, "Requested scope is not permitted; only mcp:draft is supported.", null, null, null, null);
+            return new McpOAuthAuthorizePrepareResult(false, "Requested scope is not permitted; supported scopes are mcp:draft and mcp:publish.", null, null, null, null);
 
         var requestToken = IssueSignedRequestToken(
             trimmedClientId,
@@ -211,6 +212,10 @@ public sealed class McpOAuthService(
                 retryToken, payload.ClientId, payload.RedirectUri, payload.Scope);
         }
 
+        var effectiveScope = string.Equals(payload.Scope, PublishScope, StringComparison.Ordinal)
+            ? PublishScope
+            : DraftScope;
+
         if (Guid.TryParse(payload.ClientId, out var keyId))
         {
             var verify = await mcpKeys.VerifyByIdAsync(keyId, ct);
@@ -220,6 +225,16 @@ public sealed class McpOAuthService(
                     false, verify.StatusCode, verify.ErrorMessage ?? "MCP access key is not authorized.", null,
                     retryToken, payload.ClientId, payload.RedirectUri, payload.Scope);
             }
+
+            if (string.Equals(payload.Scope, PublishScope, StringComparison.Ordinal) &&
+                verify.AccessMode != McpKeyAccessMode.Publish)
+            {
+                return new McpOAuthAuthorizeSubmitResult(
+                    false, 403, "This MCP access key is Draft-only; mcp:publish scope is not permitted.", null,
+                    retryToken, payload.ClientId, payload.RedirectUri, payload.Scope);
+            }
+
+            effectiveScope = verify.AccessMode == McpKeyAccessMode.Publish ? PublishScope : DraftScope;
         }
 
         var code = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
@@ -229,7 +244,7 @@ public sealed class McpOAuthService(
                 payload.ClientId,
                 payload.RedirectUri,
                 payload.CodeChallenge,
-                payload.Scope,
+                effectiveScope,
                 now.AddSeconds(120)),
             now);
 
@@ -295,7 +310,8 @@ public sealed class McpOAuthService(
             if (!VerifyPkceS256(codeVerifier.Trim(), stored.CodeChallenge))
                 return OAuthError(400, "invalid_grant", "PKCE code_verifier check failed.");
 
-            return IssueTokenPair(verify.KeyId.Value, verify.KeyName ?? "", stored.ClientId, stored.Scope, now);
+            var tokenScope = verify.AccessMode == McpKeyAccessMode.Publish ? PublishScope : DraftScope;
+            return IssueTokenPair(verify.KeyId.Value, verify.KeyName ?? "", stored.ClientId, tokenScope, now);
         }
 
         if (string.Equals(normalizedGrant, "refresh_token", StringComparison.Ordinal))
@@ -327,11 +343,12 @@ public sealed class McpOAuthService(
                 return OAuthError(statusCode, error, keyVerify.ErrorMessage ?? "MCP caller key is no longer authorized.");
             }
 
+            var tokenScope = keyVerify.AccessMode == McpKeyAccessMode.Publish ? PublishScope : DraftScope;
             return IssueTokenPair(
                 keyVerify.KeyId.Value,
                 keyVerify.KeyName ?? "",
                 string.IsNullOrWhiteSpace(tokenClientId) ? effectiveClientId : tokenClientId,
-                DraftScope,
+                tokenScope,
                 now);
         }
 
@@ -579,12 +596,21 @@ public sealed class McpOAuthService(
             return true;
 
         var scopes = rawScope.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var hasPublish = false;
         foreach (var s in scopes)
         {
-            if (string.Equals(s, "mcp:publish", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(s, PublishScope, StringComparison.OrdinalIgnoreCase))
+            {
+                hasPublish = true;
+            }
+            else if (!string.Equals(s, DraftScope, StringComparison.OrdinalIgnoreCase) &&
+                     !string.Equals(s, "mcp", StringComparison.OrdinalIgnoreCase))
+            {
                 return false;
+            }
         }
 
+        normalizedScope = hasPublish ? PublishScope : DraftScope;
         return true;
     }
 

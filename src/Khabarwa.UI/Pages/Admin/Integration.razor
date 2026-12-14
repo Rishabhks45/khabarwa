@@ -73,7 +73,7 @@
         }
         @if (!busy && mcpKeys.Count==0) { <tr><td colspan="7" class="p-6 text-center text-slate-500">No MCP access keys issued.</td></tr> }
     </tbody></table></div>
-    <p class="mt-3 text-xs text-slate-500">The MCP server enforces draft-only access; keys set to Publish or Disabled are rejected at verification time.</p>
+    <p class="mt-3 text-xs text-slate-500">Access permissions are enforced dynamically on every call: Draft keys queue and update PendingApproval drafts, Publish keys add cross-verification and publish/reject tools, and Disabled or revoked keys are rejected.</p>
 </section>
 <section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
     <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold">Ingestion logs</h2><CustomSelect TValue="int?" Label="HTTP status filter" @bind-Value="status" @bind-Value:after="FilterAsync" Options="@(new[]{200,201,400,403,409,500}.Select(x=>new SelectChoice<int?>(x,x.ToString())))" Placeholder="All status codes" Disabled="@busy" Class="min-w-44" /></div>
@@ -111,7 +111,29 @@
     <ChildContent>
         <label class="block text-sm">Key name<input @bind="mcpName" maxlength="120" class="kw-auth-input mt-1" /></label>
         <label class="mt-3 block text-sm">Validity (days)<input type="number" min="1" max="365" @bind="mcpDays" class="kw-auth-input mt-1" /></label>
-        <label class="mt-3 block text-sm">Access mode<CustomSelect TValue="McpKeyAccessMode" Label="MCP access mode" @bind-Value="mcpAccessMode" Options="@mcpAccessModeOptions" AllowClear="false" ShowSearch="false" Class="mt-1" /></label>
+        <fieldset class="mt-3 space-y-2">
+            <legend class="block text-sm font-medium">Access permission</legend>
+            <button type="button"
+                    aria-pressed="@(mcpAccessMode == McpKeyAccessMode.Draft)"
+                    @onclick="() => mcpAccessMode = McpKeyAccessMode.Draft"
+                    class="@($"w-full rounded-lg border p-3 text-left transition {(mcpAccessMode == McpKeyAccessMode.Draft ? "border-red-700 bg-red-50" : "border-slate-200 bg-white hover:border-slate-300")}")">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-sm font-semibold text-slate-900">Draft — Queue Only</span>
+                    <span class="text-xs font-medium text-red-700">@(mcpAccessMode == McpKeyAccessMode.Draft ? "Selected" : "Select")</span>
+                </div>
+                <p class="mt-1 text-xs leading-relaxed text-slate-600">ChatGPT / Ingestion: creates &amp; updates <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">PendingApproval</code> drafts with optional images; cannot approve or publish.</p>
+            </button>
+            <button type="button"
+                    aria-pressed="@(mcpAccessMode == McpKeyAccessMode.Publish)"
+                    @onclick="() => mcpAccessMode = McpKeyAccessMode.Publish"
+                    class="@($"w-full rounded-lg border p-3 text-left transition {(mcpAccessMode == McpKeyAccessMode.Publish ? "border-red-700 bg-red-50" : "border-slate-200 bg-white hover:border-slate-300")}")">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-sm font-semibold text-slate-900">Publish — Cross-Verify &amp; Publish</span>
+                    <span class="text-xs font-medium text-red-700">@(mcpAccessMode == McpKeyAccessMode.Publish ? "Selected" : "Select")</span>
+                </div>
+                <p class="mt-1 text-xs leading-relaxed text-slate-600">Gemini / Editorial: reads queue, cross-verifies sources, publishes approved stories or rejects drafts.</p>
+            </button>
+        </fieldset>
         <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="mcpEnabled" /> Enabled</label>
         @if(mcpDialogError is not null) { <p role="alert" class="mt-2 text-sm text-red-700">@mcpDialogError</p> }
     </ChildContent>
@@ -161,10 +183,10 @@
             </div>
         </section>
         <section class="space-y-2">
-            <h3 class="text-sm font-semibold text-slate-900">2. Quick Setup Steps</h3>
+            <h3 class="text-sm font-semibold text-slate-900">2. Maker–Checker Setup Steps</h3>
             <ol class="list-decimal space-y-2 pl-5 text-xs leading-relaxed">
                 <li>Create at least one active <strong>API key</strong> (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">khb_...</code>) owned by an active <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">BackOfficeUser</code> (in-process <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">/mcp</code> automatically resolves the latest active DB API key for draft attribution).</li>
-                <li>Create an <strong>MCP Access Key</strong> (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">khm_...</code>) with <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Access Mode = Draft</code> and <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Enabled</code> checked (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Disabled</code> or <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Publish</code> keys return <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">403</code>; live publishing remains SuperAdmin-only).</li>
+                <li>Create separate <strong>MCP Access Keys</strong> (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">khm_...</code>): choose <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Draft</code> for ChatGPT / ingestion and <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Publish</code> for Gemini / editorial review, with <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Enabled</code> checked (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Disabled</code> or revoked keys return <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">403</code>/<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">401</code>).</li>
                 <li>Connect your MCP client (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">POST @McpEndpointUrl</code> with <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Authorization: Bearer &lt;khm_...&gt;</code> and <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Content-Type: application/json</code>, or built-in OAuth 2.1 for Gemini Web / ChatGPT Developer Mode — never store secrets in prompts or code).</li>
                 <li>Test first with a <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">[TEST]</code> draft (verify <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">PendingApproval</code> &amp; replay idempotency) and one-time <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">[SCHEDULED TEST]</code> before recurring schedules.</li>
             </ol>
@@ -176,17 +198,26 @@
                 <li><strong>Client ID:</strong> <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">&lt;MCP Key ID&gt;</code> (copy from the MCP Access Keys table or creation modal)</li>
                 <li><strong>Client secret:</strong> <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">&lt;khm_... Key&gt;</code></li>
             </ul>
-            <p class="text-xs leading-relaxed text-slate-600">Clicking <strong>Next</strong> opens the Khabarwa SuperAdmin consent screen (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Draft</code>-only scope, dynamically enforced on every call).</p>
+            <p class="text-xs leading-relaxed text-slate-600">Clicking <strong>Next</strong> opens the Khabarwa SuperAdmin consent screen; live <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Draft</code> / <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Publish</code> / <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Disabled</code> permissions are enforced on every <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">/mcp</code> call.</p>
         </section>
         <section class="space-y-2">
-            <h3 class="text-sm font-semibold text-slate-900">4. Allowed MCP Tools (5 Draft-Only)</h3>
-            <ul class="list-disc space-y-1.5 pl-5 text-xs leading-relaxed">
-                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_regions</code></li>
-                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_categories</code></li>
-                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">check_duplicate</code></li>
-                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">submit_news_draft</code> (requires Devanagari Hindi headline/body, active category/region, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">http/https</code> source URLs, and stable <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">idempotencyKey</code>)</li>
-                <li><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_draft_status</code></li>
-            </ul>
+            <h3 class="text-sm font-semibold text-slate-900">4. Maker–Checker MCP Tools</h3>
+            <div class="space-y-2 text-xs leading-relaxed">
+                <div>
+                    <p class="font-semibold text-slate-900"><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Draft</code> key (ChatGPT / Ingestion — queues <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">PendingApproval</code>):</p>
+                    <ul class="mt-1 list-disc space-y-1 pl-5">
+                        <li>Lookups: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_regions</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">resolve_region</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_categories</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">check_duplicate</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">search_recent_articles</code></li>
+                        <li>Media: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">search_media</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">upload_media</code></li>
+                        <li>Drafts: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">submit_news_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">update_news_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_my_drafts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_draft_status</code> (requires Devanagari Hindi headline/body, active category/region, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">http/https</code> source URLs, and stable <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">idempotencyKey</code>)</li>
+                    </ul>
+                </div>
+                <div>
+                    <p class="font-semibold text-slate-900"><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Publish</code> key (Gemini / Editorial — adds review &amp; publishing):</p>
+                    <ul class="mt-1 list-disc space-y-1 pl-5">
+                        <li>Includes all <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Draft</code> lookups/tools plus <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_pending_drafts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_draft_detail</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">publish_verified_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">reject_draft</code></li>
+                    </ul>
+                </div>
+            </div>
         </section>
         <section class="space-y-2">
             <h3 class="text-sm font-semibold text-slate-900">5. Sample JSON-RPC (<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs text-slate-800">tools/list</code>)</h3>
@@ -210,7 +241,7 @@
     private string McpEndpointUrl => ApiHttp.BaseAddress is not null ? new Uri(ApiHttp.BaseAddress, "mcp").ToString() : "/mcp";
     private string IntegrationBaseUrl => ApiHttp.BaseAddress is not null ? new Uri(ApiHttp.BaseAddress, "api/v1/integration").ToString() : "/api/v1/integration";
     private string SampleJsonRpc => $"POST {McpEndpointUrl}\nAuthorization: Bearer <YOUR_MCP_KEY>\nContent-Type: application/json\n\n{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{{}}}}";
-    private McpKeyAccessMode mcpAccessMode=McpKeyAccessMode.Draft;
+    private McpKeyAccessMode? mcpAccessMode;
     private static readonly SelectChoice<McpKeyAccessMode>[] mcpAccessModeOptions =
     [
         new(McpKeyAccessMode.Draft, "Draft"),
@@ -257,7 +288,7 @@
         catch(Exception ex) when(Expected(ex)){error="Could not revoke key.";revokeId=null;}
         finally {busy=false;}
     }
-    private void OpenCreateMcp(){creatingMcp=true;mcpName="";mcpDays=90;mcpAccessMode=McpKeyAccessMode.Draft;mcpEnabled=true;mcpDialogError=null;}
+    private void OpenCreateMcp(){creatingMcp=true;mcpName="";mcpDays=90;mcpAccessMode=null;mcpEnabled=true;mcpDialogError=null;}
     private void CloseCreateMcp(bool open){if(!open&&!busy)creatingMcp=false;}
     private void CloseMcpSecret(bool open){if(!open){mcpSecret=null;mcpCreatedId=null;}}
     private void CloseRevokeMcp(bool open){if(!open&&!busy)revokeMcpId=null;}
@@ -278,8 +309,9 @@
     {
         if(busy)return;
         if(string.IsNullOrWhiteSpace(mcpName)||mcpName.Trim().Length>120||mcpDays is <1 or >365){mcpDialogError="Name and valid duration (1-365 days) are required.";return;}
+        if(mcpAccessMode is not McpKeyAccessMode selectedMode){mcpDialogError="Select access permission (Draft or Publish).";return;}
         busy=true;mcpDialogError=null;
-        try { var result=await Api.CreateMcpKeyAsync(new(mcpName.Trim(),mcpDays,mcpEnabled,mcpAccessMode),stop.Token);creatingMcp=false;mcpCreatedId=result.Key.Id;mcpSecret=result.Secret;Toasts.Success("MCP access key created.");await RefreshAsync(); }
+        try { var result=await Api.CreateMcpKeyAsync(new CreateMcpKeyRequest(mcpName.Trim(),mcpDays,mcpEnabled,selectedMode),stop.Token);creatingMcp=false;mcpCreatedId=result.Key.Id;mcpSecret=result.Secret;Toasts.Success("MCP access key created.");await RefreshAsync(); }
         catch(Exception ex) when(Expected(ex)){mcpDialogError="Could not generate MCP access key.";}
         finally {busy=false;}
     }

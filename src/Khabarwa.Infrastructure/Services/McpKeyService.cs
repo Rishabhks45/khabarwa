@@ -27,7 +27,8 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
     public async Task<CreatedMcpKey?> CreateAsync(CreateMcpKeyRequest request, CancellationToken ct)
     {
         var trimmedName = request.Name?.Trim();
-        if (string.IsNullOrWhiteSpace(trimmedName) || trimmedName.Length > 120 || request.ValidDays is < 1 or > 365 || !Enum.IsDefined(request.AccessMode))
+        if (string.IsNullOrWhiteSpace(trimmedName) || trimmedName.Length > 120 || request.ValidDays is < 1 or > 365 ||
+            request.AccessMode is not McpKeyAccessMode accessMode || !Enum.IsDefined(accessMode))
             return null;
 
         var secret = "khm_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
@@ -38,7 +39,7 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
             KeyHash = Hash(secret),
             Prefix = secret[..12],
             IsEnabled = request.IsEnabled,
-            AccessMode = request.AccessMode,
+            AccessMode = accessMode,
             CreatedAt = now,
             ExpiresAt = now.AddDays(request.ValidDays)
         };
@@ -118,8 +119,8 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
         if (!key.IsEnabled)
             return new VerifyMcpCallerResponse(false, 403, "MCP caller key is disabled.");
 
-        if (key.AccessMode != McpKeyAccessMode.Draft)
-            return new VerifyMcpCallerResponse(false, 403, "This MCP server is draft-only; publish access is disabled.");
+        if (!Enum.IsDefined(key.AccessMode))
+            return new VerifyMcpCallerResponse(false, 403, "Invalid MCP caller key access mode.");
 
         return new VerifyMcpCallerResponse(true, 200, null, key.Id, key.Name, key.AccessMode);
     }

@@ -39,7 +39,7 @@ public sealed class McpOAuthController(IMcpOAuthService oauth) : ControllerBase
             resource = $"{origin}/mcp",
             authorization_servers = new[] { origin },
             bearer_methods_supported = new[] { "header" },
-            scopes_supported = new[] { "mcp:draft" }
+            scopes_supported = new[] { "mcp:draft", "mcp:publish" }
         });
     }
 
@@ -57,7 +57,7 @@ public sealed class McpOAuthController(IMcpOAuthService oauth) : ControllerBase
             grant_types_supported = new[] { "authorization_code", "refresh_token" },
             code_challenge_methods_supported = new[] { "S256" },
             token_endpoint_auth_methods_supported = new[] { "client_secret_post", "client_secret_basic" },
-            scopes_supported = new[] { "mcp:draft" }
+            scopes_supported = new[] { "mcp:draft", "mcp:publish" }
         });
     }
 
@@ -256,6 +256,9 @@ public sealed class McpOAuthController(IMcpOAuthService oauth) : ControllerBase
         var encodedClient = WebUtility.HtmlEncode(clientId);
         var encodedHost = WebUtility.HtmlEncode(redirectHost);
         var encodedScope = WebUtility.HtmlEncode(scope);
+        var scopeDesc = string.Equals(scope, "mcp:publish", StringComparison.Ordinal)
+            ? $"{encodedScope} (cross-verify &amp; publish enabled)"
+            : $"{encodedScope} (draft-only; live publish disabled)";
         var errorBlock = string.IsNullOrWhiteSpace(errorMessage)
             ? ""
             : $"<div class=\"err\" role=\"alert\">{WebUtility.HtmlEncode(errorMessage)}</div>";
@@ -285,11 +288,11 @@ public sealed class McpOAuthController(IMcpOAuthService oauth) : ControllerBase
 <body>
   <main class="card">
     <h1>Authorize Khabarwa MCP</h1>
-    <p>Sign in with your Khabarwa SuperAdmin account to grant draft-only MCP access.</p>
+    <p>Sign in with your Khabarwa SuperAdmin account to grant MCP access.</p>
     <div class="meta">
       <div><strong>Client ID:</strong> {{encodedClient}}</div>
       <div><strong>Redirect host:</strong> {{encodedHost}}</div>
-      <div><strong>Scope:</strong> {{encodedScope}} (draft-only; live publish disabled)</div>
+      <div><strong>Scope:</strong> {{scopeDesc}}</div>
     </div>
     {{errorBlock}}
     <form method="post" action="/oauth/authorize" autocomplete="off">

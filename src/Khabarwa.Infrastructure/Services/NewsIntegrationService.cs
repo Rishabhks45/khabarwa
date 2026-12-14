@@ -25,8 +25,10 @@ public sealed class NewsIntegrationService(AppDbContext db, NewsArticleService a
         IngestNewsRequest request, CancellationToken ct)
     {
         if (idempotencyKey.Length is < 1 or > 128 || !Regex.IsMatch(idempotencyKey, "^[a-zA-Z0-9._:-]+$") ||
-            request.Article is null || request.Article.Version != 0 || request.Article.FeaturedMediaId is not null ||
+            request.Article is null || request.Article.Version != 0 ||
             request.Article.Sources is not { Count: > 0 }) return (IngestionResult.Invalid, null);
+        if (request.Article.FeaturedMediaId is Guid mediaId && !await db.MediaFiles.AnyAsync(x => x.Id == mediaId, ct))
+            return (IngestionResult.Invalid, null);
         var now = clock.GetUtcNow();
         if (!await (from k in db.IntegrationApiKeys join u in db.Users on k.OwnerId equals u.Id
                     where k.Id == identity.KeyId && k.OwnerId == identity.OwnerId && k.RevokedAt == null && k.ExpiresAt > now

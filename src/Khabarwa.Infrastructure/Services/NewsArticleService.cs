@@ -96,10 +96,11 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
                 return (ArticleResult.Invalid, null);
         }
 
-        if (request.FeaturedMediaId is Guid mediaId && !await db.MediaFiles.AnyAsync(x => x.Id == mediaId && (isAdmin || x.OwnerId == actorId), ct))
+        var allowAnyMedia = isAdmin || receipt is not null;
+        if (request.FeaturedMediaId is Guid mediaId && !await db.MediaFiles.AnyAsync(x => x.Id == mediaId && (allowAnyMedia || x.OwnerId == actorId), ct))
             return (ArticleResult.Invalid, null);
 
-        if (receipt is not null && (sources.Count == 0 || request.FeaturedMediaId is not null))
+        if (receipt is not null && sources.Count == 0)
             return (ArticleResult.Invalid, null);
 
         var now = clock.GetUtcNow();

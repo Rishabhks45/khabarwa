@@ -7,6 +7,8 @@ namespace Khabarwa.Mcp.Clients;
 
 public sealed class HttpMcpGateway(KhabarwaIntegrationClient client) : IMcpGateway
 {
+    private const string HostedOnlyMessage = "Use the hosted /mcp endpoint for full Maker–Checker, media, and publish tools.";
+
     public async Task<VerifyMcpCallerResponse> VerifyCallerAsync(string rawSecret, CancellationToken ct) =>
         Unwrap(await client.VerifyMcpCallerAsync(rawSecret, ct), "Failed to verify MCP caller key.");
 
@@ -40,6 +42,65 @@ public sealed class HttpMcpGateway(KhabarwaIntegrationClient client) : IMcpGatew
 
         return Unwrap(result, "Failed to fetch draft status.");
     }
+
+    public Task<IReadOnlyList<ResolvedRegionMatch>> ResolveRegionAsync(string query, int limit, CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<IReadOnlyList<McpMediaSummary>> SearchMediaAsync(string? query, int limit, CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<McpMediaSummary> UploadMediaAsync(UploadMcpMediaRequest request, CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public async Task<McpDraftStatusResult?> GetDraftDetailStatusAsync(Guid articleId, CancellationToken ct)
+    {
+        var status = await GetDraftStatusAsync(articleId, ct);
+        return status is null
+            ? null
+            : new McpDraftStatusResult(status.NewsId, status.Status, status.Slug, status.Version, status.PublicUrl, null, null);
+    }
+
+    public Task<IReadOnlyList<McpDraftSummary>> ListMyDraftsAsync(string? status, int limit, CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<IngestedNews> UpdateDraftAsync(Guid articleId, SaveArticleRequest article, CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<IReadOnlyList<McpRecentArticleSummary>> SearchRecentArticlesAsync(
+        string? query,
+        Guid? districtId,
+        Guid? categoryId,
+        int hours,
+        int limit,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<IReadOnlyList<McpDraftSummary>> ListPendingDraftsAsync(
+        Guid? districtId,
+        Guid? categoryId,
+        int limit,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<McpDraftDetail?> GetPendingDraftDetailAsync(Guid articleId, CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<McpWorkflowActionResult> PublishVerifiedDraftAsync(
+        McpCallerContext caller,
+        Guid articleId,
+        int version,
+        string verificationNote,
+        Guid? featuredMediaId,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<McpWorkflowActionResult> RejectDraftAsync(
+        McpCallerContext caller,
+        Guid articleId,
+        int version,
+        string reason,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
 
     private static T Unwrap<T>(ApiCallResult<T> result, string fallbackError)
     {

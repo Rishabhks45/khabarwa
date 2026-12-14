@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Unicode;
 using Khabarwa.Application.Mcp;
 using Khabarwa.Application.Services;
+using Khabarwa.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -66,7 +67,8 @@ public sealed class McpController(
             }
 
             using var doc = await JsonDocument.ParseAsync(Request.Body, cancellationToken: ct);
-            var response = await processor.ProcessPayloadAsync(doc.RootElement, ct);
+            var caller = new McpCallerContext(auth.KeyId, auth.KeyName, auth.AccessMode ?? McpKeyAccessMode.Draft);
+            var response = await processor.ProcessPayloadAsync(doc.RootElement, caller, ct);
             if (response is null)
                 return Accepted();
 
