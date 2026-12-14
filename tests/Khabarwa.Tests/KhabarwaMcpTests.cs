@@ -11,6 +11,7 @@ using Khabarwa.Application.Contracts.Auth;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Services;
 using Khabarwa.Domain.Enums;
 using Khabarwa.Infrastructure.Auth;
 using Khabarwa.Infrastructure.Data;
@@ -607,6 +608,145 @@ public sealed class KhabarwaMcpTests
     }
 
     [Fact]
+    public async Task Api_inprocess_mcp_enforces_auth_draft_only_tools_and_idempotent_submission()
+    {
+        var fakeBackend = new InMemoryInProcessMcpServices(TestIntegrationApiKey);
+        fakeBackend.AddCallerKey(TestCallerSecret, isEnabled: true, McpKeyAccessMode.Draft);
+        fakeBackend.AddCallerKey(DisabledCallerSecret, isEnabled: false, McpKeyAccessMode.Draft);
+        fakeBackend.AddCallerKey(PublishCallerSecret, isEnabled: true, McpKeyAccessMode.Publish);
+
+        await using var apiApp = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureAppConfiguration(c => c.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["KhabarwaMcp:IntegrationApiKey"] = TestIntegrationApiKey
+            }));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IMcpKeyService>();
+                services.RemoveAll<IIntegrationKeyService>();
+                services.RemoveAll<IMasterDataService>();
+                services.RemoveAll<INewsIntegrationService>();
+                services.AddSingleton<IMcpKeyService>(fakeBackend);
+                services.AddSingleton<IIntegrationKeyService>(fakeBackend);
+                services.AddSingleton<IMasterDataService>(fakeBackend);
+                services.AddSingleton<INewsIntegrationService>(fakeBackend);
+            });
+        });
+
+        using var client = apiApp.CreateClient();
+
+        // 1. Unauthenticated POST /mcp -> 401 with WWW-Authenticate: Bearer
+        using (var unauth = await PostJsonRpcAsync(client, bearerToken: null, "tools/list", new { }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+            Assert.Contains("Bearer", unauth.Headers.WwwAuthenticate.Select(h => h.Scheme));
+        }
+
+        // 2. Disabled and Publish MCP keys -> 403
+        using (var disabledResp = await PostJsonRpcAsync(client, DisabledCallerSecret, "ping", new { }))
+            Assert.Equal(HttpStatusCode.Forbidden, disabledResp.StatusCode);
+
+        using (var publishResp = await PostJsonRpcAsync(client, PublishCallerSecret, "ping", new { }))
+            Assert.Equal(HttpStatusCode.Forbidden, publishResp.StatusCode);
+
+        // 3. Valid Draft key -> tools/list exposes ONLY the 5 draft tools
+        using (var listResp = await PostJsonRpcAsync(client, TestCallerSecret, "tools/list", new { }))
+        {
+            Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+            using var listDoc = await ReadJsonAsync(listResp);
+            var toolNames = listDoc.RootElement
+                .GetProperty("result")
+                .GetProperty("tools")
+                .EnumerateArray()
+                .Select(t => t.GetProperty("name").GetString()!)
+                .OrderBy(n => n, StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.Equal(
+                ["check_duplicate", "get_draft_status", "list_categories", "list_regions", "submit_news_draft"],
+                toolNames);
+        }
+
+        // 4. Calling publish is rejected cleanly
+        using (var publishToolResp = await CallToolAsync(client, TestCallerSecret, "publish", new { id = Guid.NewGuid() }))
+        {
+            Assert.Equal(HttpStatusCode.OK, publishToolResp.StatusCode);
+            using var errDoc = await ReadJsonAsync(publishToolResp);
+            var err = errDoc.RootElement.GetProperty("error");
+            Assert.Equal(-32602, err.GetProperty("code").GetInt32());
+            Assert.Contains("Unknown tool", err.GetProperty("message").GetString(), StringComparison.Ordinal);
+        }
+
+        // 5. submit_news_draft returns PendingApproval + replayed: false, and retry returns replayed: true
+        var args = new
+        {
+            idempotencyKey = "api-inprocess-bihar-01",
+            article = new
+            {
+                title = "पटना में इन-प्रोसेस एमसीपी ड्राफ्ट परीक्षण",
+                slug = "patna-inprocess-mcp-draft-test",
+                summary = "पटना में इन-प्रोसेस एमसीपी एकीकरण का संक्षिप्त सारांश।",
+                content = "बिहार की राजधानी पटना में सीधे एपीआई होस्ट से ड्राफ्ट जमा करने का परीक्षण।",
+                categoryId = fakeBackend.Category.Id,
+                districtId = fakeBackend.District.Id,
+                seoTitle = "पटना एमसीपी परीक्षण",
+                seoDescription = "पटना इन-प्रोसेस एमसीपी परीक्षण विवरण।",
+                socialCaption = "पटना एमसीपी समाचार।",
+                isBreakingNews = false,
+                isFeatured = false,
+                sources = new[] { new { name = "Official Portal", url = "https://example.test/inprocess-mcp" } }
+            }
+        };
+
+        Guid articleId;
+        using (var submitResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", args))
+        {
+            var structured = AssertToolSuccess(submitResp);
+            articleId = structured.GetProperty("articleId").GetGuid();
+            Assert.NotEqual(Guid.Empty, articleId);
+            Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+            Assert.False(structured.GetProperty("replayed").GetBoolean());
+        }
+
+        using (var replayResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", args))
+        {
+            var structured = AssertToolSuccess(replayResp);
+            Assert.Equal(articleId, structured.GetProperty("articleId").GetGuid());
+            Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+            Assert.True(structured.GetProperty("replayed").GetBoolean());
+        }
+
+        // 6. Changed payload with same idempotencyKey -> 409 conflict
+        var changedArgs = new
+        {
+            idempotencyKey = "api-inprocess-bihar-01",
+            article = new
+            {
+                title = "पटना में इन-प्रोसेस एमसीपी ड्राफ्ट परीक्षण",
+                slug = "patna-inprocess-mcp-draft-test",
+                summary = "पटना में इन-प्रोसेस एमसीपी एकीकरण का संक्षिप्त सारांश।",
+                content = "बदला हुआ हिंदी समाचार पाठ जो आईडेम्पोटेंसी टकराव दर्शाता है।",
+                categoryId = fakeBackend.Category.Id,
+                districtId = fakeBackend.District.Id,
+                seoTitle = "पटना एमसीपी परीक्षण",
+                seoDescription = "पटना इन-प्रोसेस एमसीपी परीक्षण विवरण।",
+                socialCaption = "पटना एमसीपी समाचार।",
+                isBreakingNews = false,
+                isFeatured = false,
+                sources = new[] { new { name = "Official Portal", url = "https://example.test/inprocess-mcp" } }
+            }
+        };
+
+        using (var conflictResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", changedArgs))
+        {
+            var errText = AssertToolError(conflictResp);
+            Assert.Contains("idempotency key reused with different data", errText, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
     [Trait("Category", "PostgreSql")]
     public async Task End_to_end_with_real_postgres_and_khabarwa_api_enforces_dynamic_db_keys_draft_only_idempotency_and_validation()
     {
@@ -619,7 +759,8 @@ public sealed class KhabarwaMcpTests
             ["Jwt:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
             ["BootstrapAdmin:Email"] = "admin@example.test",
             ["BootstrapAdmin:DisplayName"] = "Administrator",
-            ["BootstrapAdmin:Password"] = "Admin-password-123!"
+            ["BootstrapAdmin:Password"] = "Admin-password-123!",
+            ["KhabarwaMcp:IntegrationApiKey"] = string.Empty
         };
 
         await using var apiApp = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -650,6 +791,7 @@ public sealed class KhabarwaMcpTests
                 new CreateIntegrationKeyRequest("Khabarwa MCP", staff.Id));
             Assert.Equal(HttpStatusCode.Created, keyResponse.StatusCode);
             var integrationKey = Assert.IsType<CreatedIntegrationKey>(await keyResponse.Content.ReadFromJsonAsync<CreatedIntegrationKey>());
+            scope.ServiceProvider.GetRequiredService<IConfiguration>()["KhabarwaMcp:IntegrationApiKey"] = integrationKey.Secret;
 
             // Create dynamic DB-backed MCP access key via SuperAdmin endpoint (no local CallerKeys configured)
             var mcpKeyCreateResp = await adminClient.PostAsJsonAsync("/api/v1/admin/integration/mcp-keys",
@@ -678,14 +820,22 @@ public sealed class KhabarwaMcpTests
             });
 
             using var mcpClient = mcpApp.CreateClient();
+            using var apiDirectMcpClient = apiApp.CreateClient();
 
-            // 1. Unauthenticated /mcp rejected
+            // 1. Unauthenticated /mcp rejected on both Khabarwa.Mcp and Khabarwa.Api
             using (var unauth = await PostJsonRpcAsync(mcpClient, bearerToken: null, "tools/list", new { }))
                 Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+            using (var apiUnauth = await PostJsonRpcAsync(apiDirectMcpClient, bearerToken: null, "tools/list", new { }))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, apiUnauth.StatusCode);
+                Assert.Contains("Bearer", apiUnauth.Headers.WwwAuthenticate.Select(h => h.Scheme));
+            }
 
-            // 2. Dynamic DB access control toggles without restarting Khabarwa.Mcp
+            // 2. Dynamic DB access control toggles without restarting Khabarwa.Mcp or Khabarwa.Api
             using (var initialPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
                 Assert.Equal(HttpStatusCode.OK, initialPing.StatusCode);
+            using (var apiInitialPing = await PostJsonRpcAsync(apiDirectMcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.OK, apiInitialPing.StatusCode);
 
             // Disable -> 403
             var disableResp = await adminClient.PutAsJsonAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/access",
@@ -693,6 +843,8 @@ public sealed class KhabarwaMcpTests
             disableResp.EnsureSuccessStatusCode();
             using (var disabledPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
                 Assert.Equal(HttpStatusCode.Forbidden, disabledPing.StatusCode);
+            using (var apiDisabledPing = await PostJsonRpcAsync(apiDirectMcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.Forbidden, apiDisabledPing.StatusCode);
 
             // Switch to Publish -> 403
             var publishModeResp = await adminClient.PutAsJsonAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/access",
@@ -700,6 +852,8 @@ public sealed class KhabarwaMcpTests
             publishModeResp.EnsureSuccessStatusCode();
             using (var publishPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
                 Assert.Equal(HttpStatusCode.Forbidden, publishPing.StatusCode);
+            using (var apiPublishPing = await PostJsonRpcAsync(apiDirectMcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.Forbidden, apiPublishPing.StatusCode);
 
             // Restore Enabled + Draft -> 200
             var restoreResp = await adminClient.PutAsJsonAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/access",
@@ -707,6 +861,8 @@ public sealed class KhabarwaMcpTests
             restoreResp.EnsureSuccessStatusCode();
             using (var restoredPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
                 Assert.Equal(HttpStatusCode.OK, restoredPing.StatusCode);
+            using (var apiRestoredPing = await PostJsonRpcAsync(apiDirectMcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.OK, apiRestoredPing.StatusCode);
 
             // 3. Bihar lookup (State -> Divisions -> Districts) and categories
             Guid biharId;
@@ -875,11 +1031,55 @@ public sealed class KhabarwaMcpTests
 
             Assert.Equal(1, await db.NewsArticles.CountAsync());
 
-            // 10. Revoke MCP key -> 401 Unauthorized
+            // 10. Verify Khabarwa.Api direct POST /mcp creates PendingApproval draft, replays idempotently, and stays off public feed
+            const string apiDirectIdemKey = "pg-e2e-api-direct-bihar-02";
+            const string apiDirectSlug = "patna-api-direct-mcp-e2e";
+            object apiDirectArgs = new
+            {
+                idempotencyKey = apiDirectIdemKey,
+                article = new
+                {
+                    title = "पटना में एपीआई होस्ट से सीधा एमसीपी परीक्षण",
+                    slug = apiDirectSlug,
+                    summary = "एपीआई होस्ट के इन-प्रोसेस एमसीपी से ड्राफ्ट जमा करने का परीक्षण।",
+                    content = "बिहार की राजधानी पटना में सीधे एपीआई होस्ट पर एमसीपी के माध्यम से समाचार ड्राफ्ट जमा किया गया।",
+                    categoryId,
+                    districtId = patnaDistrictId,
+                    seoTitle = "पटना सीधा एमसीपी",
+                    seoDescription = "पटना में सीधा इन-प्रोसेस एमसीपी परीक्षण।",
+                    socialCaption = "पटना समाचार परीक्षण।",
+                    isBreakingNews = false,
+                    isFeatured = false,
+                    sources = new[] { new { name = "Official Bulletin", url = "https://example.test/pg-e2e-api-direct" } }
+                }
+            };
+
+            Guid apiDirectArticleId;
+            using (var apiSubmitResp = await CallToolAsync(apiDirectMcpClient, mcpCallerRawKey, "submit_news_draft", apiDirectArgs))
+            {
+                var structured = AssertToolSuccess(apiSubmitResp);
+                apiDirectArticleId = structured.GetProperty("articleId").GetGuid();
+                Assert.Equal("PendingApproval", structured.GetProperty("status").GetString());
+                Assert.False(structured.GetProperty("replayed").GetBoolean());
+            }
+
+            using (var apiReplayResp = await CallToolAsync(apiDirectMcpClient, mcpCallerRawKey, "submit_news_draft", apiDirectArgs))
+            {
+                var structured = AssertToolSuccess(apiReplayResp);
+                Assert.Equal(apiDirectArticleId, structured.GetProperty("articleId").GetGuid());
+                Assert.True(structured.GetProperty("replayed").GetBoolean());
+            }
+
+            Assert.Equal(HttpStatusCode.NotFound, (await publicClient.GetAsync($"/api/v1/news/{apiDirectSlug}")).StatusCode);
+            Assert.Equal(2, await db.NewsArticles.CountAsync());
+
+            // 11. Revoke MCP key -> 401 Unauthorized on both Khabarwa.Mcp and Khabarwa.Api
             var revokeResp = await adminClient.PostAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/revoke", null);
             Assert.Equal(HttpStatusCode.NoContent, revokeResp.StatusCode);
             using (var revokedPing = await PostJsonRpcAsync(mcpClient, mcpCallerRawKey, "ping", new { }))
                 Assert.Equal(HttpStatusCode.Unauthorized, revokedPing.StatusCode);
+            using (var apiRevokedPing = await PostJsonRpcAsync(apiDirectMcpClient, mcpCallerRawKey, "ping", new { }))
+                Assert.Equal(HttpStatusCode.Unauthorized, apiRevokedPing.StatusCode);
         }
         finally
         {
@@ -1268,5 +1468,78 @@ public sealed class KhabarwaMcpTests
             {
                 Content = new StringContent(JsonSerializer.Serialize(body, WebJson), Encoding.UTF8, "application/json")
             };
+    }
+
+    private sealed class InMemoryInProcessMcpServices(string expectedIntegrationSecret)
+        : IMcpKeyService, IIntegrationKeyService, IMasterDataService, INewsIntegrationService
+    {
+        private readonly ConcurrentDictionary<string, (Guid Id, string Name, bool Enabled, McpKeyAccessMode Mode)> _callerKeys = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, (string PayloadHash, IngestedNews News)> _receipts = new(StringComparer.Ordinal);
+        private readonly IntegrationIdentity _identity = new(Guid.Parse("77777777-7777-7777-7777-777777777777"), Guid.Parse("88888888-8888-8888-8888-888888888888"));
+
+        public CategoryItem Category { get; } = new(Guid.Parse("66666666-6666-6666-6666-666666666666"), "Governance", "शासन", "governance", true, 1);
+        public RegionItem District { get; } = new(Guid.Parse("33333333-3333-3333-3333-333333333333"), Guid.Parse("22222222-2222-2222-2222-222222222222"), "Patna", "पटना", "patna", true);
+
+        public void AddCallerKey(string rawSecret, bool isEnabled, McpKeyAccessMode mode)
+        {
+            var hash = McpCallerKeyStore.ComputeKeyHashHex(rawSecret);
+            _callerKeys[hash] = (Guid.NewGuid(), $"Key-{mode}", isEnabled, mode);
+        }
+
+        public Task<VerifyMcpCallerResponse> VerifyCallerAsync(string callerSecret, CancellationToken ct)
+        {
+            var hash = McpCallerKeyStore.ComputeKeyHashHex(callerSecret.Trim());
+            if (!_callerKeys.TryGetValue(hash, out var key))
+                return Task.FromResult(new VerifyMcpCallerResponse(false, 401, "Invalid MCP caller key."));
+            if (!key.Enabled)
+                return Task.FromResult(new VerifyMcpCallerResponse(false, 403, "MCP caller key is disabled.", key.Id, key.Name, key.Mode));
+            if (key.Mode != McpKeyAccessMode.Draft)
+                return Task.FromResult(new VerifyMcpCallerResponse(false, 403, "This MCP server is draft-only; publish access is disabled.", key.Id, key.Name, key.Mode));
+            return Task.FromResult(new VerifyMcpCallerResponse(true, 200, null, key.Id, key.Name, key.Mode));
+        }
+
+        public Task<IReadOnlyList<McpAccessKeyItem>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<McpAccessKeyItem>>([]);
+        public Task<CreatedMcpKey?> CreateAsync(CreateMcpKeyRequest request, CancellationToken ct) => Task.FromResult<CreatedMcpKey?>(null);
+        public Task<McpAccessKeyItem?> UpdateAccessAsync(Guid id, UpdateMcpKeyAccessRequest request, CancellationToken ct) => Task.FromResult<McpAccessKeyItem?>(null);
+        public Task<bool> RevokeAsync(Guid id, CancellationToken ct) => Task.FromResult(false);
+
+        public Task<IntegrationIdentity?> AuthenticateAsync(string secret, CancellationToken ct) =>
+            Task.FromResult<IntegrationIdentity?>(string.Equals(secret, expectedIntegrationSecret, StringComparison.Ordinal) ? _identity : null);
+        public Task<CreatedIntegrationKey?> CreateAsync(CreateIntegrationKeyRequest request, CancellationToken ct) => Task.FromResult<CreatedIntegrationKey?>(null);
+        Task<IReadOnlyList<IntegrationKeyItem>> IIntegrationKeyService.ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<IntegrationKeyItem>>([]);
+        Task<bool> IIntegrationKeyService.RevokeAsync(Guid id, CancellationToken ct) => Task.FromResult(false);
+
+        public Task<IReadOnlyList<RegionItem>> RegionsAsync(RegionLevel level, Guid? parentId, bool includeInactive, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<RegionItem>>(level == RegionLevel.District ? [District] : []);
+        public Task<IReadOnlyList<CategoryItem>> CategoriesAsync(bool includeInactive, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<CategoryItem>>([Category]);
+        public Task<(MasterResult Result, CategoryItem? Item)> SaveCategoryAsync(Guid? id, CategoryRequest request, CancellationToken ct) =>
+            Task.FromResult<(MasterResult, CategoryItem?)>((MasterResult.NotFound, null));
+        public Task<(MasterResult Result, RegionItem? Item)> SaveRegionAsync(RegionLevel level, Guid? id, RegionRequest request, CancellationToken ct) =>
+            Task.FromResult<(MasterResult, RegionItem?)>((MasterResult.NotFound, null));
+
+        public Task<(IngestionResult Result, IngestedNews? News)> IngestAsync(IntegrationIdentity identity, string idempotencyKey, IngestNewsRequest request, CancellationToken ct)
+        {
+            var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, WebJson))));
+            if (_receipts.TryGetValue(idempotencyKey, out var existing))
+            {
+                return string.Equals(existing.PayloadHash, payloadHash, StringComparison.Ordinal)
+                    ? Task.FromResult<(IngestionResult, IngestedNews?)>((IngestionResult.Replayed, existing.News))
+                    : Task.FromResult<(IngestionResult, IngestedNews?)>((IngestionResult.Conflict, null));
+            }
+
+            var created = new IngestedNews(Guid.NewGuid(), "PendingApproval", request.Article.Slug, 1, null);
+            _receipts[idempotencyKey] = (payloadHash, created);
+            return Task.FromResult<(IngestionResult, IngestedNews?)>((IngestionResult.Created, created));
+        }
+
+        public Task<IngestedNews?> StatusAsync(IntegrationIdentity identity, Guid id, CancellationToken ct) =>
+            Task.FromResult(_receipts.Values.Select(v => v.News).FirstOrDefault(n => n.NewsId == id));
+
+        public Task<IReadOnlyList<IngestedNews>> RecentAsync(IntegrationIdentity identity, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<IngestedNews>>([]);
+
+        public Task<DuplicateCheckResponse?> CheckDuplicatesAsync(DuplicateCheckRequest request, CancellationToken ct) =>
+            Task.FromResult<DuplicateCheckResponse?>(new DuplicateCheckResponse(false, false, false));
     }
 }

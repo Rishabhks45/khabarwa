@@ -1,10 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.News;
 
-namespace Khabarwa.Mcp.Validation;
+namespace Khabarwa.Application.Mcp;
 
 public static partial class DraftValidation
 {

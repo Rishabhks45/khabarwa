@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Khabarwa.Mcp.Security;
+namespace Khabarwa.Application.Mcp;
 
 public static partial class SecretScrubber
 {

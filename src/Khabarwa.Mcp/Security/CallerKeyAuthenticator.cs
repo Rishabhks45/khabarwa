@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using Khabarwa.Application.Mcp;
 using Khabarwa.Domain.Enums;
-using Khabarwa.Mcp.Clients;
 using Khabarwa.Mcp.Options;
 using Microsoft.Extensions.Options;
 
@@ -16,7 +16,7 @@ public sealed record CallerAuthResult(
 
 public sealed class CallerKeyAuthenticator(
     IOptionsMonitor<McpOptions> optionsMonitor,
-    KhabarwaIntegrationClient client)
+    IMcpGateway gateway)
 {
     public Task<CallerAuthResult> AuthenticateBearerHeaderAsync(string? authorizationHeader, CancellationToken ct)
     {
@@ -44,9 +44,9 @@ public sealed class CallerKeyAuthenticator(
 
         if (hasBackend)
         {
-            var apiResult = await client.VerifyMcpCallerAsync(trimmedKey, ct);
-            if (apiResult.IsSuccess && apiResult.Data is { } dbAuth)
+            try
             {
+                var dbAuth = await gateway.VerifyCallerAsync(trimmedKey, ct);
                 if (dbAuth.IsAuthorized)
                     return new CallerAuthResult(true, StatusCodes.Status200OK, null, dbAuth.KeyId?.ToString("D"), dbAuth.KeyName);
 
@@ -71,8 +71,7 @@ public sealed class CallerKeyAuthenticator(
                     : StatusCodes.Status401Unauthorized;
                 return new CallerAuthResult(false, statusCode, dbError ?? "Invalid MCP caller key.");
             }
-
-            if (apiResult.StatusCode == StatusCodes.Status404NotFound)
+            catch (McpUpstreamException ex) when (ex.StatusCode == StatusCodes.Status404NotFound)
             {
                 var localKeys = CallerKeyStore.LoadEffectiveKeys(options);
                 if (localKeys.Count > 0)
@@ -80,12 +79,11 @@ public sealed class CallerKeyAuthenticator(
 
                 return new CallerAuthResult(false, StatusCodes.Status401Unauthorized, "Invalid MCP caller key.");
             }
-
-            var safeError = SecretScrubber.Scrub(
-                apiResult.ErrorMessage ?? "Caller key verification failed.",
-                options.IntegrationApiKey,
-                trimmedKey);
-            return new CallerAuthResult(false, apiResult.StatusCode, safeError);
+            catch (McpUpstreamException ex)
+            {
+                var safeError = SecretScrubber.Scrub(ex.Message, options.IntegrationApiKey, trimmedKey);
+                return new CallerAuthResult(false, ex.StatusCode, safeError);
+            }
         }
 
         return AuthenticateAgainstLocalKeys(trimmedKey, CallerKeyStore.LoadEffectiveKeys(options));

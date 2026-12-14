@@ -4,8 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Masters;
+using Khabarwa.Application.Mcp;
 using Khabarwa.Mcp.Options;
-using Khabarwa.Mcp.Security;
 using Microsoft.Extensions.Options;
 
 namespace Khabarwa.Mcp.Clients;

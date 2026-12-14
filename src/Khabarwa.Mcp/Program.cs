@@ -1,11 +1,11 @@
 using System.Text;
 using System.Text.Json;
+using Khabarwa.Application.Mcp;
 using Khabarwa.Mcp.Clients;
 using Khabarwa.Mcp.Cli;
 using Khabarwa.Mcp.Options;
 using Khabarwa.Mcp.Protocol;
 using Khabarwa.Mcp.Security;
-using Khabarwa.Mcp.Tools;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.Extensions.Options;
 
@@ -47,6 +47,7 @@ else
 builder.Services.Configure<McpOptions>(builder.Configuration.GetSection(McpOptions.SectionName));
 builder.Services.AddHttpClient(KhabarwaIntegrationClient.HttpClientName);
 builder.Services.AddSingleton<KhabarwaIntegrationClient>();
+builder.Services.AddSingleton<IMcpGateway, HttpMcpGateway>();
 builder.Services.AddSingleton<CallerKeyAuthenticator>();
 builder.Services.AddSingleton<McpToolService>();
 builder.Services.AddSingleton<McpJsonRpcProcessor>();

@@ -3,13 +3,8 @@ using System.Text.Json;
 using System.Text.Unicode;
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.News;
-using Khabarwa.Mcp.Clients;
-using Khabarwa.Mcp.Options;
-using Khabarwa.Mcp.Security;
-using Khabarwa.Mcp.Validation;
-using Microsoft.Extensions.Options;
 
-namespace Khabarwa.Mcp.Tools;
+namespace Khabarwa.Application.Mcp;
 
 public sealed record McpToolExecutionResult(
     bool UnknownTool,
@@ -17,9 +12,7 @@ public sealed record McpToolExecutionResult(
     object? StructuredResult,
     string TextResult);
 
-public sealed class McpToolService(
-    KhabarwaIntegrationClient client,
-    IOptionsMonitor<McpOptions> optionsMonitor)
+public sealed class McpToolService(IMcpGateway gateway)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -245,10 +238,13 @@ public sealed class McpToolService(
         {
             throw;
         }
+        catch (McpUpstreamException ex)
+        {
+            return ToolError(ex.Message);
+        }
         catch (Exception ex)
         {
-            var scrubbed = SecretScrubber.ScrubException(ex, optionsMonitor.CurrentValue.IntegrationApiKey);
-            return ToolError($"Tool execution failed: {scrubbed}");
+            return ToolError($"Tool execution failed: {SecretScrubber.ScrubException(ex)}");
         }
     }
 
@@ -266,11 +262,8 @@ public sealed class McpToolService(
             if (parentId.HasValue)
                 return ToolError("parentId requires level to be specified (Division, District, Subdivision, or Block).");
 
-            var districtsResult = await client.GetDistrictsAsync(divisionId, ct);
-            if (!districtsResult.IsSuccess)
-                return ToolError(districtsResult.ErrorMessage ?? "Failed to fetch districts.");
-
-            return ToolSuccess(new { regions = districtsResult.Data ?? [] });
+            var districts = await gateway.GetDistrictsAsync(divisionId, ct);
+            return ToolSuccess(new { regions = districts });
         }
 
         if (!DraftValidation.TryNormalizeRegionLevel(rawLevel, out var level))
@@ -281,11 +274,8 @@ public sealed class McpToolService(
             if (parentId.HasValue || divisionId.HasValue)
                 return ToolError("State level does not accept parentId or divisionId.");
 
-            var stateResult = await client.GetRegionsByLevelAsync("State", null, ct);
-            if (!stateResult.IsSuccess)
-                return ToolError(stateResult.ErrorMessage ?? "Failed to fetch states.");
-
-            return ToolSuccess(new { regions = stateResult.Data ?? [] });
+            var states = await gateway.GetRegionsByLevelAsync("State", null, ct);
+            return ToolSuccess(new { regions = states });
         }
 
         if (divisionId.HasValue)
@@ -294,20 +284,14 @@ public sealed class McpToolService(
         if (!parentId.HasValue)
             return ToolError($"parentId is required when level is '{level}'.");
 
-        var childResult = await client.GetRegionsByLevelAsync(level, parentId.Value, ct);
-        if (!childResult.IsSuccess)
-            return ToolError(childResult.ErrorMessage ?? $"Failed to fetch {level} regions.");
-
-        return ToolSuccess(new { regions = childResult.Data ?? [] });
+        var children = await gateway.GetRegionsByLevelAsync(level, parentId.Value, ct);
+        return ToolSuccess(new { regions = children });
     }
 
     private async Task<McpToolExecutionResult> ListCategoriesAsync(CancellationToken ct)
     {
-        var result = await client.GetCategoriesAsync(ct);
-        if (!result.IsSuccess)
-            return ToolError(result.ErrorMessage ?? "Failed to fetch categories.");
-
-        return ToolSuccess(new { categories = result.Data ?? [] });
+        var categories = await gateway.GetCategoriesAsync(ct);
+        return ToolSuccess(new { categories });
     }
 
     private async Task<McpToolExecutionResult> CheckDuplicateAsync(JsonElement args, CancellationToken ct)
@@ -333,11 +317,8 @@ public sealed class McpToolService(
             return ToolError(srcErr);
 
         var request = new DuplicateCheckRequest(title.Trim(), categoryId, districtId, slug!, sources);
-        var result = await client.CheckDuplicateAsync(request, ct);
-        if (!result.IsSuccess || result.Data is null)
-            return ToolError(result.ErrorMessage ?? "Failed to check duplicate news.");
-
-        return ToolSuccess(result.Data);
+        var response = await gateway.CheckDuplicateAsync(request, ct);
+        return ToolSuccess(response);
     }
 
     private async Task<McpToolExecutionResult> SubmitNewsDraftAsync(JsonElement args, CancellationToken ct)
@@ -428,22 +409,16 @@ public sealed class McpToolService(
             return ToolError("article.additionalDistrictIds cannot repeat the primary article.districtId.");
 
         // Validate categoryId against active integration categories.
-        var categoriesResult = await client.GetCategoriesAsync(ct);
-        if (!categoriesResult.IsSuccess || categoriesResult.Data is null)
-            return ToolError(categoriesResult.ErrorMessage ?? "Failed to validate categoryId against Khabarwa categories.");
-
-        var activeCategory = categoriesResult.Data.FirstOrDefault(c => c.Id == categoryId && c.IsActive);
+        var categories = await gateway.GetCategoriesAsync(ct);
+        var activeCategory = categories.FirstOrDefault(c => c.Id == categoryId && c.IsActive);
         if (activeCategory is null)
             return ToolError($"Invalid or inactive categoryId '{categoryId:D}'. Call list_categories to obtain an active category ID.");
 
         // Validate supplied regions and hierarchy against active integration regions.
         if (districtId.HasValue || subdivisionId.HasValue || blockId.HasValue || additionalDistrictIds.Count > 0)
         {
-            var districtsResult = await client.GetDistrictsAsync(null, ct);
-            if (!districtsResult.IsSuccess || districtsResult.Data is null)
-                return ToolError(districtsResult.ErrorMessage ?? "Failed to validate region IDs against Khabarwa districts.");
-
-            var activeDistricts = districtsResult.Data.Where(r => r.IsActive).ToDictionary(r => r.Id);
+            var districts = await gateway.GetDistrictsAsync(null, ct);
+            var activeDistricts = districts.Where(r => r.IsActive).ToDictionary(r => r.Id);
 
             if (districtId.HasValue && !activeDistricts.ContainsKey(districtId.Value))
                 return ToolError($"Invalid or inactive districtId '{districtId.Value:D}'. Call list_regions to obtain an active district ID.");
@@ -456,22 +431,16 @@ public sealed class McpToolService(
 
             if (subdivisionId.HasValue)
             {
-                var subdivisionsResult = await client.GetRegionsByLevelAsync("Subdivision", districtId!.Value, ct);
-                if (!subdivisionsResult.IsSuccess || subdivisionsResult.Data is null)
-                    return ToolError(subdivisionsResult.ErrorMessage ?? "Failed to validate subdivisionId against Khabarwa subdivisions.");
-
-                var activeSubdivision = subdivisionsResult.Data.FirstOrDefault(r =>
+                var subdivisions = await gateway.GetRegionsByLevelAsync("Subdivision", districtId!.Value, ct);
+                var activeSubdivision = subdivisions.FirstOrDefault(r =>
                     r.Id == subdivisionId.Value && r.IsActive && r.ParentId == districtId.Value);
                 if (activeSubdivision is null)
                     return ToolError($"Invalid, inactive, or parent-mismatched subdivisionId '{subdivisionId.Value:D}' for districtId '{districtId.Value:D}'.");
 
                 if (blockId.HasValue)
                 {
-                    var blocksResult = await client.GetRegionsByLevelAsync("Block", subdivisionId.Value, ct);
-                    if (!blocksResult.IsSuccess || blocksResult.Data is null)
-                        return ToolError(blocksResult.ErrorMessage ?? "Failed to validate blockId against Khabarwa blocks.");
-
-                    var activeBlock = blocksResult.Data.FirstOrDefault(r =>
+                    var blocks = await gateway.GetRegionsByLevelAsync("Block", subdivisionId.Value, ct);
+                    var activeBlock = blocks.FirstOrDefault(r =>
                         r.Id == blockId.Value && r.IsActive && r.ParentId == subdivisionId.Value);
                     if (activeBlock is null)
                         return ToolError($"Invalid, inactive, or parent-mismatched blockId '{blockId.Value:D}' for subdivisionId '{subdivisionId.Value:D}'.");
@@ -501,11 +470,7 @@ public sealed class McpToolService(
             SubdivisionId: subdivisionId,
             BlockId: blockId);
 
-        var ingestResult = await client.SubmitDraftAsync(idempotencyKey!, new IngestNewsRequest(saveRequest), ct);
-        if (!ingestResult.IsSuccess || ingestResult.Data is null)
-            return ToolError(ingestResult.ErrorMessage ?? "Failed to submit news draft.");
-
-        var news = ingestResult.Data;
+        var (news, replayed) = await gateway.SubmitDraftAsync(idempotencyKey!, saveRequest, ct);
         return ToolSuccess(new
         {
             articleId = news.NewsId,
@@ -513,7 +478,7 @@ public sealed class McpToolService(
             slug = news.Slug,
             version = news.Version,
             publicUrl = news.PublicUrl,
-            replayed = ingestResult.Replayed
+            replayed
         });
     }
 
@@ -522,11 +487,10 @@ public sealed class McpToolService(
         if (!DraftValidation.TryGetRequiredGuid(args, "id", out var id, out var idErr))
             return ToolError(idErr);
 
-        var result = await client.GetDraftStatusAsync(id, ct);
-        if (!result.IsSuccess || result.Data is null)
-            return ToolError(result.ErrorMessage ?? "Failed to fetch draft status.");
+        var news = await gateway.GetDraftStatusAsync(id, ct);
+        if (news is null)
+            return ToolError($"Requested draft '{id:D}' was not found (404 Not Found).");
 
-        var news = result.Data;
         return ToolSuccess(new
         {
             articleId = news.NewsId,
@@ -537,15 +501,15 @@ public sealed class McpToolService(
         });
     }
 
-    private McpToolExecutionResult ToolSuccess(object payload)
+    private static McpToolExecutionResult ToolSuccess(object payload)
     {
         var json = JsonSerializer.Serialize(payload, JsonOptions);
         return new McpToolExecutionResult(false, false, payload, json);
     }
 
-    private McpToolExecutionResult ToolError(string message)
+    private static McpToolExecutionResult ToolError(string message)
     {
-        var scrubbed = SecretScrubber.Scrub(message, optionsMonitor.CurrentValue.IntegrationApiKey);
+        var scrubbed = SecretScrubber.Scrub(message);
         return new McpToolExecutionResult(false, true, null, scrubbed);
     }
 }

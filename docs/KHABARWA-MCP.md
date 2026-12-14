@@ -1,35 +1,43 @@
-# Khabarwa Private Draft-Only MCP (`Khabarwa.Mcp`)
+# Khabarwa Private Draft-Only MCP (`Khabarwa.Api` `/mcp` & `Khabarwa.Mcp`)
 
-`Khabarwa.Mcp` is a private, draft-only Model Context Protocol (MCP) server wrapping the Khabarwa External News Integration API (`/api/v1/integration/*`). It enables AI assistants to look up active classifications, check duplicates, submit original Hindi news drafts into `PendingApproval`, and check submission status—without ever exposing publication, approval, deletion, social-posting, or arbitrary HTTP capabilities.
+Khabarwa exposes a private, draft-only Model Context Protocol (MCP) endpoint powered by the shared `Khabarwa.Application.Mcp` engine. In production, **`Khabarwa.Api` hosts both the REST API (`/api/v1/*`) and Streamable HTTP MCP (`POST https://<api-host>/mcp`) in-process** from a single backend deployment (`publish_api`), while **`Khabarwa.UI` (`publish_ui`) deploys separately to its own Web FTP**. The standalone `src/Khabarwa.Mcp` project (`publish_mcp`) remains available as an optional `--stdio` host, remote HTTP bridge, or local key-management CLI utility.
+
+Both hosting modes enforce identical draft-only guardrails: AI assistants can look up active classifications, check duplicates, submit original Hindi news drafts into `PendingApproval`, and check submission status—without ever exposing publication, approval, deletion, social-posting, or arbitrary HTTP capabilities.
 
 ---
 
-## 1. Architecture & Draft-Only Guardrails
+## 1. Architecture, Deployment Topology & Draft-Only Guardrails
+
+### Combined Backend (`Khabarwa.Api` = API + `/mcp`) vs Separate Frontend (`Khabarwa.UI`)
 
 ```text
+[Browser / Public & Admin Users]
+        │  HTTPS
+        ▼
+[Khabarwa.UI (publish_ui — Separate Web FTP)]
+        │  ApiBaseUrl -> https://<api-host>
+        │  (Requires matching Cors__AllowedOrigins__0 on Khabarwa.Api)
+        ▼
+[Khabarwa.Api (publish_api — Single Backend FTP)]
+  ├── /api/v1/*                 (Public, Editorial, Admin & Integration REST API)
+  ├── /health/live, /health/ready
+  └── POST /mcp                 (In-process MCP via McpController + InProcessMcpGateway)
+        ▲
+        │  Authorization: Bearer <khm_... MCP Caller Key>
 [MCP Client / OAuth 2.1 Proxy]
-        │  Authorization: Bearer <MCP Caller Key>  (HTTP POST /mcp)
-        │  or KHABARWA_MCP_CALLER_KEY              (--stdio)
-        ▼
-┌──────────────────────────────────────────────────────────┐
-│  Khabarwa.Mcp (5 Draft-Only Tools, Dynamic Caller Auth)  │
-│  • Verifies caller key via POST .../mcp/verify-caller    │
-│  • Rejects disabled keys & non-Draft AccessMode (403)    │
-│  • Forces version=0, featuredMediaId=null                │
-│  • Validates Devanagari Hindi, http/https URLs, active   │
-│    category & region hierarchy before forwarding         │
-└──────────────────────────────────────────────────────────┘
-        │  X-API-Key: <KhabarwaMcp:IntegrationApiKey>
-        │  Idempotency-Key: <stable story key>
-        ▼
-[Khabarwa.Api /api/v1/integration/*] ──► PendingApproval queue
-                                               │
-                                    (Human SuperAdmin review only)
+
+Optional standalone host (src/Khabarwa.Mcp — publish_mcp):
+  • Local --stdio / remote HTTP bridge -> calls Khabarwa.Api /api/v1/integration/*
+  • Shares identical validation & JSON-RPC engine from Khabarwa.Application.Mcp
 ```
+
+- **Backend (`publish_api`):** Serves REST endpoints (`/api/v1/*`) and Streamable HTTP MCP (`POST https://<api-host>/mcp`) from one ASP.NET Core process (`McpController` -> `InProcessMcpGateway` -> `IMcpKeyService`, `IIntegrationKeyService`, `IMasterDataService`, `INewsIntegrationService`). Configure `KhabarwaMcp__IntegrationApiKey` directly in `Khabarwa.Api`'s environment/secrets.
+- **Web Frontend (`publish_ui`):** Deploys separately to its own Web FTP with `ApiBaseUrl` pointing to `https://<api-host>` and matching `Cors__AllowedOrigins__0` configured on `Khabarwa.Api`.
+- **Standalone `Khabarwa.Mcp` (`publish_mcp`):** Optional separate process for `--stdio` MCP clients, a separate HTTP MCP bridge (requiring `KhabarwaMcp__ApiBaseUrl`), or local fallback key CLI commands.
 
 ### Exposed MCP Tools (5 Total)
 
-`Khabarwa.Mcp` supports JSON-RPC 2.0 over Streamable HTTP (`POST /mcp`) and `--stdio` (`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`), plus unauthenticated `GET /health/live` (`{"status":"live"}`, `Cache-Control: no-store`).
+Both `Khabarwa.Api` (`POST /mcp`) and standalone `Khabarwa.Mcp` (`POST /mcp` and `--stdio`) support JSON-RPC 2.0 (`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`). Health endpoints `GET /health/live` (and `GET /health/ready` on `Khabarwa.Api`) are unauthenticated (`Cache-Control: no-store`).
 
 | MCP Tool | Upstream Khabarwa Endpoint | Purpose & Guardrails |
 | :--- | :--- | :--- |
@@ -51,18 +59,18 @@ Before forwarding to `/api/v1/integration/news/ingest` (defined in `docs/integra
 
 ### Two-Layer Authentication & Dynamic PostgreSQL Key Controls
 
-1. **Server-side Khabarwa API key (`KhabarwaMcp:IntegrationApiKey`):** Kept strictly inside the MCP server configuration/secret store. It is never sent to MCP clients, never placed in prompts, and secret patterns (`IntegrationApiKey`, `khb_*`, `khm_*`, `Bearer ...`, `X-API-Key`) are redacted from logs, exceptions, and error payloads.
+1. **Server-side Khabarwa API key (`KhabarwaMcp:IntegrationApiKey`):** Configured in **`Khabarwa.Api`** environment/secrets for in-process `POST /mcp` (and in standalone `Khabarwa.Mcp` if used). Kept strictly server-side, never sent to MCP clients or prompts, and secret patterns (`IntegrationApiKey`, `khb_*`, `khm_*`, `Bearer ...`, `X-API-Key`) are redacted from logs, exceptions, and error payloads.
 2. **Dynamic PostgreSQL MCP caller keys (`McpAccessKeys` table):**
    - Schema added via EF Core migration `20261214121308_McpAccessKeys` (`McpAccessKeys` table with SHA-256 `KeyHash` unique index, `Prefix`, `IsEnabled`, `AccessMode`, `CreatedAt`, `ExpiresAt`, `RevokedAt`). Before promoting, take a database backup and apply the migration with:
      ```text
      dotnet run --project src/Khabarwa.Api --no-launch-profile -- --migrate
      ```
-   - **SuperAdmin UI & API management (`/admin/integration`):** SuperAdmins manage keys dynamically in the **"MCP Access Keys"** section of `/admin/integration` (backed by `[Authorize(Roles = "SuperAdmin")]` endpoints under `/api/v1/admin/integration/mcp-keys`: `GET`, `POST`, `PUT {id}/access`, and `POST {id}/revoke`). Keys (`khm_...` shown once at creation) can be created with `Draft` or `Publish` `AccessMode` and `Enabled` state, toggled **Enable / Disable** or switched between **Draft / Publish** in the database without restarting `Khabarwa.Mcp`, or revoked.
-   - **Dynamic runtime verification (`POST /api/v1/integration/mcp/verify-caller`):** Every `POST /mcp` call (`Authorization: Bearer <key>`) and `--stdio` invocation (`KHABARWA_MCP_CALLER_KEY` or `--caller-key`) is verified dynamically against PostgreSQL via `Khabarwa.Api`'s `POST /api/v1/integration/mcp/verify-caller` (authenticated by the MCP server's `X-API-Key`), enforcing:
+   - **SuperAdmin UI & API management (`/admin/integration`):** SuperAdmins manage keys dynamically in the **"MCP Access Keys"** section of `/admin/integration` (backed by `[Authorize(Roles = "SuperAdmin")]` endpoints under `/api/v1/admin/integration/mcp-keys`: `GET`, `POST`, `PUT {id}/access`, and `POST {id}/revoke`). Keys (`khm_...` shown once at creation) can be created with `Draft` or `Publish` `AccessMode` and `Enabled` state, toggled **Enable / Disable** or switched between **Draft / Publish** in the database without restarting `Khabarwa.Api` or `Khabarwa.Mcp`, or revoked.
+   - **Dynamic runtime verification (`IMcpKeyService` / `POST /api/v1/integration/mcp/verify-caller`):** Every `POST /mcp` call (`Authorization: Bearer <key>`) on `Khabarwa.Api` (in-process via `InProcessMcpGateway` -> `IMcpKeyService`) or standalone `Khabarwa.Mcp` (`--stdio` `KHABARWA_MCP_CALLER_KEY` / `--caller-key` or HTTP via `POST /api/v1/integration/mcp/verify-caller` using `X-API-Key`) is verified dynamically against PostgreSQL, enforcing:
      - Missing, malformed, unknown, revoked, or expired key -> `401 Unauthorized`
      - `IsEnabled == false` -> `403 Forbidden` (`"MCP caller key is disabled."`)
      - `AccessMode != Draft` (e.g., `Publish`) -> `403 Forbidden` (`"This MCP server is draft-only; publish access is disabled."`) — live publication remains strictly with SuperAdmin.
-3. **Optional local/offline fallback (`KeysFilePath` / `CallerKeys`):** `KhabarwaMcp:KeysFilePath`, inline `KhabarwaMcp:CallerKeys`, and the key-management CLI (`--create-key`, `--list-keys`, `--enable-key`, `--disable-key`, `--set-mode`) store SHA-256 hashes only and serve solely as a local/offline fallback when DB verification is unavailable or a caller key is not present in PostgreSQL.
+3. **Optional local/offline fallback (`KeysFilePath` / `CallerKeys` in standalone `Khabarwa.Mcp`):** `KhabarwaMcp:KeysFilePath`, inline `KhabarwaMcp:CallerKeys`, and the key-management CLI (`--create-key`, `--list-keys`, `--enable-key`, `--disable-key`, `--set-mode`) store SHA-256 hashes only and serve solely as a local/offline fallback on standalone `Khabarwa.Mcp` when DB verification is unavailable or a caller key is not present in PostgreSQL.
 
 ### Idempotency & Untrusted-Source Boundary
 
@@ -77,10 +85,12 @@ Before forwarding to `/api/v1/integration/news/ingest` (defined in `docs/integra
 
 | Setting / Environment Variable | Purpose |
 | :--- | :--- |
-| `KhabarwaMcp:ApiBaseUrl` / `KhabarwaMcp__ApiBaseUrl` | Deployed HTTPS origin of Khabarwa API (e.g., `https://api.example.com`; never `localhost` for remote cloud callers). |
-| `KhabarwaMcp:IntegrationApiKey` / `KhabarwaMcp__IntegrationApiKey` | Server-side Khabarwa `X-API-Key` secret for the dedicated active `BackOfficeUser`. |
-| `KhabarwaMcp:KeysFilePath` / `KhabarwaMcp__KeysFilePath` | *(Optional local/offline fallback)* Path to JSON file storing hashed MCP caller keys (`KeyHash` only). |
-| `KhabarwaMcp__CallerKeys__...` | *(Optional local/offline fallback)* Environment overrides for inline `KhabarwaMcp:CallerKeys` entries (e.g., `KhabarwaMcp__CallerKeys__0__Id`, `...__Name`, `...__KeyHash`, `...__Enabled`, `...__AccessMode`). |
+| `KhabarwaMcp:IntegrationApiKey` / `KhabarwaMcp__IntegrationApiKey` | Server-side Khabarwa `X-API-Key` secret for the dedicated active `BackOfficeUser`; set in **`Khabarwa.Api`** environment/secrets for in-process `POST /mcp` (and in standalone `Khabarwa.Mcp` if used). |
+| `Cors__AllowedOrigins__0` | Origin of the separate `Khabarwa.UI` frontend (`publish_ui`) configured on `Khabarwa.Api` (`publish_api`). |
+| `ApiBaseUrl` (on `Khabarwa.UI` `wwwroot/appsettings.json`) | Public HTTPS origin of `Khabarwa.Api` (e.g., `https://api.example.com`) used by the separate Web FTP UI. |
+| `KhabarwaMcp:ApiBaseUrl` / `KhabarwaMcp__ApiBaseUrl` | *(Standalone `Khabarwa.Mcp` bridge/`--stdio` only)* Deployed HTTPS origin of Khabarwa API (e.g., `https://api.example.com`; never `localhost` for remote cloud callers). |
+| `KhabarwaMcp:KeysFilePath` / `KhabarwaMcp__KeysFilePath` | *(Optional standalone local/offline fallback)* Path to JSON file storing hashed MCP caller keys (`KeyHash` only). |
+| `KhabarwaMcp__CallerKeys__...` | *(Optional standalone local/offline fallback)* Environment overrides for inline `KhabarwaMcp:CallerKeys` entries (e.g., `KhabarwaMcp__CallerKeys__0__Id`, `...__Name`, `...__KeyHash`, `...__Enabled`, `...__AccessMode`). |
 | `KHABARWA_MCP_CALLER_KEY` | Plaintext `khm_...` MCP caller Bearer token (created in `/admin/integration` **MCP Access Keys**, or fallback store) passed to `--stdio` clients or as `Authorization: Bearer <key>` over HTTP. |
 | Khabarwa API `X-API-Key` | Integration credential created in Khabarwa SuperAdmin `/admin/integration` for a dedicated active `BackOfficeUser`; assigned only to `KhabarwaMcp:IntegrationApiKey`. |
 
@@ -98,10 +108,10 @@ Do **not** assume ChatGPT Plus (or any tier) can attach static custom HTTP heade
 
 1. **ChatGPT Web (Developer Mode + OAuth 2.1 Auth Proxy — required if using ChatGPT web connectors):**
    - Confirm Developer Mode / custom MCP connector (or private plugin/app) eligibility in your ChatGPT account settings.
-   - Keep `Khabarwa.Mcp` private behind an **OAuth 2.1 auth proxy** (API gateway / reverse proxy backed by your identity provider) in front of `POST /mcp`.
-   - The proxy performs OAuth 2.1 + PKCE with ChatGPT, verifies the user's OAuth token and allowlist, and swaps/injects `Authorization: Bearer <KHABARWA_MCP_CALLER_KEY>` when forwarding upstream to `Khabarwa.Mcp`.
+   - Place an **OAuth 2.1 auth proxy** (API gateway / reverse proxy backed by your identity provider) in front of `POST https://<api-host>/mcp` (served by `Khabarwa.Api`, or standalone `Khabarwa.Mcp`).
+   - The proxy performs OAuth 2.1 + PKCE with ChatGPT, verifies the user's OAuth token and allowlist, and swaps/injects `Authorization: Bearer <KHABARWA_MCP_CALLER_KEY>` when forwarding upstream to `POST /mcp`.
 2. **Compatible MCP Clients (`--stdio` or Bearer HTTP):**
-   - Use any MCP client or automation runner that supports static `Authorization: Bearer <key>` over Streamable HTTP `POST /mcp` or spawns `Khabarwa.Mcp --stdio` with `KHABARWA_MCP_CALLER_KEY`.
+   - Use any MCP client or automation runner that supports static `Authorization: Bearer <key>` over Streamable HTTP `POST https://<api-host>/mcp` or spawns standalone `Khabarwa.Mcp --stdio` with `KHABARWA_MCP_CALLER_KEY`.
 
 ### Mandatory Verification Sequence Before Enabling Recurring Automation
 

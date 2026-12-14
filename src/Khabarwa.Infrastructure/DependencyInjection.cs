@@ -1,4 +1,5 @@
 using Khabarwa.Application.Interfaces;
+using Khabarwa.Application.Mcp;
 using Khabarwa.Application.Services;
 using Khabarwa.Domain.Entities;
 using Khabarwa.Infrastructure.Auth;
@@ -37,6 +38,9 @@ public static class DependencyInjection
         services.AddScoped<IIntegrationKeyService, IntegrationKeyService>();
         services.AddScoped<IMcpKeyService, McpKeyService>();
         services.AddScoped<INewsIntegrationService, NewsIntegrationService>();
+        services.AddScoped<IMcpGateway, InProcessMcpGateway>();
+        services.AddScoped<McpToolService>();
+        services.AddScoped<McpJsonRpcProcessor>();
         services.AddScoped<NewsArticleService>();
         services.AddScoped<IIngestionAuditService, IngestionAuditService>();
         services.AddSingleton<MediaVariantCache>();

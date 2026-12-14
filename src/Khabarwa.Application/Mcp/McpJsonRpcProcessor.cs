@@ -2,16 +2,10 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Unicode;
-using Khabarwa.Mcp.Options;
-using Khabarwa.Mcp.Security;
-using Khabarwa.Mcp.Tools;
-using Microsoft.Extensions.Options;
 
-namespace Khabarwa.Mcp.Protocol;
+namespace Khabarwa.Application.Mcp;
 
-public sealed class McpJsonRpcProcessor(
-    McpToolService toolService,
-    IOptionsMonitor<McpOptions> optionsMonitor)
+public sealed class McpJsonRpcProcessor(McpToolService toolService)
 {
     private const string DefaultProtocolVersion = "2025-03-26";
 
@@ -184,8 +178,7 @@ public sealed class McpJsonRpcProcessor(
         }
         catch (Exception ex)
         {
-            var scrubbed = SecretScrubber.ScrubException(ex, optionsMonitor.CurrentValue.IntegrationApiKey);
-            return hasId ? BuildError(idNode, -32603, $"Internal error: {scrubbed}") : null;
+            return hasId ? BuildError(idNode, -32603, $"Internal error: {SecretScrubber.ScrubException(ex)}") : null;
         }
     }
 
