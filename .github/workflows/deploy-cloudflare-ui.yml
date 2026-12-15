@@ -1,14 +1,6 @@
 name: Deploy Khabarwa UI to Cloudflare
 
 on:
-  push:
-    branches: [staging]
-    paths:
-      - 'src/Khabarwa.UI/**'
-      - 'src/Khabarwa.Application/**'
-      - 'src/Khabarwa.Domain/**'
-      - 'Directory.Build.props'
-      - '.github/workflows/deploy-cloudflare-ui.yml'
   workflow_dispatch:
 
 permissions:
@@ -101,11 +93,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-              echo "::error::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets before deploying."
-              exit 1
-            fi
-            echo "::notice::Skipped Cloudflare deploy: add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets in GitHub repository settings."
-            exit 0
+            echo "::error::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets before running this workflow."
+            exit 1
           fi
           npx --yes wrangler@4 deploy
