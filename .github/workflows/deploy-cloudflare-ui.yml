@@ -1,0 +1,111 @@
+name: Deploy Khabarwa UI to Cloudflare
+
+on:
+  push:
+    branches: [staging]
+    paths:
+      - 'src/Khabarwa.UI/**'
+      - 'src/Khabarwa.Application/**'
+      - 'src/Khabarwa.Domain/**'
+      - 'Directory.Build.props'
+      - '.github/workflows/deploy-cloudflare-ui.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Publish Khabarwa.UI standalone WASM bundle
+        run: |
+          dotnet publish src/Khabarwa.UI/Khabarwa.UI.csproj -c Release -o artifacts/cloudflare_ui
+
+      - name: Configure API origin, AdSense verification, ads.txt, and Wrangler SPA routing
+        shell: bash
+        env:
+          API_BASE_URL: ${{ vars.KHABARWA_API_ORIGIN || 'https://khabarwa.runasp.net/' }}
+          ADSENSE_PUBLISHER_ID: ${{ vars.ADSENSE_PUBLISHER_ID || 'pub-5477618464848369' }}
+        run: |
+          set -euo pipefail
+          PUB_WWW="artifacts/cloudflare_ui/wwwroot"
+
+          # Point standalone WASM UI to the MonsterASP API origin and refresh compressed variants.
+          python3 - <<'PY'
+          import gzip, os, pathlib, re
+
+          www = pathlib.Path("artifacts/cloudflare_ui/wwwroot")
+          api_origin = os.environ["API_BASE_URL"].strip().rstrip("/") + "/"
+          pub_id = os.environ["ADSENSE_PUBLISHER_ID"].strip()
+
+          app_json = f'{{"ApiBaseUrl":"{api_origin}","HttpsApiBaseUrl":"{api_origin}"}}'
+          app_path = www / "appsettings.json"
+          app_path.write_text(app_json, encoding="utf-8")
+          (www / "appsettings.json.gz").write_bytes(gzip.compress(app_json.encode("utf-8"), compresslevel=9))
+          (www / "appsettings.json.br").unlink(missing_ok=True)
+
+          if re.fullmatch(r"pub-[0-9]{16}", pub_id):
+              ads_txt = f"google.com, {pub_id}, DIRECT, f08c47fec0942fa0\n"
+              (www / "ads.txt").write_text(ads_txt, encoding="utf-8")
+              (www / "ads.txt.gz").write_bytes(gzip.compress(ads_txt.encode("utf-8"), compresslevel=9))
+
+              idx_path = www / "index.html"
+              html = idx_path.read_text(encoding="utf-8")
+              if pub_id not in html:
+                  snippet = (
+                      f'    <meta name="google-adsense-account" content="ca-{pub_id}">\n'
+                      f'    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-{pub_id}" crossorigin="anonymous"></script>\n'
+                  )
+                  html = html.replace("</head>", snippet + "</head>", 1)
+                  idx_path.write_text(html, encoding="utf-8")
+                  (www / "index.html.gz").write_bytes(gzip.compress(html.encode("utf-8"), compresslevel=9))
+                  (www / "index.html.br").unlink(missing_ok=True)
+          PY
+
+          cat > artifacts/cloudflare_ui/wrangler.jsonc <<'JSON'
+          {
+            "name": "broad-hat-8d41",
+            "compatibility_date": "2026-12-15",
+            "workers_dev": false,
+            "routes": [
+              { "pattern": "www.khabarwa.live", "custom_domain": true },
+              { "pattern": "khabarwa.live", "custom_domain": true }
+            ],
+            "assets": {
+              "directory": "./wwwroot",
+              "not_found_handling": "single-page-application"
+            }
+          }
+          JSON
+
+      - name: Deploy static assets & SPA routing to Cloudflare Worker
+        working-directory: artifacts/cloudflare_ui
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets before deploying."
+              exit 1
+            fi
+            echo "::notice::Skipped Cloudflare deploy: add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets in GitHub repository settings."
+            exit 0
+          fi
+          npx --yes wrangler@4 deploy
