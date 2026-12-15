@@ -4,12 +4,12 @@ using System.Text.Json;
 using Khabarwa.Application.Contracts.News;
 
 namespace Khabarwa.Api.Seo;
-public sealed class PublicSeoRenderer(Uri origin,string publisher)
+public sealed class PublicSeoRenderer(Uri origin,string publisher,Uri? mediaOrigin=null)
 {
     private static string E(string? value)=>WebUtility.HtmlEncode(value??"");
     public string Url(string path)=>new Uri(origin,path).AbsoluteUri;
     public string ArticleUrl(string slug)=>Url("news/"+Uri.EscapeDataString(slug));
-    public string ImageUrl(Guid id)=>Url($"api/v1/media/{id}/social.jpg");
+    public string ImageUrl(Guid id)=>new Uri(mediaOrigin??origin,$"api/v1/media/{id}/social.jpg").AbsoluteUri;
     private string BrandHeader() =>
         "<header class=\"border-b border-slate-200 bg-white\">" +
         "<div class=\"mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 py-4\">" +
@@ -47,7 +47,7 @@ public sealed class PublicSeoRenderer(Uri origin,string publisher)
         head.Append("<script type=\"application/ld+json\">").Append(JsonSerializer.Serialize(json)).Append("</script>");
         var body=new StringBuilder("<main class=\"min-h-screen bg-slate-50 text-slate-950\">").Append(BrandHeader()).Append("<div class=\"mx-auto max-w-3xl p-5\"><article class=\"rounded-xl border border-slate-200 bg-white p-5\">");
         body.Append("<p class=\"text-sm text-red-700\">").Append(E(n.Category)).Append("</p><h1 class=\"text-3xl font-bold\">").Append(E(n.Title)).Append("</h1><p>").Append(E(n.Summary)).Append("</p><time datetime=\"").Append(E(n.PublishedAt.ToString("O"))).Append("\">").Append(E(n.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd/MM/yyyy HH:mm"))).Append(" IST</time>");
-        if(n.FeaturedMediaId is Guid imageId)body.Append("<figure><img class=\"w-full\" src=\"").Append(E(Url($"api/v1/media/{imageId}/content"))).Append("\" alt=\"").Append(E(n.ImageAlt)).Append("\"><figcaption>").Append(E(article.ImageCredit)).Append("</figcaption></figure>");
+        if(n.FeaturedMediaId is Guid imageId)body.Append("<figure><img class=\"w-full\" src=\"").Append(E(new Uri(mediaOrigin??origin,$"api/v1/media/{imageId}/content").AbsoluteUri)).Append("\" alt=\"").Append(E(n.ImageAlt)).Append("\"><figcaption>").Append(E(article.ImageCredit)).Append("</figcaption></figure>");
         foreach(var raw in article.Content.Replace("\r","").Split('\n'))
         {
             var line=raw.Trim();

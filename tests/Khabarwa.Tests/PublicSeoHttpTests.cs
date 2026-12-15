@@ -103,4 +103,55 @@ public sealed class PublicSeoHttpTests
         }
         finally{root.Delete(true);}
     }
+
+    [Fact]
+    [Trait("Category","PostgreSql")]
+    public async Task Headless_seo_endpoints_serve_render_json_and_sitemaps_when_host_wasm_is_disabled()
+    {
+        var connection=Environment.GetEnvironmentVariable("KHABARWA_TEST_POSTGRES");
+        Assert.False(string.IsNullOrWhiteSpace(connection));
+        var database=new NpgsqlConnectionStringBuilder(connection!){Database="seo_headless_"+Guid.NewGuid().ToString("N")};
+        var config=new Dictionary<string,string?>
+        {
+            ["ConnectionStrings:DefaultConnection"]=database.ConnectionString,
+            ["Jwt:SigningKey"]=Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+            ["Seo:HostWasm"]="false",
+            ["Seo:PublicOrigin"]="https://www.khabarwa.live/",
+            ["Seo:MediaOrigin"]="https://khabarwa.runasp.net/"
+        };
+        await using var app=new WebApplicationFactory<Program>().WithWebHostBuilder(builder=>
+            builder.UseEnvironment("Testing").ConfigureAppConfiguration(c=>c.AddInMemoryCollection(config)));
+        await using var scope=app.Services.CreateAsyncScope();
+        var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        try
+        {
+            await db.Database.MigrateAsync();
+            var user=new User{Email="seo2@example.test",NormalizedEmail="SEO2@EXAMPLE.TEST",DisplayName="Writer",Role=UserRole.BackOfficeUser};
+            db.Users.Add(user);await db.SaveChangesAsync();
+            var category=await db.NewsCategories.FirstAsync();
+            var district=await db.Districts.FirstAsync();
+            var media=new MediaFile{OwnerId=user.Id,OriginalName="pic.webp",AltText="Pic",RightsNote="Owned",Content=[1,2,3],Width=100,Height=100,CreatedAt=DateTimeOffset.UtcNow};
+            db.MediaFiles.Add(media);await db.SaveChangesAsync();
+            var now=DateTimeOffset.UtcNow;
+            db.NewsArticles.AddRange(
+                new NewsArticle{AuthorId=user.Id,CategoryId=category.Id,DistrictId=district.Id,FeaturedMediaId=media.Id,Title="Live headline",SeoTitle="Live SEO headline",SeoDescription="Live SEO description",Slug="live-news",Summary="Summary",Content="Live body",Fingerprint="live-news",Status=NewsStatus.Published,PublishedAt=now,CreatedAt=now,UpdatedAt=now},
+                new NewsArticle{AuthorId=user.Id,CategoryId=category.Id,Title="Draft headline",Slug="draft-news",Summary="Summary",Content="Draft body",Fingerprint="draft-news",Status=NewsStatus.Draft,CreatedAt=now,UpdatedAt=now});
+            await db.SaveChangesAsync();
+            using var client=app.CreateClient();
+            var renderJson=await client.GetStringAsync("/api/v1/seo/render?path=/news/live-news");
+            Assert.Contains("\"statusCode\":200",renderJson);
+            Assert.Contains("Live SEO headline",renderJson);
+            Assert.Contains($"https://khabarwa.runasp.net/api/v1/media/{media.Id}/social.jpg",renderJson);
+            Assert.Contains("https://www.khabarwa.live/news/live-news",renderJson);
+
+            var missingJson=await client.GetStringAsync("/api/v1/seo/render?path=/news/draft-news");
+            Assert.Contains("\"statusCode\":404",missingJson);
+            Assert.Contains("noindex,follow",missingJson);
+
+            var sitemap=await client.GetStringAsync("/sitemaps/articles-1.xml");
+            Assert.Contains("https://www.khabarwa.live/news/live-news",sitemap);
+            Assert.DoesNotContain("draft-news",sitemap);
+        }
+        finally{await db.Database.EnsureDeletedAsync();}
+    }
 }

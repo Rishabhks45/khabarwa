@@ -1,5 +1,9 @@
+using System.Net;
 using Khabarwa.Api.Seo;
 using Khabarwa.Application.Contracts.News;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Khabarwa.Tests;
@@ -29,5 +33,33 @@ public sealed class PublicSeoTests
         Assert.Contains("_framework/blazor.webassembly.js",html);
         Assert.DoesNotContain("<!-- SEO_",html);
         Assert.Throws<InvalidOperationException>(()=>PublicSeoRenderer.Inject("<html/>","",""));
+
+        var splitRenderer=new PublicSeoRenderer(new Uri("https://www.khabarwa.live/"),"खबरवा",new Uri("https://khabarwa.runasp.net/"));
+        var split=splitRenderer.Article(article);
+        Assert.Contains("https://www.khabarwa.live/news/patna-test",split.Head);
+        Assert.Contains($"https://khabarwa.runasp.net/api/v1/media/{imageId}/social.jpg",split.Head);
+        Assert.Contains($"https://khabarwa.runasp.net/api/v1/media/{imageId}/content",split.Body);
+    }
+
+    [Fact]
+    public async Task Headless_seo_maps_robots_and_rejects_invalid_render_paths_without_host_wasm()
+    {
+        await using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseEnvironment("Testing").ConfigureAppConfiguration(config =>
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:DefaultConnection"] = "",
+                    ["Seo:HostWasm"] = "false",
+                    ["Seo:PublicOrigin"] = "https://www.khabarwa.live/",
+                    ["Seo:MediaOrigin"] = "https://khabarwa.runasp.net/"
+                })));
+        using var client = app.CreateClient();
+
+        var robots = await client.GetStringAsync("/robots.txt");
+        Assert.Contains("Sitemap: https://www.khabarwa.live/sitemap.xml", robots);
+        Assert.Contains("Sitemap: https://www.khabarwa.live/news-sitemap.xml", robots);
+
+        var badRender = await client.GetAsync("/api/v1/seo/render?path=relative-path");
+        Assert.Equal(HttpStatusCode.BadRequest, badRender.StatusCode);
     }
 }
