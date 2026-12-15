@@ -1,3 +1,4 @@
+using System.Net.Mime;
 using System.Security.Cryptography;
 using Khabarwa.Application.Services;
 using Khabarwa.Domain.Entities;
@@ -14,6 +15,24 @@ namespace Khabarwa.Tests;
 
 public sealed class PasswordRecoveryTests
 {
+    [Fact]
+    public void Reset_email_template_renders_html_and_plain_text_with_encoded_link()
+    {
+        const string link = "https://www.khabarwa.live/reset-password#token=abc%2B123&x=<test>";
+        using var message = SmtpRecoveryEmailSender.BuildResetMessage("noreply@khabarwa.live", "editor@khabarwa.live", link);
+
+        Assert.Equal("Reset your Khabarwa password", message.Subject);
+        Assert.Contains("noreply@khabarwa.live", message.From!.Address);
+        Assert.Equal(2, message.AlternateViews.Count);
+        Assert.Contains(message.AlternateViews, v => v.ContentType.MediaType == MediaTypeNames.Text.Plain);
+        Assert.Contains(message.AlternateViews, v => v.ContentType.MediaType == MediaTypeNames.Text.Html);
+
+        var (_, html) = SmtpRecoveryEmailSender.BuildResetTemplate(link);
+        Assert.Contains("Reset Password", html);
+        Assert.Contains("20 minutes", html);
+        Assert.Contains("https://www.khabarwa.live/reset-password#token=abc%2B123&amp;x=&lt;test&gt;", html);
+        Assert.DoesNotContain("<test>", html);
+    }
     [Fact]
     [Trait("Category", "PostgreSql")]
     public async Task Reset_token_is_single_use_and_invalidates_old_password()
@@ -46,6 +65,28 @@ public sealed class PasswordRecoveryTests
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }
+    [Fact]
+    public void Reset_email_template_builds_branded_html_and_plain_text_views_safely()
+    {
+        var link = "https://www.khabarwa.live/reset-password#token=abc%2B123&x=<script>";
+        using var message = SmtpRecoveryEmailSender.BuildResetMessage("sender@example.test", "staff@example.test", link);
+
+        Assert.Equal("sender@example.test", message.From?.Address);
+        Assert.Contains("Khabarwa", message.From?.DisplayName);
+        Assert.Equal("Reset your Khabarwa password", message.Subject);
+        Assert.Equal(2, message.AlternateViews.Count);
+        Assert.Equal("text/plain", message.AlternateViews[0].ContentType.MediaType);
+        Assert.Equal("text/html", message.AlternateViews[1].ContentType.MediaType);
+
+        var (plain, html) = SmtpRecoveryEmailSender.BuildResetTemplate(link);
+        Assert.Contains(link, plain);
+        Assert.Contains("20 minutes", plain);
+        Assert.DoesNotContain("<script>", html);
+        Assert.Contains("&lt;script&gt;", html);
+        Assert.Contains("Reset Password", html);
+        Assert.Contains("खबरवा", html);
+    }
+
     private sealed class CaptureEmail : IRecoveryEmailSender
     {
         public bool IsConfigured => true;
