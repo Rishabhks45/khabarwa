@@ -25,7 +25,7 @@
     </div>
 }
 <section class="kw-settings-panel mt-5"><div class="flex flex-wrap items-center justify-between gap-2"><div><h2 class="font-semibold">Policy documents</h2><p class="mt-1 text-xs text-slate-500">Publish only reviewed, accurate legal text.</p></div><span class="text-xs font-medium text-slate-500">@policies.Count(x=>x.IsPublished) / @policies.Count published</span></div>
-    <div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead><tr><th>Document</th><th>Status</th><th>Version</th><th>Action</th></tr></thead><tbody>@if(busy&&policies.Count==0){<TableSkeleton Columns="4" Rows="4"/>}@foreach(var item in policies){<tr @key="item.Key"><td class="font-semibold">@item.Title</td><td><StatusPill Value="@(item.IsPublished?"Published":"Unpublished")"/></td><td>@item.Version</td><td><button type="button" disabled="@busy" @onclick="()=>Edit(item)" class="kw-secondary-button">Edit policy</button></td></tr>}@if(!busy&&policies.Count==0){<tr><td colspan="4" class="text-center text-slate-500">No policies available.</td></tr>}</tbody></table></div>
+    <div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead><tr><th><SortableHeader Label="Document" Column="Title" CurrentColumn="@policySortCol" Descending="@policySortDesc" Disabled="@busy" OnSort="SortPoliciesBy"/></th><th><SortableHeader Label="Status" Column="Status" CurrentColumn="@policySortCol" Descending="@policySortDesc" Disabled="@busy" OnSort="SortPoliciesBy"/></th><th><SortableHeader Label="Version" Column="Version" CurrentColumn="@policySortCol" Descending="@policySortDesc" Disabled="@busy" OnSort="SortPoliciesBy"/></th><th>Action</th></tr></thead><tbody>@if(busy&&policies.Count==0){<TableSkeleton Columns="4" Rows="4"/>}@foreach(var item in SortedPolicies){<tr @key="item.Key"><td class="font-semibold">@item.Title</td><td><StatusPill Value="@(item.IsPublished?"Published":"Unpublished")"/></td><td>@item.Version</td><td><button type="button" disabled="@busy" @onclick="()=>Edit(item)" title="Edit policy" aria-label="Edit policy" class="kw-icon-btn"><UiIcon Name="edit"/></button></td></tr>}@if(!busy&&policies.Count==0){<tr><td colspan="4" class="text-center text-slate-500">No policies available.</td></tr>}</tbody></table></div>
 </section>
 <UiDialog Open="@(selected is not null)" OpenChanged="Close" Title="Edit policy" Drawer="true" Busy="@busy" DrawerSection="Website settings" DrawerIcon="settings">
     <ChildContent>
@@ -43,8 +43,15 @@
     private SiteProfile? profile;
     private List<PolicyItem> policies=[];
     private PolicyItem? selected;
-    private string brand="",tagline="",publisher="",contact="",grievance="",officer="",address="",facebook="",instagram="",policyTitle="",body="";
-    private bool busy=true,published;
+    private string brand="",tagline="",publisher="",contact="",grievance="",officer="",address="",facebook="",instagram="",policyTitle="",body="",policySortCol="Title";
+    private bool busy=true,published,policySortDesc;
+    private IEnumerable<PolicyItem> SortedPolicies => policies.OrderByWithDirection(policySortCol, policySortDesc, (col, x) => col switch
+    {
+        "Status" => x.IsPublished,
+        "Version" => x.Version,
+        _ => x.Title
+    });
+    private void SortPoliciesBy(string col) { if (policySortCol == col) policySortDesc = !policySortDesc; else { policySortCol = col; policySortDesc = false; } }
     private string? error,dialogError;
     private (string Label,int Max,Func<string> Get,Action<string> Set)[] Fields=>[
         ("Brand name",120,()=>brand,x=>brand=x),("Tagline",200,()=>tagline,x=>tagline=x),("Publisher name",200,()=>publisher,x=>publisher=x),

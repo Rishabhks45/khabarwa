@@ -20,13 +20,13 @@
 @if (error is not null) { <p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">@error</p> }
 <div class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white kw-table-panel">
     <table class="kw-data-table">
-        <thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-4">Headline</th><th class="p-4">Category / District</th><th class="p-4">Status</th><th class="p-4">Updated (IST)</th><th class="p-4">Action</th></tr></thead>
+        <thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-4"><SortableHeader Label="Headline" Column="Headline" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Category / District" Column="Category" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Status" Column="Status" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Updated (IST)" Column="Updated" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4">Action</th></tr></thead>
         <tbody>
             @if (busy) { <TableSkeleton Columns="5"/> }
             else if (data is null || data.Items.Count == 0) { <tr><td colspan="5" class="p-8 text-center text-slate-500">No news articles found.</td></tr> }
             else
             {
-                @foreach (var item in data.Items)
+                @foreach (var item in SortedItems)
                 {
                     <tr @key="item.Id" class="border-t border-slate-100 hover:bg-slate-50">
                         <td class="min-w-56 p-4"><p lang="hi" class="font-semibold">@item.Title</p><p class="mt-1 text-xs text-slate-500">@item.Slug · @item.Origin · v@(item.Version)</p>
@@ -36,7 +36,7 @@
                         <td class="p-4">@CategoryName(item.CategoryId)<p class="text-xs text-slate-500">@DistrictName(item.DistrictId)</p></td>
                         <td class="p-4"><StatusPill Value="@item.Status"/></td>
                         <td class="whitespace-nowrap p-4 text-slate-600">@item.UpdatedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm")</td>
-                        <td class="whitespace-nowrap p-4"><a href="@($"editorial/news/{item.Id}")" class="font-medium text-red-700">@(item.Status is "Draft" or "Rejected" ? "Edit" : "View")</a><a href="@($"editorial/news/{item.Id}/workflow")" class="ml-3 text-slate-600">Workflow</a><a href="@($"editorial/news/{item.Id}/revisions")" class="ml-3 text-slate-600">History</a></td>
+                        <td class="whitespace-nowrap p-4"><div class="flex items-center gap-1.5"><a href="@($"editorial/news/{item.Id}")" title="@(item.Status is "Draft" or "Rejected" ? "Edit article" : "View article")" aria-label="@(item.Status is "Draft" or "Rejected" ? "Edit article" : "View article")" class="kw-icon-btn"><UiIcon Name="@(item.Status is "Draft" or "Rejected" ? "edit" : "eye")"/></a><a href="@($"editorial/news/{item.Id}/workflow")" title="Open workflow" aria-label="Open workflow" class="kw-icon-btn"><UiIcon Name="workflow"/></a><a href="@($"editorial/news/{item.Id}/revisions")" title="Revision history" aria-label="Revision history" class="kw-icon-btn"><UiIcon Name="history"/></a></div></td>
                     </tr>
                 }
             }
@@ -53,10 +53,18 @@
     private ArticlePage? data;
     private List<CategoryItem> categories = [];
     private List<RegionItem> districts = [];
-    private string search = "", status = "";
+    private string search = "", status = "", sortCol = "Updated";
     private string? error;
     private int page = 1;
-    private bool busy = true;
+    private bool busy = true, sortDesc = true;
+    private IEnumerable<ArticleListItem> SortedItems => (data?.Items ?? []).OrderByWithDirection(sortCol, sortDesc, (col, x) => col switch
+    {
+        "Headline" => x.Title,
+        "Category" => CategoryName(x.CategoryId),
+        "Status" => x.Status,
+        _ => x.UpdatedAt
+    });
+    private void SortBy(string col) { if (sortCol == col) sortDesc = !sortDesc; else { sortCol = col; sortDesc = col == "Updated"; } }
     protected override async Task OnInitializedAsync()
     {
         try { categories = await PublicApi.GetPublicCategoriesAsync(stop.Token); districts = await PublicApi.GetPublicDistrictsAsync(stop.Token); }

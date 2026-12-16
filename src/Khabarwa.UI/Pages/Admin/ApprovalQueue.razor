@@ -42,7 +42,7 @@
                 {
                     <th class="w-10 p-4"><input type="checkbox" aria-label="Select all on page" checked="@AllPageSelected" disabled="@(busy || data is null || data.Items.Count == 0)" @onchange="ToggleAllOnPage" /></th>
                 }
-                <th class="p-4">Headline</th><th class="p-4">Origin</th><th class="p-4">Updated (IST)</th><th class="p-4">Action</th>
+                <th class="p-4"><SortableHeader Label="Headline" Column="Headline" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Origin" Column="Origin" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Updated (IST)" Column="Updated" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4">Action</th>
             </tr>
         </thead>
         <tbody>
@@ -50,14 +50,14 @@
             else if (data is null || data.Items.Count == 0) { <tr><td colspan="@(CanBulkPublish ? 5 : 4)" class="p-8 text-center text-slate-500">No articles in this stage.</td></tr> }
             else
             {
-                @foreach (var row in data.Items)
+                @foreach (var row in SortedItems)
                 {
                     <tr @key="row.Id" class="border-t border-slate-100">
                         @if (CanBulkPublish)
                         {
                             <td class="p-4"><input type="checkbox" aria-label="@($"Select {row.Title}")" checked="@selectedIds.Contains(row.Id)" disabled="@busy" @onchange="e => ToggleRow(row.Id, e)" /></td>
                         }
-                        <td class="p-4 font-semibold" lang="hi">@row.Title</td><td class="p-4">@row.Origin</td><td class="whitespace-nowrap p-4">@row.UpdatedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm")</td><td class="p-4"><a href="@($"editorial/news/{row.Id}/workflow")" class="font-medium text-red-700">Open review</a></td>
+                        <td class="p-4 font-semibold" lang="hi">@row.Title</td><td class="p-4">@row.Origin</td><td class="whitespace-nowrap p-4">@row.UpdatedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm")</td><td class="p-4"><a href="@($"editorial/news/{row.Id}/workflow")" title="Open review" aria-label="Open review" class="kw-icon-btn"><UiIcon Name="eye"/></a></td>
                     </tr>
                 }
             }
@@ -73,11 +73,18 @@
     private static readonly string[] Stages = ["PendingApproval","UnderReview","Approved","Rejected","Published","Archived"];
     private readonly CancellationTokenSource stop = new();
     private readonly HashSet<Guid> selectedIds = [];
-    private string status="PendingApproval", search="";
+    private string status="PendingApproval", search="", sortCol="Updated";
     private ArticlePage? data;
     private string? error, bulkSummary;
-    private bool busy=true, confirmingBulk, confirmPublish;
+    private bool busy=true, confirmingBulk, confirmPublish, sortDesc=true;
     private int page=1;
+    private IEnumerable<ArticleListItem> SortedItems => (data?.Items ?? []).OrderByWithDirection(sortCol, sortDesc, (col, x) => col switch
+    {
+        "Headline" => x.Title,
+        "Origin" => x.Origin,
+        _ => x.UpdatedAt
+    });
+    private void SortBy(string col) { if (sortCol == col) sortDesc = !sortDesc; else { sortCol = col; sortDesc = col == "Updated"; } }
     private bool CanBulkApprove => status is "PendingApproval" or "UnderReview";
     private bool CanBulkPublish => status is "PendingApproval" or "UnderReview" or "Approved";
     private bool AllPageSelected => data is { Items.Count: > 0 } && data.Items.All(x => selectedIds.Contains(x.Id));

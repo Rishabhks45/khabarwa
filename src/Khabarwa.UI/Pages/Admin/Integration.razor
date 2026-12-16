@@ -30,11 +30,11 @@
 </div>
 <section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
     <div class="flex items-center justify-between gap-3"><h2 class="font-semibold">API keys</h2><button disabled="@busy" @onclick="OpenCreateAsync" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white">Create API key</button></div>
-    <div class="kw-table-toolbar mt-4"><input aria-label="Search API keys" placeholder="Search key name or prefix" @bind="keySearch" @bind:event="oninput" class="kw-filter-input w-full"/></div><div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Name</th><th class="p-3">Prefix</th><th class="p-3">Expires (IST)</th><th class="p-3">Status</th><th class="p-3">Action</th></tr></thead><tbody>
+    <div class="kw-table-toolbar mt-4"><input aria-label="Search API keys" placeholder="Search key name or prefix" @bind="keySearch" @bind:event="oninput" class="kw-filter-input w-full"/></div><div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3"><SortableHeader Label="Name" Column="Name" CurrentColumn="@keySortCol" Descending="@keySortDesc" Disabled="@busy" OnSort="SortKeysBy"/></th><th class="p-3"><SortableHeader Label="Prefix" Column="Prefix" CurrentColumn="@keySortCol" Descending="@keySortDesc" Disabled="@busy" OnSort="SortKeysBy"/></th><th class="p-3"><SortableHeader Label="Expires (IST)" Column="Expires" CurrentColumn="@keySortCol" Descending="@keySortDesc" Disabled="@busy" OnSort="SortKeysBy"/></th><th class="p-3"><SortableHeader Label="Status" Column="Status" CurrentColumn="@keySortCol" Descending="@keySortDesc" Disabled="@busy" OnSort="SortKeysBy"/></th><th class="p-3">Action</th></tr></thead><tbody>
         @if(busy&&keys.Count==0){<TableSkeleton Columns="5"/>}
-        @foreach (var key in keys.Where(x=>string.IsNullOrWhiteSpace(keySearch)||x.Name.Contains(keySearch.Trim(),StringComparison.OrdinalIgnoreCase)||x.Prefix.Contains(keySearch.Trim(),StringComparison.OrdinalIgnoreCase)))
+        @foreach (var key in SortedApiKeys)
         {
-            <tr @key="key.Id" class="border-t"><td class="p-3 font-medium">@key.Name</td><td class="p-3 font-mono text-xs">@key.Prefix…</td><td class="p-3">@FormatDate(key.ExpiresAt)</td><td class="p-3"><StatusPill Value="@(key.RevokedAt.HasValue?"Revoked":key.ExpiresAt<=DateTimeOffset.UtcNow?"Expired":"Issued")"/></td><td class="p-3"><button disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => revokeId=key.Id" class="text-red-700 disabled:opacity-40">Revoke</button></td></tr>
+            <tr @key="key.Id" class="border-t"><td class="p-3 font-medium">@key.Name</td><td class="p-3 font-mono text-xs">@key.Prefix…</td><td class="p-3">@FormatDate(key.ExpiresAt)</td><td class="p-3"><StatusPill Value="@(key.RevokedAt.HasValue?"Revoked":key.ExpiresAt<=DateTimeOffset.UtcNow?"Expired":"Issued")"/></td><td class="p-3"><button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => revokeId=key.Id" title="Revoke API key" aria-label="Revoke API key" class="kw-icon-btn kw-icon-btn-danger"><UiIcon Name="ban"/></button></td></tr>
         }
         @if (!busy && keys.Count==0) { <tr><td colspan="5" class="p-6 text-center text-slate-500">No integration keys issued.</td></tr> }
     </tbody></table></div>
@@ -46,33 +46,29 @@
         <button disabled="@busy" @onclick="OpenCreateMcp" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white">Create MCP key</button>
     </div>
     <div class="kw-table-toolbar mt-4"><input aria-label="Search MCP access keys" placeholder="Search MCP key name or prefix" @bind="mcpKeySearch" @bind:event="oninput" class="kw-filter-input w-full"/></div>
-    <div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Name</th><th class="p-3">Prefix</th><th class="p-3">Access Mode</th><th class="p-3">Enabled</th><th class="p-3">Expires (IST)</th><th class="p-3">Status</th><th class="p-3">Action</th></tr></thead><tbody>
+    <div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3"><SortableHeader Label="Name" Column="Name" CurrentColumn="@mcpSortCol" Descending="@mcpSortDesc" Disabled="@busy" OnSort="SortMcpKeysBy"/></th><th class="p-3"><SortableHeader Label="Prefix" Column="Prefix" CurrentColumn="@mcpSortCol" Descending="@mcpSortDesc" Disabled="@busy" OnSort="SortMcpKeysBy"/></th><th class="p-3"><SortableHeader Label="Access Mode" Column="Mode" CurrentColumn="@mcpSortCol" Descending="@mcpSortDesc" Disabled="@busy" OnSort="SortMcpKeysBy"/></th><th class="p-3"><SortableHeader Label="Enabled" Column="Enabled" CurrentColumn="@mcpSortCol" Descending="@mcpSortDesc" Disabled="@busy" OnSort="SortMcpKeysBy"/></th><th class="p-3"><SortableHeader Label="Expires (IST)" Column="Expires" CurrentColumn="@mcpSortCol" Descending="@mcpSortDesc" Disabled="@busy" OnSort="SortMcpKeysBy"/></th><th class="p-3"><SortableHeader Label="Status" Column="Status" CurrentColumn="@mcpSortCol" Descending="@mcpSortDesc" Disabled="@busy" OnSort="SortMcpKeysBy"/></th><th class="p-3">Action</th></tr></thead><tbody>
         @if(busy&&mcpKeys.Count==0){<TableSkeleton Columns="7"/>}
-        @foreach (var key in mcpKeys.Where(x=>string.IsNullOrWhiteSpace(mcpKeySearch)||x.Name.Contains(mcpKeySearch.Trim(),StringComparison.OrdinalIgnoreCase)||x.Prefix.Contains(mcpKeySearch.Trim(),StringComparison.OrdinalIgnoreCase)))
+        @foreach (var key in SortedMcpKeys)
         {
             <tr @key="key.Id" class="border-t">
                 <td class="p-3 font-medium">
                     <div>@key.Name</div>
-                    <div class="mt-0.5 flex flex-wrap items-center gap-2">
+                    <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                         <span class="text-[11px] font-mono text-slate-500">@key.Id</span>
-                        <button type="button" @onclick='() => CopyTextAsync(key.Id.ToString(), "Client ID")' class="text-[11px] font-medium text-slate-700 underline">Copy ID</button>
+                        <button type="button" @onclick='() => CopyTextAsync(key.Id.ToString(), "Client ID")' title="Copy Client ID" aria-label="Copy Client ID" class="inline-flex items-center justify-center rounded p-1 text-slate-600 hover:bg-slate-100 hover:text-red-700"><UiIcon Name="copy" CssClass="size-3.5 shrink-0"/></button>
                     </div>
                 </td>
                 <td class="p-3 font-mono text-xs">@key.Prefix…</td>
                 <td class="p-3">
                     <CustomSelect TValue="McpKeyAccessMode" Label="@($"Access mode for {key.Name}")" Value="@key.AccessMode" ValueChanged="@(mode => UpdateMcpAccessAsync(key, key.IsEnabled, mode, null))" Options="@mcpAccessModeOptions" AllowClear="false" ShowSearch="false" Disabled="@(busy || key.RevokedAt.HasValue)" Class="min-w-32" />
-                    <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-600">
-                        <span>@CountEnabledTools(EffectiveKeyPermissions(key)) / 25 tools</span>
-                        <button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => OpenEditMcpPermissions(key)" class="font-medium text-red-700 underline disabled:opacity-40">Permissions</button>
-                    </div>
+                    <div class="mt-1 text-[11px] text-slate-600">@CountEnabledTools(EffectiveKeyPermissions(key)) / 25 tools</div>
                 </td>
                 <td class="p-3 whitespace-nowrap">
                     <StatusPill Value="@(key.IsEnabled ? "Enabled" : "Disabled")" />
-                    <button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => UpdateMcpAccessAsync(key, !key.IsEnabled, key.AccessMode, key.Permissions == McpKeyPermissions.None ? null : key.Permissions)" class="ml-2 text-xs font-medium text-slate-700 underline disabled:opacity-40">@(key.IsEnabled ? "Disable" : "Enable")</button>
                 </td>
                 <td class="p-3 whitespace-nowrap">@FormatDate(key.ExpiresAt)</td>
                 <td class="p-3"><StatusPill Value="@(key.RevokedAt.HasValue?"Revoked":key.ExpiresAt<=DateTimeOffset.UtcNow?"Expired":"Active")"/></td>
-                <td class="p-3"><button disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => revokeMcpId=key.Id" class="text-red-700 disabled:opacity-40">Revoke</button></td>
+                <td class="whitespace-nowrap p-3"><div class="flex items-center gap-1.5"><button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => OpenEditMcpPermissions(key)" title="Tool permissions" aria-label="Tool permissions" class="kw-icon-btn"><UiIcon Name="sliders"/></button><button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => UpdateMcpAccessAsync(key, !key.IsEnabled, key.AccessMode, key.Permissions == McpKeyPermissions.None ? null : key.Permissions)" title="@(key.IsEnabled ? "Disable key" : "Enable key")" aria-label="@(key.IsEnabled ? "Disable key" : "Enable key")" class="kw-icon-btn"><UiIcon Name="power"/></button><button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => revokeMcpId=key.Id" title="Revoke MCP key" aria-label="Revoke MCP key" class="kw-icon-btn kw-icon-btn-danger"><UiIcon Name="ban"/></button></div></td>
             </tr>
         }
         @if (!busy && mcpKeys.Count==0) { <tr><td colspan="7" class="p-6 text-center text-slate-500">No MCP access keys issued.</td></tr> }
@@ -81,9 +77,9 @@
 </section>
 <section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
     <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="font-semibold">Ingestion logs</h2><CustomSelect TValue="int?" Label="HTTP status filter" @bind-Value="status" @bind-Value:after="FilterAsync" Options="@(new[]{200,201,400,403,409,500}.Select(x=>new SelectChoice<int?>(x,x.ToString())))" Placeholder="All status codes" Disabled="@busy" Class="min-w-44" /></div>
-    <div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Timestamp (IST)</th><th class="p-3">Key name</th><th class="p-3">HTTP status</th><th class="p-3">Duration</th></tr></thead><tbody>
+    <div class="mt-4 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3"><SortableHeader Label="Timestamp (IST)" Column="Timestamp" CurrentColumn="@logSortCol" Descending="@logSortDesc" Disabled="@busy" OnSort="SortLogsBy"/></th><th class="p-3"><SortableHeader Label="Key name" Column="KeyName" CurrentColumn="@logSortCol" Descending="@logSortDesc" Disabled="@busy" OnSort="SortLogsBy"/></th><th class="p-3"><SortableHeader Label="HTTP status" Column="Status" CurrentColumn="@logSortCol" Descending="@logSortDesc" Disabled="@busy" OnSort="SortLogsBy"/></th><th class="p-3"><SortableHeader Label="Duration" Column="Duration" CurrentColumn="@logSortCol" Descending="@logSortDesc" Disabled="@busy" OnSort="SortLogsBy"/></th></tr></thead><tbody>
         @if(busy&&logs is null){<TableSkeleton Columns="4"/>}
-        @foreach (var row in logs?.Items ?? [])
+        @foreach (var row in SortedLogs)
         {
             <tr @key="row.Id" class="border-t"><td class="whitespace-nowrap p-3">@FormatDate(row.CreatedAt)</td><td class="p-3">@row.KeyName</td><td class="p-3"><span class="@($"kw-status-pill kw-status-{(row.StatusCode<300?"green":row.StatusCode<500?"amber":"red")}")">@row.StatusCode</span></td><td class="p-3">@row.DurationMs ms</td></tr>
         }
@@ -295,9 +291,40 @@
     private int? status;
     private Guid? owner,revokeId,revokeMcpId,mcpCreatedId;
     private McpAccessKeyItem? editingMcpKey;
-    private string name="",staffSearch="",keySearch="",mcpKeySearch="",mcpName="";
+    private string name="",staffSearch="",keySearch="",mcpKeySearch="",mcpName="",keySortCol="Expires",mcpSortCol="Expires",logSortCol="Timestamp";
     private string? error,dialogError,secret,mcpDialogError,mcpSecret,editMcpError;
-    private bool busy,creating,creatingMcp,mcpEnabled=true,editMcpEnabled=true,showingGuide;
+    private bool busy,creating,creatingMcp,mcpEnabled=true,editMcpEnabled=true,showingGuide,keySortDesc=true,mcpSortDesc=true,logSortDesc=true;
+    private IEnumerable<IntegrationKeyItem> SortedApiKeys => keys
+        .Where(x=>string.IsNullOrWhiteSpace(keySearch)||x.Name.Contains(keySearch.Trim(),StringComparison.OrdinalIgnoreCase)||x.Prefix.Contains(keySearch.Trim(),StringComparison.OrdinalIgnoreCase))
+        .OrderByWithDirection(keySortCol, keySortDesc, (col, x) => col switch
+        {
+            "Name" => x.Name,
+            "Prefix" => x.Prefix,
+            "Status" => x.RevokedAt.HasValue ? "Revoked" : x.ExpiresAt <= DateTimeOffset.UtcNow ? "Expired" : "Issued",
+            _ => x.ExpiresAt
+        });
+    private IEnumerable<McpAccessKeyItem> SortedMcpKeys => mcpKeys
+        .Where(x=>string.IsNullOrWhiteSpace(mcpKeySearch)||x.Name.Contains(mcpKeySearch.Trim(),StringComparison.OrdinalIgnoreCase)||x.Prefix.Contains(mcpKeySearch.Trim(),StringComparison.OrdinalIgnoreCase))
+        .OrderByWithDirection(mcpSortCol, mcpSortDesc, (col, x) => col switch
+        {
+            "Name" => x.Name,
+            "Prefix" => x.Prefix,
+            "Mode" => x.AccessMode.ToString(),
+            "Enabled" => x.IsEnabled,
+            "Status" => x.RevokedAt.HasValue ? "Revoked" : x.ExpiresAt <= DateTimeOffset.UtcNow ? "Expired" : "Active",
+            _ => x.ExpiresAt
+        });
+    private IEnumerable<IngestionLogItem> SortedLogs => (logs?.Items ?? [])
+        .OrderByWithDirection(logSortCol, logSortDesc, (col, x) => col switch
+        {
+            "KeyName" => x.KeyName,
+            "Status" => x.StatusCode,
+            "Duration" => x.DurationMs,
+            _ => x.CreatedAt
+        });
+    private void SortKeysBy(string col) { if (keySortCol == col) keySortDesc = !keySortDesc; else { keySortCol = col; keySortDesc = col == "Expires"; } }
+    private void SortMcpKeysBy(string col) { if (mcpSortCol == col) mcpSortDesc = !mcpSortDesc; else { mcpSortCol = col; mcpSortDesc = col == "Expires"; } }
+    private void SortLogsBy(string col) { if (logSortCol == col) logSortDesc = !logSortDesc; else { logSortCol = col; logSortDesc = col is "Timestamp" or "Duration"; } }
     private string McpEndpointUrl => ApiHttp.BaseAddress is not null ? new Uri(ApiHttp.BaseAddress, "mcp").ToString() : "/mcp";
     private string IntegrationBaseUrl => ApiHttp.BaseAddress is not null ? new Uri(ApiHttp.BaseAddress, "api/v1/integration").ToString() : "/api/v1/integration";
     private string SampleJsonRpc => $"POST {McpEndpointUrl}\nAuthorization: Bearer <YOUR_MCP_KEY>\nContent-Type: application/json\n\n{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{{}}}}";

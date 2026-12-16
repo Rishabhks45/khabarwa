@@ -70,6 +70,9 @@ public sealed class SocialDeliveryQueueWorker(
                         break;
                     if (outcome == SocialQueueStepOutcome.PausedOnAccountError)
                         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+                    else
+                        // Pace consecutive Meta Graph API posts to avoid #368 burst-spam throttling.
+                        await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

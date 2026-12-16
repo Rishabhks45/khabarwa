@@ -98,12 +98,20 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
             "errors_first"=>query.OrderBy(x=>x.Post.Status=="Unknown"||x.Post.Status=="Sending"||x.Post.Status=="Failed"||x.Post.ErrorCode!=""?0:1)
                 .ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
             "attempts_desc"=>query.OrderByDescending(x=>x.Post.Attempts).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "attempts_asc"=>query.OrderBy(x=>x.Post.Attempts).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
             "status"=>query.OrderBy(x=>x.Post.Status).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "status_desc"=>query.OrderByDescending(x=>x.Post.Status).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "destination"=>query.OrderBy(x=>x.AccountName).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "destination_desc"=>query.OrderByDescending(x=>x.AccountName).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "caption"=>query.OrderBy(x=>x.Post.Caption).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "caption_desc"=>query.OrderByDescending(x=>x.Post.Caption).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
             _=>query.OrderByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id)
         };
         var total=await query.CountAsync(ct);
+        var publishedCount=await query.CountAsync(x=>x.Post.Status=="Published",ct);
+        var needsAttentionCount=await query.CountAsync(x=>x.Post.Status=="Unknown"||x.Post.Status=="Sending"||x.Post.Status=="Failed",ct);
         var rows=await ordered.Skip((page-1)*20).Take(20).ToListAsync(ct);
-        return new(rows.Select(x=>Post(x.Post,x.Platform)).ToList(),total,page,20);
+        return new(rows.Select(x=>Post(x.Post,x.Platform)).ToList(),total,page,20,publishedCount,needsAttentionCount);
     }
     public async Task<(SocialResult Result,SocialPostItem? Post)> CreatePostAsync(Guid actor,SocialPostRequest request,CancellationToken ct)
     {
@@ -317,7 +325,7 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
         if(next is null)return SocialQueueStepOutcome.Idle;
         var (res,post)=await DeliverAsync(next.Id,ct);
         if(res==SocialResult.Conflict)return SocialQueueStepOutcome.Processed;
-        if(res==SocialResult.Unavailable||(post is not null&&post.ErrorCode is "META_190" or "META_200"))
+        if(res==SocialResult.Unavailable||(post is not null&&post.ErrorCode is "META_190" or "META_200" or "META_368" or "META_4" or "META_17" or "META_32" or "META_613" or "HTTP_429"))
         {
             var now=clock.GetUtcNow();
             await db.SocialPosts.Where(x=>x.AccountId==next.AccountId&&x.Status=="Queued"&&x.ContainerId=="")

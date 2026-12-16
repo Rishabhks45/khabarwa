@@ -10,18 +10,18 @@
         <button type="button" class="fixed inset-0 z-30 bg-slate-950/50 lg:hidden" aria-label="Close navigation overlay" @onclick="CloseMobile"></button>
     }
     <aside id="editorial-sidebar" class="@SidebarClass" aria-label="Editorial sidebar">
-        <div class="kw-admin-brand flex items-center gap-3 px-3">
-            <a href="/" class="flex min-w-0 flex-1 items-center gap-2" aria-label="Khabarwa home">
+        <div class="kw-admin-brand relative flex items-center justify-center px-3">
+            <a href="/" class="flex min-w-0 items-center justify-center gap-2 text-center" aria-label="Khabarwa home">
                 @if (CollapsedDesktop)
                 {
                     <BrandLogo MarkOnly="true" />
                 }
                 else
                 {
-                    <span class="min-w-0"><BrandLogo /><span class="block text-[10px] uppercase tracking-wider text-slate-500">Editorial workspace</span></span>
+                    <span class="flex min-w-0 flex-col items-center text-center"><BrandLogo /><span class="block text-[10px] uppercase tracking-wider text-slate-500">Editorial workspace</span></span>
                 }
             </a>
-            <button type="button" aria-label="Close navigation" class="rounded p-2 text-slate-600 lg:hidden" @onclick="CloseMobile"><UiIcon Name="close" /></button>
+            <button type="button" aria-label="Close navigation" class="absolute right-2 rounded p-2 text-slate-600 lg:hidden" @onclick="CloseMobile"><UiIcon Name="close" /></button>
         </div>
         <AuthorizeView><div class="kw-admin-role @(CollapsedDesktop?"sr-only":"")">@(context.User.IsInRole("SuperAdmin")?"SuperAdmin":"BackOfficeUser")</div></AuthorizeView>
         <nav class="kw-admin-menu" aria-label="Editorial navigation" tabindex="0">

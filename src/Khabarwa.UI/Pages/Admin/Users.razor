@@ -48,17 +48,17 @@
 }
 <section class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white kw-table-panel">
     <table class="kw-data-table">
-        <thead class="bg-slate-100 text-slate-600"><tr><th class="p-4">Name</th><th class="p-4">Email</th><th class="p-4">Status</th><th class="p-4">Actions</th></tr></thead>
+        <thead class="bg-slate-100 text-slate-600"><tr><th class="p-4"><SortableHeader Label="Name" Column="Name" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Email" Column="Email" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Status" Column="Status" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4">Actions</th></tr></thead>
         <tbody>
             @if (busy) { <TableSkeleton Columns="4"/> }
             else if(data is null){<tr><td colspan="4" class="p-6 text-center text-slate-500">Staff data unavailable.</td></tr>}
             else if (data.Items.Count == 0) { <tr><td colspan="4" class="p-4">No staff users found.</td></tr> }
             else
             {
-                @foreach (var user in data.Items)
+                @foreach (var user in SortedUsers)
                 {
                     <tr class="border-t border-slate-100"><td class="p-4 font-medium">@user.DisplayName</td><td class="p-4">@user.Email</td><td class="p-4"><StatusPill Value="@(user.IsActive?"Active":"Inactive")"/></td>
-                        <td class="whitespace-nowrap p-4"><button disabled="@busy" @onclick="() => Edit(user)" class="mr-3 text-red-700">Edit</button><button disabled="@busy" @onclick="() => Reset(user)" class="text-slate-700">Reset password</button></td></tr>
+                        <td class="whitespace-nowrap p-4"><div class="flex items-center gap-1.5"><button type="button" disabled="@busy" @onclick="() => Edit(user)" title="Edit staff user" aria-label="Edit staff user" class="kw-icon-btn"><UiIcon Name="edit"/></button><button type="button" disabled="@busy" @onclick="() => Reset(user)" title="Reset password" aria-label="Reset password" class="kw-icon-btn"><UiIcon Name="key"/></button></div></td></tr>
                 }
             }
         </tbody>
@@ -71,12 +71,19 @@
 
 @code {
     private StaffPage? data;
-    private string search = "";
+    private string search = "", sortCol = "Name";
     private string? mode, message;
     private Guid selected;
     private int page = 1;
-    private bool busy;
+    private bool busy, sortDesc;
     private FormModel form = new();
+    private IEnumerable<StaffUserDto> SortedUsers => (data?.Items ?? []).OrderByWithDirection(sortCol, sortDesc, (col, x) => col switch
+    {
+        "Email" => x.Email,
+        "Status" => x.IsActive,
+        _ => x.DisplayName
+    });
+    private void SortBy(string col) { if (sortCol == col) sortDesc = !sortDesc; else { sortCol = col; sortDesc = false; } }
 
     protected override Task OnInitializedAsync() => LoadAsync();
     private async Task LoadAsync()

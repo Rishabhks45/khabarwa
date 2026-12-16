@@ -40,7 +40,7 @@ else if(report is { } data)
                 <div class="mt-2 flex justify-between text-xs text-slate-500"><span>@data.From.ToString("dd MMM")</span><span>@data.Through.ToString("dd MMM")</span></div>
             </div>
         }
-        <details class="mt-4 text-sm"><summary class="cursor-pointer font-medium">Daily values</summary><div class="mt-2 max-h-64 overflow-y-auto"><table class="w-full"><thead><tr class="text-left text-slate-500"><th class="p-2">Date (IST)</th><th class="p-2 text-right">Views</th></tr></thead><tbody>@foreach(var point in data.Daily){<tr class="border-t"><td class="p-2">@point.Day.ToString("dd MMM yyyy")</td><td class="p-2 text-right tabular-nums">@point.Views.ToString("N0")</td></tr>}</tbody></table></div></details>
+        <details class="mt-4 text-sm"><summary class="cursor-pointer font-medium">Daily values</summary><div class="mt-2 max-h-64 overflow-y-auto"><table class="w-full"><thead><tr class="text-left text-slate-500"><th class="p-2"><SortableHeader Label="Date (IST)" Column="Day" CurrentColumn="@dailySortCol" Descending="@dailySortDesc" OnSort="SortDailyBy"/></th><th class="p-2 text-right"><SortableHeader Label="Views" Column="Views" CurrentColumn="@dailySortCol" Descending="@dailySortDesc" AlignRight="true" OnSort="SortDailyBy"/></th></tr></thead><tbody>@foreach(var point in SortedDaily(data.Daily)){<tr class="border-t"><td class="p-2">@point.Day.ToString("dd MMM yyyy")</td><td class="p-2 text-right tabular-nums">@point.Views.ToString("N0")</td></tr>}</tbody></table></div></details>
     </section>
     <div class="mt-5 grid gap-5 xl:grid-cols-2">
         <AnalyticsGroupTable Title="Category performance" Items="@data.Categories" />
@@ -48,9 +48,9 @@ else if(report is { } data)
     </div>
     <section class="mt-5 rounded-xl border bg-white p-5">
         <h2 class="font-semibold">Top 20 articles</h2>
-        <div class="mt-3 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs text-slate-600"><tr><th class="p-3">Headline</th><th class="p-3">Current status</th><th class="p-3 text-right">Views</th></tr></thead><tbody>
-        @foreach(var row in data.TopArticles){<tr @key="row.Id" class="border-t"><td class="p-3"><a class="font-medium text-red-700 hover:underline" href="@($"editorial/news/{row.Id}/workflow")">@row.Title</a></td><td class="p-3"><StatusPill Value="@row.Status"/></td><td class="p-3 text-right tabular-nums">@row.Views.ToString("N0")</td></tr>}
-        @if(data.TopArticles.Count==0){<tr><td colspan="3" class="p-5 text-center text-slate-500">No viewed articles.</td></tr>}
+        <div class="mt-3 overflow-x-auto"><table class="kw-data-table"><thead class="bg-slate-100 text-xs text-slate-600"><tr><th class="p-3"><SortableHeader Label="Headline" Column="Headline" CurrentColumn="@topSortCol" Descending="@topSortDesc" OnSort="SortTopBy"/></th><th class="p-3"><SortableHeader Label="Current status" Column="Status" CurrentColumn="@topSortCol" Descending="@topSortDesc" OnSort="SortTopBy"/></th><th class="p-3 text-right"><SortableHeader Label="Views" Column="Views" CurrentColumn="@topSortCol" Descending="@topSortDesc" AlignRight="true" OnSort="SortTopBy"/></th><th class="p-3">Action</th></tr></thead><tbody>
+        @foreach(var row in SortedTop(data.TopArticles)){<tr @key="row.Id" class="border-t"><td class="p-3 font-medium">@row.Title</td><td class="p-3"><StatusPill Value="@row.Status"/></td><td class="p-3 text-right tabular-nums">@row.Views.ToString("N0")</td><td class="p-3"><a href="@($"editorial/news/{row.Id}/workflow")" title="Open workflow" aria-label="Open workflow" class="kw-icon-btn"><UiIcon Name="workflow"/></a></td></tr>}
+        @if(data.TopArticles.Count==0){<tr><td colspan="4" class="p-5 text-center text-slate-500">No viewed articles.</td></tr>}
         </tbody></table></div>
     </section>
     <section class="mt-5 rounded-xl border bg-white p-5">
@@ -65,8 +65,18 @@ else if(report is { } data)
     private readonly CancellationTokenSource stop=new();
     private AnalyticsReport? report;
     private int days=30;
-    private bool busy=true;
+    private bool busy=true,dailySortDesc=true,topSortDesc=true;
     private string? error;
+    private string dailySortCol="Day",topSortCol="Views";
+    private IEnumerable<DailyViews> SortedDaily(IReadOnlyList<DailyViews> rows) => rows.OrderByWithDirection(dailySortCol, dailySortDesc, (col, x) => col == "Views" ? (IComparable)x.Views : x.Day);
+    private IEnumerable<TopArticle> SortedTop(IReadOnlyList<TopArticle> rows) => rows.OrderByWithDirection(topSortCol, topSortDesc, (col, x) => col switch
+    {
+        "Headline" => x.Title,
+        "Status" => x.Status,
+        _ => x.Views
+    });
+    private void SortDailyBy(string col) { if (dailySortCol == col) dailySortDesc = !dailySortDesc; else { dailySortCol = col; dailySortDesc = true; } }
+    private void SortTopBy(string col) { if (topSortCol == col) topSortDesc = !topSortDesc; else { topSortCol = col; topSortDesc = col == "Views"; } }
     protected override Task OnInitializedAsync()=>LoadAsync();
     private async Task LoadAsync()
     {

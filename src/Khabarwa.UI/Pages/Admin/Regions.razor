@@ -54,7 +54,7 @@
 </UiDialog>
 <section class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white kw-table-panel">
     <table class="kw-data-table">
-        <thead class="bg-slate-100 text-xs font-semibold uppercase text-slate-600"><tr><th class="p-4">English name</th><th class="p-4">Hindi name</th><th class="p-4">Slug</th><th class="p-4">Status</th><th class="p-4">Action</th></tr></thead>
+        <thead class="bg-slate-100 text-xs font-semibold uppercase text-slate-600"><tr><th class="p-4"><SortableHeader Label="English name" Column="Name" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Hindi name" Column="Hindi" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Slug" Column="Slug" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4"><SortableHeader Label="Status" Column="Status" CurrentColumn="@sortCol" Descending="@sortDesc" Disabled="@busy" OnSort="SortBy"/></th><th class="p-4">Action</th></tr></thead>
         <tbody>
             @if (busy && rows.Count == 0)
             {
@@ -66,7 +66,7 @@
             {
                 @foreach (var row in Filtered)
                 {
-                    <tr @key="row.Id" class="border-t border-slate-100 hover:bg-slate-50"><td class="p-4 font-medium">@row.Name</td><td class="p-4">@row.NameHindi</td><td class="p-4 text-slate-500">@row.Slug</td><td class="p-4"><StatusPill Value="@(row.IsActive?"Active":"Inactive")"/></td><td class="p-4"><button disabled="@busy" @onclick="() => OpenEdit(row)" class="font-medium text-red-700">Edit</button></td></tr>
+                    <tr @key="row.Id" class="border-t border-slate-100 hover:bg-slate-50"><td class="p-4 font-medium">@row.Name</td><td class="p-4">@row.NameHindi</td><td class="p-4 text-slate-500">@row.Slug</td><td class="p-4"><StatusPill Value="@(row.IsActive?"Active":"Inactive")"/></td><td class="p-4"><button type="button" disabled="@busy" @onclick="() => OpenEdit(row)" title="Edit region" aria-label="Edit region" class="kw-icon-btn"><UiIcon Name="edit"/></button></td></tr>
                 }
             }
         </tbody>
@@ -81,18 +81,26 @@
     private readonly List<RegionItem>[] options = Enumerable.Range(0, 5).Select(_ => new List<RegionItem>()).ToArray();
     private RegionLevel level = RegionLevel.State;
     private List<RegionItem> rows = [];
-    private string search = "", status = "all";
+    private string search = "", status = "all", sortCol = "Name";
     private string? message;
-    private bool busy, editing;
+    private bool busy, editing, sortDesc;
     private Guid? editId;
     private MasterFormModel form = new();
     private bool CanAdd => level == RegionLevel.State || selected[(int)level - 1].HasValue;
     private Guid? ParentId => level == RegionLevel.State ? null : selected[(int)level - 1];
     private string ParentName => level == RegionLevel.State ? "" : options[(int)level - 1].FirstOrDefault(x => x.Id == ParentId)?.Name ?? "";
-    private IEnumerable<RegionItem> Filtered => rows.Where(x =>
-        (status == "all" || x.IsActive == (status == "active")) &&
-        (string.IsNullOrWhiteSpace(search) || x.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
-         x.NameHindi.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) || x.Slug.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)));
+    private IEnumerable<RegionItem> Filtered => rows
+        .Where(x => (status == "all" || x.IsActive == (status == "active")) &&
+            (string.IsNullOrWhiteSpace(search) || x.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             x.NameHindi.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) || x.Slug.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)))
+        .OrderByWithDirection(sortCol, sortDesc, (col, x) => col switch
+        {
+            "Hindi" => x.NameHindi,
+            "Slug" => x.Slug,
+            "Status" => x.IsActive,
+            _ => x.Name
+        });
+    private void SortBy(string col) { if (sortCol == col) sortDesc = !sortDesc; else { sortCol = col; sortDesc = false; } }
 
     protected override Task OnInitializedAsync() => LoadAsync();
     private string SelectedValue(int index) => selected[index]?.ToString() ?? "";

@@ -9,7 +9,7 @@ public sealed record SocialPostRequest(Guid ArticleId,Guid AccountId,[StringLeng
 public sealed record SocialPostItem(Guid Id,Guid ArticleId,Guid AccountId,string Platform,string Status,string Caption,string ArticleUrl,
     string ImageUrl,string ContainerId,string ExternalPostId,string ErrorCode,int Attempts,DateTimeOffset UpdatedAt,DateTimeOffset? PublishedAt,
     bool LinkInComment=true,string CommentId="");
-public sealed record SocialPostPage(IReadOnlyList<SocialPostItem> Items,int Total,int Page,int PageSize);
+public sealed record SocialPostPage(IReadOnlyList<SocialPostItem> Items,int Total,int Page,int PageSize,int PublishedCount=0,int NeedsAttentionCount=0);
 public sealed record BulkPrepareSocialRequest(Guid AccountId,bool LinkInComment=true,[Range(1,50)]int Limit=25);
 public sealed record BulkDeliverSocialRequest(List<Guid>? Ids=null,[StringLength(16)]string? Platform=null,[Range(1,50)]int Limit=25);
 public sealed record BulkSocialItemResult(Guid Id,Guid ArticleId,string Status,bool Succeeded,string? Error=null);
