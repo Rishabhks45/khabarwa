@@ -14,4 +14,6 @@ public sealed record BulkPrepareSocialRequest(Guid AccountId,bool LinkInComment=
 public sealed record BulkDeliverSocialRequest(List<Guid>? Ids=null,[StringLength(16)]string? Platform=null,[Range(1,50)]int Limit=25);
 public sealed record BulkSocialItemResult(Guid Id,Guid ArticleId,string Status,bool Succeeded,string? Error=null);
 public sealed record BulkSocialResult(int Requested,int Succeeded,int Failed,IReadOnlyList<BulkSocialItemResult> Items);
+public sealed record QueueSocialResult(int Queued,int Reverted,int ActiveQueuedOrSending);
+public enum SocialQueueStepOutcome { Idle=0,Processed=1,PausedOnAccountError=2 }
 public enum SocialResult { Success,NotFound,Conflict,Invalid,Unavailable }

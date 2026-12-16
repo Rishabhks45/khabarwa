@@ -8,30 +8,30 @@
 @implements IDisposable
 
 <PageTitle>Social Posts | Khabarwa</PageTitle>
-<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Distribution</p><h1 class="mt-1 text-2xl font-bold">Social publishing</h1><p class="mt-1 text-sm text-slate-600">Prepare and deliver posts for published articles only.</p></div><div class="flex flex-wrap gap-2"><button disabled="@(busy || queueRunning)" @onclick="RefreshAsync" class="kw-secondary-button">Refresh</button><button disabled="@(busy || queueRunning || accounts.All(x=>!x.IsActive))" @onclick="OpenPrepareAll" class="kw-secondary-button">Prepare all</button><button disabled="@(busy || queueRunning || ReadyDeliverableCount == 0)" @onclick="RequestBulkDeliverConfirm" class="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-40">@(selectedSocialIds.Count > 0 ? $"Publish selected ({selectedSocialIds.Count})" : $"Publish all Ready ({ReadyDeliverableCount})")</button><button disabled="@(busy || queueRunning)" @onclick="OpenComposeAsync" class="rounded bg-red-700 px-4 py-2 text-sm text-white">Prepare post</button></div></div>
-@if(queueRunning){<div role="status" class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><div class="flex items-center gap-2"><svg class="h-4 w-4 animate-spin text-blue-700" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg><span>Publishing queue: <strong>@queueProcessed / @queueTotal</strong> · @queueSucceeded published@(queueFailed > 0 ? $", {queueFailed} failed" : "")</span></div><button type="button" disabled="@queueCancelRequested" @onclick="RequestStopQueue" class="rounded border border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-blue-800 disabled:opacity-50">@(queueCancelRequested ? "Stopping..." : "Stop queue")</button></div>}
+<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Distribution</p><h1 class="mt-1 text-2xl font-bold">Social publishing</h1><p class="mt-1 text-sm text-slate-600">Prepare and deliver posts for published articles only.</p></div><div class="flex flex-wrap gap-2"><button disabled="@busy" @onclick="RefreshAsync" class="kw-secondary-button">Refresh</button><button disabled="@(busy || accounts.All(x=>!x.IsActive))" @onclick="OpenPrepareAll" class="kw-secondary-button">Prepare all</button><button disabled="@(busy || ReadyDeliverableCount == 0)" @onclick="RequestBulkDeliverConfirm" class="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-40">@(selectedSocialIds.Count > 0 ? $"Queue selected ({selectedSocialIds.Count})" : $"Publish all Ready ({ReadyDeliverableCount})")</button><button disabled="@busy" @onclick="OpenComposeAsync" class="rounded bg-red-700 px-4 py-2 text-sm text-white">Prepare post</button></div></div>
+@if(HasActiveServerQueue){<div role="status" class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><div class="flex items-center gap-2"><svg class="h-4 w-4 animate-spin text-blue-700" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg><span>Server queue active: <strong>@SendingOnPageCount</strong> publishing, <strong>@QueuedOnPageCount</strong> queued on this page · Continues even if you open another page.</span></div><button type="button" disabled="@(stoppingQueue || QueuedOnPageCount == 0)" @onclick="StopServerQueueAsync" class="rounded border border-blue-300 bg-white px-3 py-1 text-xs font-semibold text-blue-800 disabled:opacity-50">@(stoppingQueue ? "Stopping..." : "Stop queued")</button></div>}
 @if(bulkSocialSummary is not null){<p class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">@bulkSocialSummary</p>}
 <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Unknown or interrupted deliveries must be checked on the platform before any retry. Instagram caption links may not be clickable.</div>
 @if(error is not null){<p role="alert" class="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">@error</p>}
 <div class="mt-5 grid gap-3 sm:grid-cols-3"><MetricCard Label="Prepared posts" Value="@posts?.Total" Loading="@busy" Icon="share" Tone="blue" Description="Matching recorded posts"/><MetricCard Label="Published on this page" Value="@posts?.Items.Count(x=>x.Status=="Published")" Loading="@busy" Icon="check" Tone="green" Description="Confirmed platform delivery"/><MetricCard Label="Needs attention on this page" Value="@posts?.Items.Count(x=>x.Status is "Unknown" or "Sending" or "Failed")" Loading="@busy" Icon="eye" Tone="red" Description="Verify platform outcome before retry"/></div>
 <div class="kw-table-toolbar mt-5 flex flex-wrap gap-2">
-    <input aria-label="Search social posts" value="@tableSearch" @oninput="e=>tableSearch=e.Value?.ToString()??string.Empty" @onkeydown="OnTableSearchKeyDownAsync" placeholder="Search caption, article, URL, error" disabled="@(busy || queueRunning)" class="kw-filter-input min-w-48 flex-1" />
-    <CustomSelect TValue="string" Label="Delivery status" @bind-Value="statusFilter" @bind-Value:after="ApplyFiltersAsync" Options="@StatusFilterOptions" ClearValue="@string.Empty" Placeholder="All statuses" ShowSearch="false" Disabled="@(busy || queueRunning)" Class="min-w-40" />
-    <CustomSelect TValue="Guid?" Label="Destination filter" @bind-Value="accountFilter" @bind-Value:after="ApplyFiltersAsync" Options="@(accounts.Select(x=>new SelectChoice<Guid?>(x.Id,x.Platform+" — "+x.Name)))" Placeholder="All destinations" ShowSearch="false" Disabled="@(busy || queueRunning)" Class="min-w-44" />
-    <CustomSelect TValue="string" Label="Sort posts" @bind-Value="sortOrder" @bind-Value:after="ApplyFiltersAsync" Options="@SortOptions" AllowClear="false" ShowSearch="false" Disabled="@(busy || queueRunning)" Class="min-w-44" />
-    <button type="button" disabled="@(busy || queueRunning)" @onclick="ApplyFiltersAsync" class="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Search</button>
-    <button type="button" disabled="@(busy || queueRunning)" @onclick="ResetFiltersAsync" class="kw-secondary-button">Reset</button>
+    <input aria-label="Search social posts" value="@tableSearch" @oninput="e=>tableSearch=e.Value?.ToString()??string.Empty" @onkeydown="OnTableSearchKeyDownAsync" placeholder="Search caption, article, URL, error" disabled="@busy" class="kw-filter-input min-w-48 flex-1" />
+    <CustomSelect TValue="string" Label="Delivery status" @bind-Value="statusFilter" @bind-Value:after="ApplyFiltersAsync" Options="@StatusFilterOptions" ClearValue="@string.Empty" Placeholder="All statuses" ShowSearch="false" Disabled="@busy" Class="min-w-40" />
+    <CustomSelect TValue="Guid?" Label="Destination filter" @bind-Value="accountFilter" @bind-Value:after="ApplyFiltersAsync" Options="@(accounts.Select(x=>new SelectChoice<Guid?>(x.Id,x.Platform+" — "+x.Name)))" Placeholder="All destinations" ShowSearch="false" Disabled="@busy" Class="min-w-44" />
+    <CustomSelect TValue="string" Label="Sort posts" @bind-Value="sortOrder" @bind-Value:after="ApplyFiltersAsync" Options="@SortOptions" AllowClear="false" ShowSearch="false" Disabled="@busy" Class="min-w-44" />
+    <button type="button" disabled="@busy" @onclick="ApplyFiltersAsync" class="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white">Search</button>
+    <button type="button" disabled="@busy" @onclick="ResetFiltersAsync" class="kw-secondary-button">Reset</button>
 </div>
 <section class="kw-table-panel mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="w-10 p-3"><input type="checkbox" aria-label="Select all Ready posts" checked="@AllReadyOnPageSelected" disabled="@(busy || queueRunning || ReadyDeliverableCount == 0)" @onchange="ToggleAllReadyOnPage"/></th><th class="p-3">Destination</th><th class="p-3">Caption</th><th class="p-3">Delivery</th><th class="p-3">Attempts</th><th class="p-3">Updated (IST)</th><th class="p-3">Action</th></tr></thead><tbody>
+    <table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="w-10 p-3"><input type="checkbox" aria-label="Select all Ready posts" checked="@AllReadyOnPageSelected" disabled="@(busy || ReadyDeliverableCount == 0)" @onchange="ToggleAllReadyOnPage"/></th><th class="p-3">Destination</th><th class="p-3">Caption</th><th class="p-3">Delivery</th><th class="p-3">Attempts</th><th class="p-3">Updated (IST)</th><th class="p-3">Action</th></tr></thead><tbody>
     @if(busy && posts is null){<TableSkeleton Columns="7" Rows="4"/>}
     @foreach(var post in posts?.Items??[])
     {
-        <tr @key="post.Id" class="border-t border-slate-100 align-top"><td class="p-3">@if(post.Status is "Ready" or "ContainerReady"){<input type="checkbox" aria-label="Select post for bulk delivery" checked="@selectedSocialIds.Contains(post.Id)" disabled="@(busy || queueRunning)" @onchange="e=>ToggleSocialRow(post.Id,e)"/>}</td><td class="p-3 font-medium"><PlatformBadge Platform="@post.Platform"/><span class="block text-xs text-slate-500">@AccountName(post.AccountId)</span></td><td class="max-w-72 p-3"><p class="line-clamp-3 whitespace-pre-wrap break-words">@post.Caption</p><a href="@post.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs text-blue-700">Open article</a></td><td class="p-3">@if(queueRowStates.TryGetValue(post.Id,out var qState)){@if(qState=="Publishing"){<span class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"><svg class="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>Publishing...</span>}else{<span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800"><span class="h-2 w-2 animate-pulse rounded-full bg-amber-500" aria-hidden="true"></span>Queued</span>}}else{<StatusPill Value="@post.Status"/>}@if(!string.IsNullOrEmpty(post.ErrorCode)){<p class="mt-1 text-xs text-red-700">@post.ErrorCode</p>}</td><td class="p-3">@post.Attempts</td><td class="whitespace-nowrap p-3 text-xs">@FormatDate(post.UpdatedAt)</td><td class="p-3"><button disabled="@(busy || queueRunning)" @onclick="()=>Inspect(post)" class="text-sm font-semibold text-red-700">View / manage</button></td></tr>
+        <tr @key="post.Id" class="border-t border-slate-100 align-top"><td class="p-3">@if(post.Status is "Ready" or "ContainerReady"){<input type="checkbox" aria-label="Select post for bulk delivery" checked="@selectedSocialIds.Contains(post.Id)" disabled="@busy" @onchange="e=>ToggleSocialRow(post.Id,e)"/>}</td><td class="p-3 font-medium"><PlatformBadge Platform="@post.Platform"/><span class="block text-xs text-slate-500">@AccountName(post.AccountId)</span></td><td class="max-w-72 p-3"><p class="line-clamp-3 whitespace-pre-wrap break-words">@post.Caption</p><a href="@post.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs text-blue-700">Open article</a></td><td class="p-3">@if(post.Status=="Sending"){<span class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"><svg class="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>Publishing...</span>}else if(post.Status=="Queued"){<span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800"><span class="h-2 w-2 animate-pulse rounded-full bg-amber-500" aria-hidden="true"></span>Queued</span>}else{<StatusPill Value="@post.Status"/>}@if(!string.IsNullOrEmpty(post.ErrorCode)){<p class="mt-1 text-xs text-red-700">@post.ErrorCode</p>}</td><td class="p-3">@post.Attempts</td><td class="whitespace-nowrap p-3 text-xs">@FormatDate(post.UpdatedAt)</td><td class="p-3"><button disabled="@busy" @onclick="()=>Inspect(post)" class="text-sm font-semibold text-red-700">View / manage</button></td></tr>
     }
     @if(!busy && (posts is null||posts.Total==0)){<tr><td colspan="7" class="p-8 text-center text-slate-500">No social posts prepared.</td></tr>}
     </tbody></table>
-    @if(posts is not null){<TablePager Page="@posts.Page" PageSize="@posts.PageSize" Total="@posts.Total" Busy="@(busy || queueRunning)" Previous="PreviousAsync" Next="NextAsync"/>}
+    @if(posts is not null){<TablePager Page="@posts.Page" PageSize="@posts.PageSize" Total="@posts.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>}
 </section>
 <UiDialog Open="@composing" OpenChanged="CloseCompose" Title="Prepare social post" Drawer="true" Busy="@busy" DrawerSection="Social publishing" DrawerIcon="share">
     <ChildContent>
@@ -100,12 +100,14 @@
         <button type="button" disabled="@(busy||prepareAllAccountId is null)" @onclick="ExecutePrepareAllAsync" class="kw-drawer-primary">Prepare all posts</button>
     </Footer>
 </UiDialog>
-<ConfirmDialog Open="@confirmingBulkDeliver" OpenChanged="CloseBulkDeliverConfirm" Title="Confirm queued social delivery" Message="@(selectedSocialIds.Count > 0 ? $"Queue and publish {selectedSocialIds.Count} selected post(s) one by one?" : $"Queue and publish {ReadyDeliverableCount} Ready post(s) on this page one by one?")" ConfirmLabel="Start queue" Busy="@busy" Confirm="ExecuteBulkDeliverAsync" />
+<ConfirmDialog Open="@confirmingBulkDeliver" OpenChanged="CloseBulkDeliverConfirm" Title="Confirm background queue" Message="@(selectedSocialIds.Count > 0 ? $"Queue {selectedSocialIds.Count} selected post(s) for background publishing on the server? It continues even if you open other pages." : $"Queue up to 50 Ready post(s) for background publishing on the server? It continues even if you open other pages.")" ConfirmLabel="Queue posts" Busy="@busy" Confirm="ExecuteBulkDeliverAsync" />
 @code {
     [SupplyParameterFromQuery(Name="articleId")]public Guid? InitialArticleId{get;set;}
     private static readonly SelectChoice<string>[] StatusFilterOptions =
     [
         new("Ready","Ready"),
+        new("Queued","Queued"),
+        new("Sending","Sending"),
         new("Draft","Draft"),
         new("Published","Published"),
         new("NeedsAttention","Needs attention (Unknown / Failed)"),
@@ -117,7 +119,7 @@
     [
         new("newest","Newest updated"),
         new("oldest","Oldest updated"),
-        new("ready_first","Ready first"),
+        new("ready_first","Active & Ready first"),
         new("errors_first","Errors first"),
         new("status","Status (A–Z)"),
         new("attempts_desc","Most attempts")
@@ -130,19 +132,44 @@
     private ArticleDetail? selectedArticle;
     private SocialPostItem? inspected;
     private readonly HashSet<Guid> selectedSocialIds = [];
-    private readonly Dictionary<Guid, string> queueRowStates = [];
     private Guid? articleId,accountId,prepareAllAccountId,accountFilter;
     private string search="",caption="",tableSearch="",statusFilter="",sortOrder="newest";
     private string? articleImage,error,composeError,deliveryError,prepareAllError,bulkSocialSummary;
-    private bool busy,composing,confirmed,initialHandled,linkInComment=true,preparingAll,prepareAllLinkInComment=true,confirmingBulkDeliver,queueRunning,queueCancelRequested;
-    private int page=1,newsPage=1,queueTotal,queueProcessed,queueSucceeded,queueFailed;
+    private bool busy,composing,confirmed,initialHandled,linkInComment=true,preparingAll,prepareAllLinkInComment=true,confirmingBulkDeliver,stoppingQueue,pollingActive;
+    private int page=1,newsPage=1;
     private int ReadyDeliverableCount => posts?.Items.Count(x => x.Status is "Ready" or "ContainerReady") ?? 0;
+    private int QueuedOnPageCount => posts?.Items.Count(x => x.Status == "Queued") ?? 0;
+    private int SendingOnPageCount => posts?.Items.Count(x => x.Status == "Sending") ?? 0;
+    private bool HasActiveServerQueue => QueuedOnPageCount > 0 || SendingOnPageCount > 0;
     private bool AllReadyOnPageSelected => ReadyDeliverableCount > 0 && posts!.Items.Where(x => x.Status is "Ready" or "ContainerReady").All(x => selectedSocialIds.Contains(x.Id));
     protected override async Task OnParametersSetAsync(){if(initialHandled)return;initialHandled=true;await RefreshAsync();if(InitialArticleId.HasValue)await OpenComposeAsync();}
     private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
     private static string FormatDate(DateTimeOffset value)=>value.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm");
     private string AccountName(Guid id)=>accounts.FirstOrDefault(x=>x.Id==id)?.Name??id.ToString();
-    private async Task RefreshAsync(){busy=true;error=null;try{accounts=await Api.ListSocialAccountsAsync(stop.Token);posts=await Api.ListSocialPostsAsync(page,tableSearch,statusFilter,accountFilter,sortOrder,stop.Token);selectedSocialIds.IntersectWith(posts.Items.Where(x=>x.Status is "Ready" or "ContainerReady").Select(x=>x.Id));}catch(Exception ex) when(Expected(ex)){error="Could not load social publishing data.";}finally{busy=false;}}
+    private async Task RefreshAsync(){busy=true;error=null;try{accounts=await Api.ListSocialAccountsAsync(stop.Token);posts=await Api.ListSocialPostsAsync(page,tableSearch,statusFilter,accountFilter,sortOrder,stop.Token);selectedSocialIds.IntersectWith(posts.Items.Where(x=>x.Status is "Ready" or "ContainerReady").Select(x=>x.Id));EnsurePolling();}catch(Exception ex) when(Expected(ex)){error="Could not load social publishing data.";}finally{busy=false;}}
+    private void EnsurePolling(){if(pollingActive||!HasActiveServerQueue||stop.IsCancellationRequested)return;_=PollQueueAsync();}
+    private async Task PollQueueAsync()
+    {
+        pollingActive=true;
+        try
+        {
+            using var timer=new PeriodicTimer(TimeSpan.FromSeconds(2));
+            while(await timer.WaitForNextTickAsync(stop.Token))
+            {
+                if(!HasActiveServerQueue)break;
+                if(busy)continue;
+                try
+                {
+                    posts=await Api.ListSocialPostsAsync(page,tableSearch,statusFilter,accountFilter,sortOrder,stop.Token);
+                    selectedSocialIds.IntersectWith(posts.Items.Where(x=>x.Status is "Ready" or "ContainerReady").Select(x=>x.Id));
+                    await InvokeAsync(StateHasChanged);
+                }
+                catch(Exception ex) when(Expected(ex)){}
+            }
+        }
+        catch(OperationCanceledException){}
+        finally{pollingActive=false;}
+    }
     private Task ApplyFiltersAsync(){page=1;selectedSocialIds.Clear();return RefreshAsync();}
     private Task ResetFiltersAsync(){tableSearch="";statusFilter="";accountFilter=null;sortOrder="newest";page=1;selectedSocialIds.Clear();return RefreshAsync();}
     private Task OnTableSearchKeyDownAsync(KeyboardEventArgs e)=>e.Key=="Enter"?ApplyFiltersAsync():Task.CompletedTask;
@@ -152,9 +179,22 @@
     private void ToggleAllReadyOnPage(ChangeEventArgs e){if(posts is null)return;var ready=posts.Items.Where(x=>x.Status is "Ready" or "ContainerReady").Select(x=>x.Id);if(e.Value is true){foreach(var id in ready)selectedSocialIds.Add(id);}else{foreach(var id in ready)selectedSocialIds.Remove(id);}}
     private void OpenPrepareAll(){prepareAllAccountId=accounts.FirstOrDefault(x=>x.IsActive&&x.Platform=="Facebook")?.Id??accounts.FirstOrDefault(x=>x.IsActive)?.Id;prepareAllLinkInComment=true;prepareAllError=null;preparingAll=true;}
     private void ClosePrepareAll(bool open){if(!open&&!busy){preparingAll=false;prepareAllError=null;}}
-    private void RequestBulkDeliverConfirm(){if(busy||queueRunning||ReadyDeliverableCount==0)return;confirmingBulkDeliver=true;}
+    private void RequestBulkDeliverConfirm(){if(busy||ReadyDeliverableCount==0)return;confirmingBulkDeliver=true;}
     private void CloseBulkDeliverConfirm(bool open){if(!open&&!busy)confirmingBulkDeliver=false;}
-    private void RequestStopQueue(){queueCancelRequested=true;}
+    private async Task StopServerQueueAsync()
+    {
+        if(stoppingQueue)return;
+        stoppingQueue=true;error=null;
+        try
+        {
+            var res=await Api.StopSocialQueueAsync(stop.Token);
+            bulkSocialSummary=$"Stopped server queue ({res.Reverted} post(s) returned to Ready).";
+            Toasts.Success(bulkSocialSummary);
+        }
+        catch(Exception ex) when(Expected(ex)){error="Could not stop queued posts.";}
+        finally{stoppingQueue=false;}
+        await RefreshAsync();
+    }
     private async Task ExecutePrepareAllAsync()
     {
         if(busy||prepareAllAccountId is not Guid targetAcc)return;
@@ -173,67 +213,21 @@
     }
     private async Task ExecuteBulkDeliverAsync()
     {
-        if(busy||queueRunning||posts is null)return;
-        var targets=(selectedSocialIds.Count>0
-            ?posts.Items.Where(x=>selectedSocialIds.Contains(x.Id)&&x.Status is "Ready" or "ContainerReady")
-            :posts.Items.Where(x=>x.Status is "Ready" or "ContainerReady")).Select(x=>x.Id).ToList();
-        confirmingBulkDeliver=false;
-        if(targets.Count==0)return;
-        error=null;bulkSocialSummary=null;
-        queueRowStates.Clear();
-        foreach(var id in targets)queueRowStates[id]="Queued";
-        queueRunning=true;queueCancelRequested=false;
-        queueTotal=targets.Count;queueProcessed=0;queueSucceeded=0;queueFailed=0;
-        string? stopNote=null;
-        await InvokeAsync(StateHasChanged);
+        if(busy)return;
+        busy=true;error=null;bulkSocialSummary=null;
         try
         {
-            foreach(var id in targets)
-            {
-                if(queueCancelRequested||stop.IsCancellationRequested)
-                {
-                    stopNote="Queue stopped by user.";
-                    break;
-                }
-                queueRowStates[id]="Publishing";
-                await InvokeAsync(StateHasChanged);
-                try
-                {
-                    var result=await Api.DeliverSocialPostAsync(id,stop.Token);
-                    queueRowStates.Remove(id);
-                    selectedSocialIds.Remove(id);
-                    if(posts is not null)
-                        posts=posts with { Items=posts.Items.Select(x=>x.Id==result.Id?result:x).ToList() };
-                    var cleanSuccess=(result.Status=="Published"&&string.IsNullOrEmpty(result.ErrorCode))||result.Status=="ContainerReady";
-                    if(cleanSuccess)queueSucceeded++;
-                    else queueFailed++;
-                    if(result.ErrorCode is "META_190" or "META_200"||result.Status=="Unavailable")
-                    {
-                        var reason=string.IsNullOrEmpty(result.ErrorCode)?result.Status:result.ErrorCode;
-                        stopNote=$"Queue paused after {reason} so remaining Ready posts stay safe.";
-                        queueProcessed++;
-                        break;
-                    }
-                }
-                catch(Exception ex) when(Expected(ex))
-                {
-                    queueRowStates.Remove(id);
-                    selectedSocialIds.Remove(id);
-                    queueFailed++;
-                }
-                queueProcessed++;
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-        finally
-        {
-            queueRowStates.Clear();
-            queueRunning=false;
-            queueCancelRequested=false;
+            var req=new BulkDeliverSocialRequest(selectedSocialIds.Count>0?selectedSocialIds.ToList():null,null,50);
+            var res=await Api.EnqueueSocialPostsAsync(req,stop.Token);
+            confirmingBulkDeliver=false;
             selectedSocialIds.Clear();
-            bulkSocialSummary=$"Queue finished: {queueSucceeded} of {queueTotal} published"+(queueFailed>0?$" ({queueFailed} failed/partial)":"")+(stopNote is not null?$" · {stopNote}":".");
-            if(queueFailed==0&&queueSucceeded>0&&stopNote is null)Toasts.Success(bulkSocialSummary);
+            bulkSocialSummary=res.Queued>0
+                ?$"Queued {res.Queued} post(s) on the server ({res.ActiveQueuedOrSending} active). Publishing continues even if you switch pages or close this tab."
+                :"No eligible Ready posts were queued.";
+            if(res.Queued>0)Toasts.Success(bulkSocialSummary);
         }
+        catch(Exception ex) when(Expected(ex)){confirmingBulkDeliver=false;error="Could not queue posts for background delivery.";}
+        finally{busy=false;}
         await RefreshAsync();
     }
     private async Task OpenComposeAsync()

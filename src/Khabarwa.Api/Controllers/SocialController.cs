@@ -35,6 +35,10 @@ public sealed class SocialController(ISocialPublishingService social) : Controll
         var (status,bulk)=await social.DeliverAllReadyAsync(request,ct);
         return status==SocialResult.Success?Ok(bulk):BadRequest();
     }
+    [HttpPost("posts/queue")]public Task<QueueSocialResult> Enqueue(BulkDeliverSocialRequest request,CancellationToken ct)=>
+        social.EnqueueDeliveryAsync(request,ct);
+    [HttpPost("posts/queue/stop")]public Task<QueueSocialResult> StopQueue(CancellationToken ct)=>
+        social.CancelQueuedAsync(ct);
     private IActionResult Respond((SocialResult Result,SocialPostItem? Post) result,bool create)=>result.Result switch
     {
         SocialResult.Success=>StatusCode(create?201:200,result.Post),

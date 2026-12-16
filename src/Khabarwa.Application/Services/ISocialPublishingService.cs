@@ -12,4 +12,7 @@ public interface ISocialPublishingService
     Task<(SocialResult Result,BulkSocialResult? Bulk)> PrepareAllAsync(Guid actor,BulkPrepareSocialRequest request,CancellationToken ct);
     Task<(SocialResult Result,SocialPostItem? Post)> DeliverAsync(Guid id,CancellationToken ct);
     Task<(SocialResult Result,BulkSocialResult? Bulk)> DeliverAllReadyAsync(BulkDeliverSocialRequest request,CancellationToken ct);
+    Task<QueueSocialResult> EnqueueDeliveryAsync(BulkDeliverSocialRequest request,CancellationToken ct);
+    Task<QueueSocialResult> CancelQueuedAsync(CancellationToken ct);
+    Task<SocialQueueStepOutcome> ProcessNextQueuedAsync(CancellationToken ct);
 }

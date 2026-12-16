@@ -48,6 +48,8 @@ public static class DependencyInjection
         services.AddSingleton<MediaVariantCache>();
         services.AddScoped<IPublicNewsService, PublicNewsService>();
         services.AddSingleton<SocialTokenProtector>();
+        services.AddSingleton<SocialDeliveryQueueSignal>();
+        services.AddHostedService<SocialDeliveryQueueWorker>();
         services.AddHttpClient<MetaPublishingClient>(client=>{client.BaseAddress=new Uri("https://graph.facebook.com/");client.Timeout=TimeSpan.FromSeconds(25);})
             .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
         services.AddScoped<ISocialPublishingService,SocialPublishingService>();

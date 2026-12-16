@@ -46,6 +46,16 @@ public sealed class SocialPublishingTests
     }
 
     [Fact]
+    public async Task Queue_signal_coalesces_notifications_and_wakes_waiter()
+    {
+        var signal = new SocialDeliveryQueueSignal();
+        signal.Notify();
+        signal.Notify();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await signal.WaitAsync(TimeSpan.FromSeconds(1), cts.Token);
+    }
+
+    [Fact]
     [Trait("Category","PostgreSql")]
     public async Task Published_articles_support_guarded_social_delivery()
     {
@@ -110,6 +120,14 @@ public sealed class SocialPublishingTests
             Assert.Equal(1,(await service.PostsAsync(1,"social-test","Published",fb.Id,"newest",default)).Total);
             Assert.Equal(2,(await service.PostsAsync(1,null,"Published",null,"oldest",default)).Total);
             Assert.Equal(3,(await service.PostsAsync(1,null,null,null,"ready_first",default)).Total);
+            var secondArticle=new NewsArticle{AuthorId=user.Id,CategoryId=category.Id,Title="Second queued post",Slug="social-queued-test",Summary="Summary 2",Content="Body 2",Fingerprint="social-queued-test",Status=NewsStatus.Published,PublishedAt=DateTimeOffset.UtcNow,CreatedAt=DateTimeOffset.UtcNow,UpdatedAt=DateTimeOffset.UtcNow,FeaturedMediaId=media.Id};
+            db.NewsArticles.Add(secondArticle);await db.SaveChangesAsync();
+            var queuedDraft=await service.CreatePostAsync(user.Id,new(secondArticle.Id,fb.Id),default);
+            var enqueued=await service.EnqueueDeliveryAsync(new([queuedDraft.Post!.Id]),default);
+            Assert.Equal(1,enqueued.Queued);
+            Assert.Equal(SocialQueueStepOutcome.Processed,await service.ProcessNextQueuedAsync(default));
+            Assert.Equal(SocialQueueStepOutcome.Idle,await service.ProcessNextQueuedAsync(default));
+            Assert.Equal("Published",(await service.PostsAsync(1,"social-queued-test",null,fb.Id,null,default)).Items.Single().Status);
         }
         finally{await db.Database.EnsureDeletedAsync();}
     }

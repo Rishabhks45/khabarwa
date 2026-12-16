@@ -299,6 +299,21 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.BulkSocialResult, ct) ?? throw new InvalidOperationException("Missing bulk deliver result.");
     }
+    public async Task<QueueSocialResult> EnqueueSocialPostsAsync(BulkDeliverSocialRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, "api/v1/admin/social/posts/queue", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.BulkDeliverSocialRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.QueueSocialResult, ct) ?? throw new InvalidOperationException("Missing queue result.");
+    }
+    public async Task<QueueSocialResult> StopSocialQueueAsync(CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, "api/v1/admin/social/posts/queue/stop", ct);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.QueueSocialResult, ct) ?? throw new InvalidOperationException("Missing stop queue result.");
+    }
 
     public Task<List<AdvertisementPlacementItem>> ListAdvertisementsAsync(CancellationToken ct) =>
         ReadAsync("api/v1/admin/advertisements/placements",ApiJsonContext.Default.ListAdvertisementPlacementItem,ct);

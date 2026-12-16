@@ -11,7 +11,7 @@ using Npgsql;
 
 namespace Khabarwa.Infrastructure.Services;
 public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService publicNews,SocialTokenProtector tokens,
-    MetaPublishingClient meta,IConfiguration configuration,TimeProvider clock) : ISocialPublishingService
+    MetaPublishingClient meta,IConfiguration configuration,TimeProvider clock,SocialDeliveryQueueSignal? queueSignal=null) : ISocialPublishingService
 {
     private static SocialAccountItem Item(SocialAccount a)=>new(a.Id,a.Platform,a.ExternalId,a.Name,a.IsActive,a.CreatedAt);
     private static SocialPostItem Post(SocialPost p,string platform)=>new(p.Id,p.ArticleId,p.AccountId,platform,p.Status,p.Caption,p.ArticleUrl,p.ImageUrl,p.ContainerId,p.ExternalPostId,p.ErrorCode,p.Attempts,p.UpdatedAt,p.PublishedAt,p.LinkInComment,p.CommentId);
@@ -93,7 +93,7 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
         var ordered=sort?.Trim().ToLowerInvariant() switch
         {
             "oldest"=>query.OrderBy(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
-            "ready_first"=>query.OrderBy(x=>x.Post.Status=="Ready"||x.Post.Status=="ContainerReady"?0:x.Post.Status=="Draft"?1:2)
+            "ready_first"=>query.OrderBy(x=>x.Post.Status=="Sending"||x.Post.Status=="Queued"?0:x.Post.Status=="Ready"||x.Post.Status=="ContainerReady"?1:x.Post.Status=="Draft"?2:3)
                 .ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
             "errors_first"=>query.OrderBy(x=>x.Post.Status=="Unknown"||x.Post.Status=="Sending"||x.Post.Status=="Failed"||x.Post.ErrorCode!=""?0:1)
                 .ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
@@ -195,10 +195,11 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
         if(row is null)return(SocialResult.NotFound,null);
         var account=await db.SocialAccounts.AsNoTracking().SingleAsync(x=>x.Id==row.AccountId,ct);
         if(!account.IsActive||!meta.Configured)return(SocialResult.Unavailable,null);
-        if(row.Status is not ("Ready" or "ContainerReady"))return(SocialResult.Conflict,Post(row,account.Platform));
+        if(row.Status is not ("Ready" or "ContainerReady" or "Queued"))return(SocialResult.Conflict,Post(row,account.Platform));
         var slug=await db.NewsArticles.Where(x=>x.Id==row.ArticleId).Select(x=>x.Slug).SingleAsync(ct);
         if(await publicNews.ArticleAsync(slug,ct) is null)return(SocialResult.Invalid,null);
-        if(account.Platform=="Instagram"&&row.Status=="ContainerReady"&&!Regex.IsMatch(row.ContainerId,@"^[0-9]+$"))return(SocialResult.Invalid,null);
+        var hasInstagramContainer=!string.IsNullOrEmpty(row.ContainerId);
+        if(account.Platform=="Instagram"&&(row.Status=="ContainerReady"||(row.Status=="Queued"&&hasInstagramContainer))&&!Regex.IsMatch(row.ContainerId,@"^[0-9]+$"))return(SocialResult.Invalid,null);
         var token=tokens.Unprotect(account.Id,account.EncryptedToken);
         var expected=row.Status;
         // Claim once before any remote mutation. A crashed worker remains Sending for reconciliation.
@@ -208,7 +209,7 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
         row.Attempts++;row.Status="Unknown";row.ErrorCode="DELIVERY_UNCONFIRMED";
         try
         {
-            if(account.Platform=="Instagram"&&expected=="Ready")
+            if(account.Platform=="Instagram"&&(expected=="Ready"||(expected=="Queued"&&!hasInstagramContainer)))
             {
                 var result=await meta.ContainerAsync(account.ExternalId,token,row.Caption,row.ImageUrl,ct);
                 if(result.Ok){row.ContainerId=result.Value;row.Status="ContainerReady";row.ErrorCode="";}
@@ -264,5 +265,75 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
             if(result.Ok){row.Status="Published";row.ExternalPostId=result.Value;row.ErrorCode="";row.PublishedAt=clock.GetUtcNow();}
             else{row.Status="Unknown";row.ErrorCode=result.ErrorCode;}
         }
+    }
+    public async Task<QueueSocialResult> EnqueueDeliveryAsync(BulkDeliverSocialRequest request,CancellationToken ct)
+    {
+        var limit=Math.Clamp(request.Limit,1,50);
+        List<Guid> targetIds;
+        if(request.Ids is {Count:>0} ids)
+        {
+            var distinctIds=ids.Where(x=>x!=Guid.Empty).Distinct().Take(limit).ToList();
+            targetIds=await (from p in db.SocialPosts.AsNoTracking()
+                             join a in db.SocialAccounts.AsNoTracking() on p.AccountId equals a.Id
+                             where distinctIds.Contains(p.Id)&&(p.Status=="Ready"||p.Status=="ContainerReady")&&a.IsActive
+                             select p.Id).ToListAsync(ct);
+        }
+        else
+        {
+            var query=from p in db.SocialPosts.AsNoTracking()
+                      join a in db.SocialAccounts.AsNoTracking() on p.AccountId equals a.Id
+                      where (p.Status=="Ready"||p.Status=="ContainerReady")&&a.IsActive
+                      select new{p.Id,p.UpdatedAt,a.Platform};
+            if(!string.IsNullOrWhiteSpace(request.Platform))
+                query=query.Where(x=>x.Platform==request.Platform);
+            targetIds=await query.OrderBy(x=>x.UpdatedAt).ThenBy(x=>x.Id).Take(limit).Select(x=>x.Id).ToListAsync(ct);
+        }
+        var now=clock.GetUtcNow();
+        var queued=targetIds.Count==0
+            ?0
+            :await db.SocialPosts.Where(x=>targetIds.Contains(x.Id)&&(x.Status=="Ready"||x.Status=="ContainerReady"))
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Status,"Queued").SetProperty(x=>x.ErrorCode,"").SetProperty(x=>x.UpdatedAt,now),ct);
+        if(queued>0)queueSignal?.Notify();
+        var active=await db.SocialPosts.CountAsync(x=>x.Status=="Queued"||x.Status=="Sending",ct);
+        return new(queued,0,active);
+    }
+    public async Task<QueueSocialResult> CancelQueuedAsync(CancellationToken ct)
+    {
+        var now=clock.GetUtcNow();
+        var revertedReady=await db.SocialPosts.Where(x=>x.Status=="Queued"&&x.ContainerId=="")
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Status,"Ready").SetProperty(x=>x.UpdatedAt,now),ct);
+        var revertedContainers=await db.SocialPosts.Where(x=>x.Status=="Queued"&&x.ContainerId!="")
+            .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Status,"ContainerReady").SetProperty(x=>x.UpdatedAt,now),ct);
+        var active=await db.SocialPosts.CountAsync(x=>x.Status=="Queued"||x.Status=="Sending",ct);
+        return new(0,revertedReady+revertedContainers,active);
+    }
+    public async Task<SocialQueueStepOutcome> ProcessNextQueuedAsync(CancellationToken ct)
+    {
+        var next=await db.SocialPosts.AsNoTracking()
+            .Where(x=>x.Status=="Queued")
+            .OrderBy(x=>x.UpdatedAt).ThenBy(x=>x.Id)
+            .Select(x=>new{x.Id,x.AccountId,x.ContainerId})
+            .FirstOrDefaultAsync(ct);
+        if(next is null)return SocialQueueStepOutcome.Idle;
+        var (res,post)=await DeliverAsync(next.Id,ct);
+        if(res==SocialResult.Conflict)return SocialQueueStepOutcome.Processed;
+        if(res==SocialResult.Unavailable||(post is not null&&post.ErrorCode is "META_190" or "META_200"))
+        {
+            var now=clock.GetUtcNow();
+            await db.SocialPosts.Where(x=>x.AccountId==next.AccountId&&x.Status=="Queued"&&x.ContainerId=="")
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Status,"Ready").SetProperty(x=>x.UpdatedAt,now),ct);
+            await db.SocialPosts.Where(x=>x.AccountId==next.AccountId&&x.Status=="Queued"&&x.ContainerId!="")
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Status,"ContainerReady").SetProperty(x=>x.UpdatedAt,now),ct);
+            if(res==SocialResult.Unavailable)
+                await db.SocialPosts.Where(x=>x.Id==next.Id&&x.Status=="Queued")
+                    .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Status,string.IsNullOrEmpty(next.ContainerId)?"Ready":"ContainerReady").SetProperty(x=>x.UpdatedAt,now),ct);
+            return SocialQueueStepOutcome.PausedOnAccountError;
+        }
+        if(res is SocialResult.Invalid or SocialResult.NotFound)
+        {
+            await db.SocialPosts.Where(x=>x.Id==next.Id&&x.Status=="Queued")
+                .ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Status,"Failed").SetProperty(x=>x.ErrorCode,res.ToString()).SetProperty(x=>x.UpdatedAt,clock.GetUtcNow()),ct);
+        }
+        return SocialQueueStepOutcome.Processed;
     }
 }

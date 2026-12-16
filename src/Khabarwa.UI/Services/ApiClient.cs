@@ -162,6 +162,7 @@ internal sealed record GrievanceAvailability(bool Enabled);
 [JsonSerializable(typeof(BulkDeliverSocialRequest))]
 [JsonSerializable(typeof(BulkSocialResult))]
 [JsonSerializable(typeof(BulkSocialItemResult))]
+[JsonSerializable(typeof(QueueSocialResult))]
 [JsonSerializable(typeof(List<PublicAdvertisement>))]
 [JsonSerializable(typeof(List<AdvertisementPlacementItem>))]
 [JsonSerializable(typeof(AdvertisementPlacementItem))]
