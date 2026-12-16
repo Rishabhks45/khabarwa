@@ -474,6 +474,9 @@ namespace Khabarwa.Infrastructure.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<int?>("Permissions")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Prefix")
                         .IsRequired()
                         .HasMaxLength(16)

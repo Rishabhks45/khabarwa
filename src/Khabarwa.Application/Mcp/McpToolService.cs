@@ -53,19 +53,63 @@ public sealed class McpToolService(IMcpGateway gateway)
         "publish_all_social_posts"
     };
 
+    private static readonly IReadOnlyDictionary<string, McpKeyPermissions> ToolPermissions = new Dictionary<string, McpKeyPermissions>(StringComparer.Ordinal)
+    {
+        ["list_regions"] = McpKeyPermissions.ReadLookups,
+        ["resolve_region"] = McpKeyPermissions.ReadLookups,
+        ["list_categories"] = McpKeyPermissions.ReadLookups,
+        ["check_duplicate"] = McpKeyPermissions.ReadLookups,
+        ["search_recent_articles"] = McpKeyPermissions.ReadLookups,
+        ["search_media"] = McpKeyPermissions.ManageMedia,
+        ["upload_media"] = McpKeyPermissions.ManageMedia,
+        ["submit_news_draft"] = McpKeyPermissions.DraftArticles,
+        ["update_news_draft"] = McpKeyPermissions.DraftArticles,
+        ["list_my_drafts"] = McpKeyPermissions.DraftArticles,
+        ["get_draft_status"] = McpKeyPermissions.DraftArticles,
+        ["get_english_translation"] = McpKeyPermissions.ManageEnglishDrafts | McpKeyPermissions.ReviewAndPublishNews,
+        ["save_english_translation"] = McpKeyPermissions.ManageEnglishDrafts | McpKeyPermissions.ReviewAndPublishNews,
+        ["list_social_accounts"] = McpKeyPermissions.DraftSocialPosts | McpKeyPermissions.PublishSocialPosts,
+        ["save_facebook_post_draft"] = McpKeyPermissions.DraftSocialPosts | McpKeyPermissions.PublishSocialPosts,
+        ["list_pending_drafts"] = McpKeyPermissions.ReviewAndPublishNews,
+        ["get_draft_detail"] = McpKeyPermissions.ReviewAndPublishNews,
+        ["publish_verified_draft"] = McpKeyPermissions.ReviewAndPublishNews,
+        ["reject_draft"] = McpKeyPermissions.ReviewAndPublishNews,
+        ["approve_all_drafts"] = McpKeyPermissions.BulkNewsWorkflow,
+        ["publish_all_drafts"] = McpKeyPermissions.BulkNewsWorkflow,
+        ["list_social_posts"] = McpKeyPermissions.PublishSocialPosts,
+        ["publish_social_post"] = McpKeyPermissions.PublishSocialPosts,
+        ["prepare_all_facebook_posts"] = McpKeyPermissions.PublishSocialPosts,
+        ["publish_all_social_posts"] = McpKeyPermissions.PublishSocialPosts
+    };
+
     private static readonly IReadOnlyList<object> DraftToolDefinitions = BuildDraftToolDefinitions();
     private static readonly IReadOnlyList<object> PublishToolDefinitions =
         [.. DraftToolDefinitions, .. BuildPublishOnlyToolDefinitions()];
 
     public static bool IsKnownTool(string? toolName) =>
-        !string.IsNullOrEmpty(toolName) &&
-        (DraftToolNames.Contains(toolName) || PublishOnlyToolNames.Contains(toolName));
+        !string.IsNullOrEmpty(toolName) && ToolPermissions.ContainsKey(toolName);
 
     public static IReadOnlyList<object> GetToolDefinitions() =>
         GetToolDefinitions(McpKeyAccessMode.Draft);
 
     public static IReadOnlyList<object> GetToolDefinitions(McpKeyAccessMode accessMode) =>
         accessMode == McpKeyAccessMode.Publish ? PublishToolDefinitions : DraftToolDefinitions;
+
+    public static IReadOnlyList<object> GetToolDefinitions(McpCallerContext caller)
+    {
+        if (caller.Permissions is null)
+            return GetToolDefinitions(caller.AccessMode);
+
+        return PublishToolDefinitions
+            .Where(def =>
+            {
+                var name = def.GetType().GetProperty("name")?.GetValue(def) as string;
+                return name is not null &&
+                       ToolPermissions.TryGetValue(name, out var req) &&
+                       caller.HasAnyPermission(req);
+            })
+            .ToList();
+    }
 
     public Task<McpToolExecutionResult> ExecuteAsync(string toolName, JsonElement arguments, CancellationToken ct) =>
         ExecuteAsync(toolName, arguments, new McpCallerContext(), ct);
@@ -85,7 +129,16 @@ public sealed class McpToolService(IMcpGateway gateway)
                 TextResult: $"Unknown tool '{toolName}'.");
         }
 
-        if (PublishOnlyToolNames.Contains(toolName!) && caller.AccessMode != McpKeyAccessMode.Publish)
+        if (!ToolPermissions.TryGetValue(toolName!, out var requiredPermission) || !caller.HasAnyPermission(requiredPermission))
+        {
+            throw new McpUpstreamException(
+                403,
+                $"This MCP key does not have permission to call '{toolName}'.");
+        }
+
+        if (PublishOnlyToolNames.Contains(toolName!) &&
+            caller.AccessMode != McpKeyAccessMode.Publish &&
+            !caller.HasAnyPermission(McpKeyPermissions.PublishOnlyMask))
         {
             throw new McpUpstreamException(
                 403,
@@ -111,8 +164,8 @@ public sealed class McpToolService(IMcpGateway gateway)
                 "check_duplicate" => await CheckDuplicateAsync(arguments, ct),
                 "search_media" => await SearchMediaAsync(arguments, ct),
                 "upload_media" => await UploadMediaAsync(arguments, ct),
-                "submit_news_draft" => await SubmitNewsDraftAsync(arguments, ct),
-                "update_news_draft" => await UpdateNewsDraftAsync(arguments, ct),
+                "submit_news_draft" => await SubmitNewsDraftAsync(arguments, caller, ct),
+                "update_news_draft" => await UpdateNewsDraftAsync(arguments, caller, ct),
                 "list_my_drafts" => await ListMyDraftsAsync(arguments, ct),
                 "get_draft_status" => await GetDraftStatusAsync(arguments, ct),
                 "search_recent_articles" => await SearchRecentArticlesAsync(arguments, ct),
@@ -323,7 +376,7 @@ public sealed class McpToolService(IMcpGateway gateway)
         return ToolSuccess(media);
     }
 
-    private async Task<McpToolExecutionResult> SubmitNewsDraftAsync(JsonElement args, CancellationToken ct)
+    private async Task<McpToolExecutionResult> SubmitNewsDraftAsync(JsonElement args, McpCallerContext caller, CancellationToken ct)
     {
         if (!DraftValidation.TryGetOptionalString(args, "idempotencyKey", out var idempotencyKey, out var keyTypeErr))
             return ToolError(keyTypeErr);
@@ -337,6 +390,8 @@ public sealed class McpToolService(IMcpGateway gateway)
         if (saveRequest is null)
             return ToolError(validationError!);
 
+        EnsureInlineAccess(saveRequest, caller);
+
         var (news, replayed) = await gateway.SubmitDraftAsync(idempotencyKey!, saveRequest, ct);
         return ToolSuccess(new
         {
@@ -349,7 +404,7 @@ public sealed class McpToolService(IMcpGateway gateway)
         });
     }
 
-    private async Task<McpToolExecutionResult> UpdateNewsDraftAsync(JsonElement args, CancellationToken ct)
+    private async Task<McpToolExecutionResult> UpdateNewsDraftAsync(JsonElement args, McpCallerContext caller, CancellationToken ct)
     {
         if (!DraftValidation.TryGetRequiredGuid(args, "articleId", out var articleId, out var idErr))
             return ToolError(idErr);
@@ -361,6 +416,8 @@ public sealed class McpToolService(IMcpGateway gateway)
         if (saveRequest is null)
             return ToolError(validationError!);
 
+        EnsureInlineAccess(saveRequest, caller);
+
         var updated = await gateway.UpdateDraftAsync(articleId, saveRequest, ct);
         return ToolSuccess(new
         {
@@ -370,6 +427,14 @@ public sealed class McpToolService(IMcpGateway gateway)
             version = updated.Version,
             publicUrl = updated.PublicUrl
         });
+    }
+
+    private static void EnsureInlineAccess(SaveArticleRequest article, McpCallerContext caller)
+    {
+        if (article.English is not null && !caller.HasAnyPermission(McpKeyPermissions.ManageEnglishDrafts | McpKeyPermissions.ReviewAndPublishNews))
+            throw new McpUpstreamException(403, "This MCP key does not have permission to manage English translations.");
+        if (article.FacebookPost is not null && !caller.HasAnyPermission(McpKeyPermissions.DraftSocialPosts | McpKeyPermissions.PublishSocialPosts))
+            throw new McpUpstreamException(403, "This MCP key does not have permission to prepare Facebook post drafts.");
     }
 
     private async Task<(SaveArticleRequest? Article, string? Error)> ParseAndValidateSaveArticleAsync(
@@ -632,6 +697,9 @@ public sealed class McpToolService(IMcpGateway gateway)
             return ToolError(englishErr);
         if (!DraftValidation.TryParseOptionalFacebookPost(args, "facebookPost", out var facebookPost, out var fbErr))
             return ToolError(fbErr);
+
+        if (facebookPost is not null && !caller.HasAnyPermission(McpKeyPermissions.PublishSocialPosts | McpKeyPermissions.DraftSocialPosts))
+            throw new McpUpstreamException(403, "This MCP key does not have permission to prepare Facebook post drafts.");
 
         var result = await gateway.PublishVerifiedDraftAsync(caller, articleId, version, note.Trim(), featuredMediaId, english, facebookPost, ct);
         return ToolSuccess(result);

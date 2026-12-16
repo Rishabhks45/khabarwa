@@ -67,7 +67,7 @@ public sealed class McpController(
             }
 
             using var doc = await JsonDocument.ParseAsync(Request.Body, cancellationToken: ct);
-            var caller = new McpCallerContext(auth.KeyId, auth.KeyName, auth.AccessMode ?? McpKeyAccessMode.Draft);
+            var caller = new McpCallerContext(auth.KeyId, auth.KeyName, auth.AccessMode ?? McpKeyAccessMode.Draft, auth.Permissions);
             var response = await processor.ProcessPayloadAsync(doc.RootElement, caller, ct);
             if (response is null)
                 return Accepted();

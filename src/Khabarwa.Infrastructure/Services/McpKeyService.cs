@@ -14,15 +14,22 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
     private static string Hash(string secret) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret))).ToLowerInvariant();
 
+    private static McpKeyPermissions ResolvePermissions(McpKeyAccessMode mode, int? raw) =>
+        raw is int value
+            ? (McpKeyPermissions)value & McpKeyPermissions.PublishDefault
+            : (mode == McpKeyAccessMode.Publish ? McpKeyPermissions.PublishDefault : McpKeyPermissions.DraftDefault);
+
     private static McpAccessKeyItem ToItem(McpAccessKey key) =>
-        new(key.Id, key.Name, key.Prefix, key.IsEnabled, key.AccessMode, key.CreatedAt, key.ExpiresAt, key.RevokedAt);
+        new(key.Id, key.Name, key.Prefix, key.IsEnabled, key.AccessMode, key.CreatedAt, key.ExpiresAt, key.RevokedAt,
+            ResolvePermissions(key.AccessMode, key.Permissions));
 
     public async Task<IReadOnlyList<McpAccessKeyItem>> ListAsync(CancellationToken ct) =>
-        await db.McpAccessKeys.AsNoTracking()
+        (await db.McpAccessKeys.AsNoTracking()
             .OrderByDescending(x => x.CreatedAt)
             .Take(500)
-            .Select(x => new McpAccessKeyItem(x.Id, x.Name, x.Prefix, x.IsEnabled, x.AccessMode, x.CreatedAt, x.ExpiresAt, x.RevokedAt))
-            .ToListAsync(ct);
+            .ToListAsync(ct))
+        .Select(ToItem)
+        .ToList();
 
     public async Task<CreatedMcpKey?> CreateAsync(CreateMcpKeyRequest request, CancellationToken ct)
     {
@@ -30,6 +37,18 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
         if (string.IsNullOrWhiteSpace(trimmedName) || trimmedName.Length > 120 || request.ValidDays is < 1 or > 365 ||
             request.AccessMode is not McpKeyAccessMode accessMode || !Enum.IsDefined(accessMode))
             return null;
+
+        int? storedPermissions = null;
+        if (request.Permissions is McpKeyPermissions requestedPerms)
+        {
+            if (requestedPerms == McpKeyPermissions.None || (requestedPerms & ~McpKeyPermissions.PublishDefault) != 0)
+                return null;
+
+            storedPermissions = (int)requestedPerms;
+            accessMode = (requestedPerms & McpKeyPermissions.PublishOnlyMask) != 0
+                ? McpKeyAccessMode.Publish
+                : McpKeyAccessMode.Draft;
+        }
 
         var secret = "khm_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var now = clock.GetUtcNow();
@@ -40,6 +59,7 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
             Prefix = secret[..12],
             IsEnabled = request.IsEnabled,
             AccessMode = accessMode,
+            Permissions = storedPermissions,
             CreatedAt = now,
             ExpiresAt = now.AddDays(request.ValidDays)
         };
@@ -54,12 +74,26 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
         if (!Enum.IsDefined(request.AccessMode))
             return null;
 
+        int? storedPermissions = null;
+        var mode = request.AccessMode;
+        if (request.Permissions is McpKeyPermissions requestedPerms)
+        {
+            if (requestedPerms == McpKeyPermissions.None || (requestedPerms & ~McpKeyPermissions.PublishDefault) != 0)
+                return null;
+
+            storedPermissions = (int)requestedPerms;
+            mode = (requestedPerms & McpKeyPermissions.PublishOnlyMask) != 0
+                ? McpKeyAccessMode.Publish
+                : McpKeyAccessMode.Draft;
+        }
+
         var key = await db.McpAccessKeys.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (key is null)
             return null;
 
         key.IsEnabled = request.IsEnabled;
-        key.AccessMode = request.AccessMode;
+        key.AccessMode = mode;
+        key.Permissions = storedPermissions;
         await db.SaveChangesAsync(ct);
         return ToItem(key);
     }
@@ -122,6 +156,6 @@ public sealed class McpKeyService(AppDbContext db, TimeProvider clock) : IMcpKey
         if (!Enum.IsDefined(key.AccessMode))
             return new VerifyMcpCallerResponse(false, 403, "Invalid MCP caller key access mode.");
 
-        return new VerifyMcpCallerResponse(true, 200, null, key.Id, key.Name, key.AccessMode);
+        return new VerifyMcpCallerResponse(true, 200, null, key.Id, key.Name, key.AccessMode, ResolvePermissions(key.AccessMode, key.Permissions));
     }
 }

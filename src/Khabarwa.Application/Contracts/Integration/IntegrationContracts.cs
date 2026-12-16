@@ -15,9 +15,9 @@ public sealed record DuplicateCheckRequest([Required, StringLength(300)] string 
 public sealed record DuplicateCheckResponse(bool ExactHeadline, bool ExistingSlug, bool SharedSource);
 public enum IngestionResult { Created, Replayed, Conflict, Invalid, Forbidden }
 
-public sealed record CreateMcpKeyRequest([Required, StringLength(120)] string Name, [Range(1, 365)] int ValidDays = 90, bool IsEnabled = true, McpKeyAccessMode? AccessMode = null);
-public sealed record UpdateMcpKeyAccessRequest(bool IsEnabled, McpKeyAccessMode AccessMode);
-public sealed record McpAccessKeyItem(Guid Id, string Name, string Prefix, bool IsEnabled, McpKeyAccessMode AccessMode, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? RevokedAt);
+public sealed record CreateMcpKeyRequest([Required, StringLength(120)] string Name, [Range(1, 365)] int ValidDays = 90, bool IsEnabled = true, McpKeyAccessMode? AccessMode = null, McpKeyPermissions? Permissions = null);
+public sealed record UpdateMcpKeyAccessRequest(bool IsEnabled, McpKeyAccessMode AccessMode, McpKeyPermissions? Permissions = null);
+public sealed record McpAccessKeyItem(Guid Id, string Name, string Prefix, bool IsEnabled, McpKeyAccessMode AccessMode, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? RevokedAt, McpKeyPermissions Permissions = McpKeyPermissions.None);
 public sealed record CreatedMcpKey(McpAccessKeyItem Key, string Secret);
 public sealed record VerifyMcpCallerRequest([Required, StringLength(256)] string CallerSecret);
-public sealed record VerifyMcpCallerResponse(bool IsAuthorized, int StatusCode, string? ErrorMessage, Guid? KeyId = null, string? KeyName = null, McpKeyAccessMode? AccessMode = null);
+public sealed record VerifyMcpCallerResponse(bool IsAuthorized, int StatusCode, string? ErrorMessage, Guid? KeyId = null, string? KeyName = null, McpKeyAccessMode? AccessMode = null, McpKeyPermissions? Permissions = null);

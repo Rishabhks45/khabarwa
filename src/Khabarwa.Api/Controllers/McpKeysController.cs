@@ -22,6 +22,10 @@ public sealed class McpKeysController(IMcpKeyService mcpKeys) : ControllerBase
         if (request.AccessMode is not McpKeyAccessMode mode || !Enum.IsDefined(mode))
             return BadRequest(new ProblemDetails { Title = "Explicit access mode (Draft or Publish) is required." });
 
+        if (request.Permissions is McpKeyPermissions perms &&
+            (perms == McpKeyPermissions.None || (perms & ~McpKeyPermissions.PublishDefault) != 0))
+            return BadRequest(new ProblemDetails { Title = "Select at least one valid MCP access permission." });
+
         var result = await mcpKeys.CreateAsync(request, ct);
         return result is null
             ? BadRequest(new ProblemDetails { Title = "Valid MCP key settings are required." })
@@ -33,6 +37,10 @@ public sealed class McpKeysController(IMcpKeyService mcpKeys) : ControllerBase
     {
         if (!Enum.IsDefined(request.AccessMode))
             return BadRequest(new ProblemDetails { Title = "Valid access mode is required." });
+
+        if (request.Permissions is McpKeyPermissions perms &&
+            (perms == McpKeyPermissions.None || (perms & ~McpKeyPermissions.PublishDefault) != 0))
+            return BadRequest(new ProblemDetails { Title = "Select at least one valid MCP access permission." });
 
         var updated = await mcpKeys.UpdateAccessAsync(id, request, ct);
         return updated is null ? NotFound() : Ok(updated);

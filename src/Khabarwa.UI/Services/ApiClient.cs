@@ -144,6 +144,7 @@ internal sealed record GrievanceAvailability(bool Enabled);
 [JsonSerializable(typeof(CreatedMcpKey))]
 [JsonSerializable(typeof(UpdateMcpKeyAccessRequest))]
 [JsonSerializable(typeof(McpKeyAccessMode))]
+[JsonSerializable(typeof(McpKeyPermissions))]
 [JsonSerializable(typeof(IngestionLogPage))]
 [JsonSerializable(typeof(IntegrationOverview))]
 [JsonSerializable(typeof(PublicHome))]

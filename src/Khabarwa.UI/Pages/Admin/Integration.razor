@@ -60,11 +60,15 @@
                 </td>
                 <td class="p-3 font-mono text-xs">@key.Prefix…</td>
                 <td class="p-3">
-                    <CustomSelect TValue="McpKeyAccessMode" Label="@($"Access mode for {key.Name}")" Value="@key.AccessMode" ValueChanged="@(mode => UpdateMcpAccessAsync(key, key.IsEnabled, mode))" Options="@mcpAccessModeOptions" AllowClear="false" ShowSearch="false" Disabled="@(busy || key.RevokedAt.HasValue)" Class="min-w-32" />
+                    <CustomSelect TValue="McpKeyAccessMode" Label="@($"Access mode for {key.Name}")" Value="@key.AccessMode" ValueChanged="@(mode => UpdateMcpAccessAsync(key, key.IsEnabled, mode, null))" Options="@mcpAccessModeOptions" AllowClear="false" ShowSearch="false" Disabled="@(busy || key.RevokedAt.HasValue)" Class="min-w-32" />
+                    <div class="mt-1 flex items-center gap-2 text-[11px] text-slate-600">
+                        <span>@CountEnabledTools(EffectiveKeyPermissions(key)) / 25 tools</span>
+                        <button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => OpenEditMcpPermissions(key)" class="font-medium text-red-700 underline disabled:opacity-40">Permissions</button>
+                    </div>
                 </td>
                 <td class="p-3 whitespace-nowrap">
                     <StatusPill Value="@(key.IsEnabled ? "Enabled" : "Disabled")" />
-                    <button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => UpdateMcpAccessAsync(key, !key.IsEnabled, key.AccessMode)" class="ml-2 text-xs font-medium text-slate-700 underline disabled:opacity-40">@(key.IsEnabled ? "Disable" : "Enable")</button>
+                    <button type="button" disabled="@(busy || key.RevokedAt.HasValue)" @onclick="() => UpdateMcpAccessAsync(key, !key.IsEnabled, key.AccessMode, key.Permissions == McpKeyPermissions.None ? null : key.Permissions)" class="ml-2 text-xs font-medium text-slate-700 underline disabled:opacity-40">@(key.IsEnabled ? "Disable" : "Enable")</button>
                 </td>
                 <td class="p-3 whitespace-nowrap">@FormatDate(key.ExpiresAt)</td>
                 <td class="p-3"><StatusPill Value="@(key.RevokedAt.HasValue?"Revoked":key.ExpiresAt<=DateTimeOffset.UtcNow?"Expired":"Active")"/></td>
@@ -112,33 +116,87 @@
         <label class="block text-sm">Key name<input @bind="mcpName" maxlength="120" class="kw-auth-input mt-1" /></label>
         <label class="mt-3 block text-sm">Validity (days)<input type="number" min="1" max="365" @bind="mcpDays" class="kw-auth-input mt-1" /></label>
         <fieldset class="mt-3 space-y-2">
-            <legend class="block text-sm font-medium">Access permission</legend>
+            <legend class="block text-sm font-medium">Access preset</legend>
             <button type="button"
                     aria-pressed="@(mcpAccessMode == McpKeyAccessMode.Draft)"
-                    @onclick="() => mcpAccessMode = McpKeyAccessMode.Draft"
+                    @onclick="() => SelectCreateMcpPreset(McpKeyAccessMode.Draft)"
                     class="@($"w-full rounded-lg border p-3 text-left transition {(mcpAccessMode == McpKeyAccessMode.Draft ? "border-red-700 bg-red-50" : "border-slate-200 bg-white hover:border-slate-300")}")">
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-sm font-semibold text-slate-900">Draft — Queue Only</span>
                     <span class="text-xs font-medium text-red-700">@(mcpAccessMode == McpKeyAccessMode.Draft ? "Selected" : "Select")</span>
                 </div>
-                <p class="mt-1 text-xs leading-relaxed text-slate-600">ChatGPT / Ingestion: creates &amp; updates <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">PendingApproval</code> drafts with optional images; cannot approve or publish.</p>
+                <p class="mt-1 text-xs leading-relaxed text-slate-600">ChatGPT / Ingestion: creates &amp; updates <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">PendingApproval</code> drafts, English drafts, and Facebook post drafts; cannot publish.</p>
             </button>
             <button type="button"
                     aria-pressed="@(mcpAccessMode == McpKeyAccessMode.Publish)"
-                    @onclick="() => mcpAccessMode = McpKeyAccessMode.Publish"
+                    @onclick="() => SelectCreateMcpPreset(McpKeyAccessMode.Publish)"
                     class="@($"w-full rounded-lg border p-3 text-left transition {(mcpAccessMode == McpKeyAccessMode.Publish ? "border-red-700 bg-red-50" : "border-slate-200 bg-white hover:border-slate-300")}")">
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-sm font-semibold text-slate-900">Publish — Cross-Verify &amp; Publish</span>
                     <span class="text-xs font-medium text-red-700">@(mcpAccessMode == McpKeyAccessMode.Publish ? "Selected" : "Select")</span>
                 </div>
-                <p class="mt-1 text-xs leading-relaxed text-slate-600">Gemini / Editorial: reads queue, cross-verifies sources, publishes approved stories or rejects drafts.</p>
+                <p class="mt-1 text-xs leading-relaxed text-slate-600">Gemini / Editorial: full verification, single/bulk publishing, published English translation edits, and Facebook link-in-comment delivery.</p>
             </button>
+        </fieldset>
+        <fieldset class="mt-4 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+                <legend class="text-sm font-medium text-slate-900">Granted MCP Permissions</legend>
+                <span class="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">@CountEnabledTools(mcpPermissions) / 25 tools</span>
+            </div>
+            @foreach (var opt in McpPermissionOptions)
+            {
+                var checkedVal = HasPermission(mcpPermissions, opt.Flag);
+                <label class="@($"flex items-start gap-2.5 rounded-lg border p-2.5 text-xs transition {(checkedVal ? "border-slate-300 bg-slate-50" : "border-slate-200 bg-white")}")">
+                    <input type="checkbox" checked="@checkedVal" disabled="@busy" @onchange="e => ToggleCreatePermission(opt.Flag, e.Value is true)" class="mt-0.5" />
+                    <span class="min-w-0 flex-1">
+                        <span class="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                            <span>@opt.Title</span>
+                            <span class="@($"rounded px-1.5 py-0.5 text-[10px] font-medium {(opt.IsPublishLevel ? "bg-amber-100 text-amber-800" : "bg-blue-50 text-blue-700")}")">@(opt.IsPublishLevel ? "Publish" : "Draft")</span>
+                        </span>
+                        <span class="mt-0.5 block font-mono text-[11px] leading-snug text-slate-600">@opt.ToolsSummary</span>
+                    </span>
+                </label>
+            }
         </fieldset>
         <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="mcpEnabled" /> Enabled</label>
         @if(mcpDialogError is not null) { <p role="alert" class="mt-2 text-sm text-red-700">@mcpDialogError</p> }
     </ChildContent>
     <Footer>
-        <button type="button" disabled="@busy" @onclick="CreateMcpAsync" class="kw-drawer-primary">Generate MCP key</button>
+        <button type="button" disabled="@(busy || mcpPermissions == McpKeyPermissions.None)" @onclick="CreateMcpAsync" class="kw-drawer-primary">Generate MCP key</button>
+    </Footer>
+</UiDialog>
+<UiDialog Open="@(editingMcpKey is not null)" OpenChanged="CloseEditMcpPermissions" Title="Edit MCP key permissions" Drawer="true" Busy="@busy" DrawerSection="Integrations" DrawerIcon="lock">
+    <ChildContent>
+        @if (editingMcpKey is { } currentKey)
+        {
+            <p class="text-sm font-semibold text-slate-900">@currentKey.Name</p>
+            <p class="mt-1 text-xs text-slate-500">Choose which tool capabilities this MCP key can call (@CountEnabledTools(editMcpPermissions) / 25 tools enabled).</p>
+            <div class="mt-3 flex gap-2">
+                <button type="button" disabled="@busy" @onclick="() => editMcpPermissions = McpKeyPermissions.DraftDefault" class="kw-secondary-button text-xs">Draft preset (15)</button>
+                <button type="button" disabled="@busy" @onclick="() => editMcpPermissions = McpKeyPermissions.PublishDefault" class="kw-secondary-button text-xs">Publish preset (25)</button>
+            </div>
+            <fieldset class="mt-3 space-y-2">
+                @foreach (var opt in McpPermissionOptions)
+                {
+                    var checkedVal = HasPermission(editMcpPermissions, opt.Flag);
+                    <label class="@($"flex items-start gap-2.5 rounded-lg border p-2.5 text-xs transition {(checkedVal ? "border-slate-300 bg-slate-50" : "border-slate-200 bg-white")}")">
+                        <input type="checkbox" checked="@checkedVal" disabled="@busy" @onchange="e => ToggleEditPermission(opt.Flag, e.Value is true)" class="mt-0.5" />
+                        <span class="min-w-0 flex-1">
+                            <span class="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                                <span>@opt.Title</span>
+                                <span class="@($"rounded px-1.5 py-0.5 text-[10px] font-medium {(opt.IsPublishLevel ? "bg-amber-100 text-amber-800" : "bg-blue-50 text-blue-700")}")">@(opt.IsPublishLevel ? "Publish" : "Draft")</span>
+                            </span>
+                            <span class="mt-0.5 block font-mono text-[11px] leading-snug text-slate-600">@opt.ToolsSummary</span>
+                        </span>
+                    </label>
+                }
+            </fieldset>
+            <label class="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" @bind="editMcpEnabled" disabled="@busy" /> Enabled</label>
+            @if (editMcpError is not null) { <p role="alert" class="mt-2 text-sm text-red-700">@editMcpError</p> }
+        }
+    </ChildContent>
+    <Footer>
+        <button type="button" disabled="@(busy || editMcpPermissions == McpKeyPermissions.None)" @onclick="SaveEditMcpPermissionsAsync" class="kw-drawer-primary">Save permissions</button>
     </Footer>
 </UiDialog>
 <UiDialog Open="@(mcpSecret is not null)" OpenChanged="CloseMcpSecret" Title="Save your MCP access key">
@@ -204,17 +262,18 @@
             <h3 class="text-sm font-semibold text-slate-900">4. Maker–Checker MCP Tools</h3>
             <div class="space-y-2 text-xs leading-relaxed">
                 <div>
-                    <p class="font-semibold text-slate-900"><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Draft</code> key (ChatGPT / Ingestion — queues <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">PendingApproval</code>):</p>
+                    <p class="font-semibold text-slate-900"><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Draft</code> preset (ChatGPT / Ingestion — 15 tools):</p>
                     <ul class="mt-1 list-disc space-y-1 pl-5">
                         <li>Lookups: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_regions</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">resolve_region</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_categories</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">check_duplicate</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">search_recent_articles</code></li>
                         <li>Media: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">search_media</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">upload_media</code></li>
-                        <li>Drafts: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">submit_news_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">update_news_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_my_drafts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_draft_status</code> (requires Devanagari Hindi headline/body, active category/region, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">http/https</code> source URLs, and stable <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">idempotencyKey</code>)</li>
+                        <li>Drafts, English &amp; Facebook drafts: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">submit_news_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">update_news_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_my_drafts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_draft_status</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_english_translation</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">save_english_translation</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_social_accounts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">save_facebook_post_draft</code></li>
                     </ul>
                 </div>
                 <div>
-                    <p class="font-semibold text-slate-900"><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Publish</code> key (Gemini / Editorial — adds review &amp; publishing):</p>
+                    <p class="font-semibold text-slate-900"><code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Publish</code> preset (Gemini / Editorial — adds 10 publish/bulk/social tools, 25 total):</p>
                     <ul class="mt-1 list-disc space-y-1 pl-5">
-                        <li>Includes all <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">Draft</code> lookups/tools plus <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_pending_drafts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_draft_detail</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">publish_verified_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">reject_draft</code></li>
+                        <li>Review &amp; Publish: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_pending_drafts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">get_draft_detail</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">publish_verified_draft</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">reject_draft</code> (plus published English updates)</li>
+                        <li>Bulk &amp; Social: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">approve_all_drafts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">publish_all_drafts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">list_social_posts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">publish_social_post</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">prepare_all_facebook_posts</code>, <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-800">publish_all_social_posts</code></li>
                     </ul>
                 </div>
             </div>
@@ -235,18 +294,39 @@
     private int page=1, days=90, mcpDays=90, staffTotal;
     private int? status;
     private Guid? owner,revokeId,revokeMcpId,mcpCreatedId;
+    private McpAccessKeyItem? editingMcpKey;
     private string name="",staffSearch="",keySearch="",mcpKeySearch="",mcpName="";
-    private string? error,dialogError,secret,mcpDialogError,mcpSecret;
-    private bool busy,creating,creatingMcp,mcpEnabled=true,showingGuide;
+    private string? error,dialogError,secret,mcpDialogError,mcpSecret,editMcpError;
+    private bool busy,creating,creatingMcp,mcpEnabled=true,editMcpEnabled=true,showingGuide;
     private string McpEndpointUrl => ApiHttp.BaseAddress is not null ? new Uri(ApiHttp.BaseAddress, "mcp").ToString() : "/mcp";
     private string IntegrationBaseUrl => ApiHttp.BaseAddress is not null ? new Uri(ApiHttp.BaseAddress, "api/v1/integration").ToString() : "/api/v1/integration";
     private string SampleJsonRpc => $"POST {McpEndpointUrl}\nAuthorization: Bearer <YOUR_MCP_KEY>\nContent-Type: application/json\n\n{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{{}}}}";
     private McpKeyAccessMode? mcpAccessMode;
+    private McpKeyPermissions mcpPermissions = McpKeyPermissions.None, editMcpPermissions = McpKeyPermissions.None;
+    private sealed record McpPermissionOption(McpKeyPermissions Flag, string Title, string ToolsSummary, int ToolCount, bool IsPublishLevel);
+    private static readonly McpPermissionOption[] McpPermissionOptions =
+    [
+        new(McpKeyPermissions.ReadLookups, "Lookups & Duplicate Check", "list_regions, resolve_region, list_categories, check_duplicate, search_recent_articles", 5, false),
+        new(McpKeyPermissions.ManageMedia, "Media Search & Upload", "search_media, upload_media", 2, false),
+        new(McpKeyPermissions.DraftArticles, "News Drafts (Create, Edit & Status)", "submit_news_draft, update_news_draft, list_my_drafts, get_draft_status", 4, false),
+        new(McpKeyPermissions.ManageEnglishDrafts, "English Translation (Drafts)", "get_english_translation, save_english_translation (pending/rejected drafts)", 2, false),
+        new(McpKeyPermissions.DraftSocialPosts, "Facebook Post Drafts (Link in Comment)", "list_social_accounts, save_facebook_post_draft", 2, false),
+        new(McpKeyPermissions.ReviewAndPublishNews, "Review, Reject & Publish News (+ Published English)", "list_pending_drafts, get_draft_detail, publish_verified_draft, reject_draft", 4, true),
+        new(McpKeyPermissions.BulkNewsWorkflow, "Bulk News (Approve All / Publish All)", "approve_all_drafts, publish_all_drafts", 2, true),
+        new(McpKeyPermissions.PublishSocialPosts, "Publish Social Posts (Single, Prepare All & Publish All)", "list_social_posts, publish_social_post, prepare_all_facebook_posts, publish_all_social_posts", 4, true)
+    ];
     private static readonly SelectChoice<McpKeyAccessMode>[] mcpAccessModeOptions =
     [
         new(McpKeyAccessMode.Draft, "Draft"),
         new(McpKeyAccessMode.Publish, "Publish")
     ];
+    private static McpKeyPermissions EffectiveKeyPermissions(McpAccessKeyItem key) =>
+        key.Permissions != McpKeyPermissions.None
+            ? key.Permissions
+            : (key.AccessMode == McpKeyAccessMode.Publish ? McpKeyPermissions.PublishDefault : McpKeyPermissions.DraftDefault);
+    private static bool HasPermission(McpKeyPermissions current, McpKeyPermissions flag) => (current & flag) == flag;
+    private static int CountEnabledTools(McpKeyPermissions current) =>
+        McpPermissionOptions.Where(o => HasPermission(current, o.Flag)).Sum(o => o.ToolCount);
     protected override Task OnInitializedAsync()=>RefreshAsync();
     private static string FormatDate(DateTimeOffset value)=>value.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm");
     private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
@@ -288,7 +368,40 @@
         catch(Exception ex) when(Expected(ex)){error="Could not revoke key.";revokeId=null;}
         finally {busy=false;}
     }
-    private void OpenCreateMcp(){creatingMcp=true;mcpName="";mcpDays=90;mcpAccessMode=null;mcpEnabled=true;mcpDialogError=null;}
+    private void OpenCreateMcp(){creatingMcp=true;mcpName="";mcpDays=90;mcpAccessMode=McpKeyAccessMode.Draft;mcpPermissions=McpKeyPermissions.DraftDefault;mcpEnabled=true;mcpDialogError=null;}
+    private void SelectCreateMcpPreset(McpKeyAccessMode mode)
+    {
+        mcpAccessMode = mode;
+        mcpPermissions = mode == McpKeyAccessMode.Publish ? McpKeyPermissions.PublishDefault : McpKeyPermissions.DraftDefault;
+    }
+    private void ToggleCreatePermission(McpKeyPermissions flag, bool enabled)
+    {
+        mcpPermissions = enabled ? (mcpPermissions | flag) : (mcpPermissions & ~flag);
+        mcpAccessMode = (mcpPermissions & McpKeyPermissions.PublishOnlyMask) != McpKeyPermissions.None
+            ? McpKeyAccessMode.Publish
+            : McpKeyAccessMode.Draft;
+    }
+    private void OpenEditMcpPermissions(McpAccessKeyItem key)
+    {
+        editingMcpKey = key;
+        editMcpEnabled = key.IsEnabled;
+        editMcpPermissions = EffectiveKeyPermissions(key);
+        editMcpError = null;
+    }
+    private void CloseEditMcpPermissions(bool open){if(!open&&!busy){editingMcpKey=null;editMcpError=null;}}
+    private void ToggleEditPermission(McpKeyPermissions flag, bool enabled)
+    {
+        editMcpPermissions = enabled ? (editMcpPermissions | flag) : (editMcpPermissions & ~flag);
+    }
+    private async Task SaveEditMcpPermissionsAsync()
+    {
+        if(busy||editingMcpKey is null||editMcpPermissions==McpKeyPermissions.None)return;
+        var mode = (editMcpPermissions & McpKeyPermissions.PublishOnlyMask) != McpKeyPermissions.None
+            ? McpKeyAccessMode.Publish
+            : McpKeyAccessMode.Draft;
+        await UpdateMcpAccessAsync(editingMcpKey, editMcpEnabled, mode, editMcpPermissions);
+        editingMcpKey = null;
+    }
     private void CloseCreateMcp(bool open){if(!open&&!busy)creatingMcp=false;}
     private void CloseMcpSecret(bool open){if(!open){mcpSecret=null;mcpCreatedId=null;}}
     private void CloseRevokeMcp(bool open){if(!open&&!busy)revokeMcpId=null;}
@@ -309,24 +422,27 @@
     {
         if(busy)return;
         if(string.IsNullOrWhiteSpace(mcpName)||mcpName.Trim().Length>120||mcpDays is <1 or >365){mcpDialogError="Name and valid duration (1-365 days) are required.";return;}
-        if(mcpAccessMode is not McpKeyAccessMode selectedMode){mcpDialogError="Select access permission (Draft or Publish).";return;}
+        if(mcpPermissions==McpKeyPermissions.None){mcpDialogError="Select at least one MCP access permission.";return;}
+        var selectedMode = (mcpPermissions & McpKeyPermissions.PublishOnlyMask) != McpKeyPermissions.None
+            ? McpKeyAccessMode.Publish
+            : (mcpAccessMode ?? McpKeyAccessMode.Draft);
         busy=true;mcpDialogError=null;
-        try { var result=await Api.CreateMcpKeyAsync(new CreateMcpKeyRequest(mcpName.Trim(),mcpDays,mcpEnabled,selectedMode),stop.Token);creatingMcp=false;mcpCreatedId=result.Key.Id;mcpSecret=result.Secret;Toasts.Success("MCP access key created.");await RefreshAsync(); }
+        try { var result=await Api.CreateMcpKeyAsync(new CreateMcpKeyRequest(mcpName.Trim(),mcpDays,mcpEnabled,selectedMode,mcpPermissions),stop.Token);creatingMcp=false;mcpCreatedId=result.Key.Id;mcpSecret=result.Secret;Toasts.Success("MCP access key created.");await RefreshAsync(); }
         catch(Exception ex) when(Expected(ex)){mcpDialogError="Could not generate MCP access key.";}
         finally {busy=false;}
     }
-    private async Task UpdateMcpAccessAsync(McpAccessKeyItem key, bool isEnabled, McpKeyAccessMode accessMode)
+    private async Task UpdateMcpAccessAsync(McpAccessKeyItem key, bool isEnabled, McpKeyAccessMode accessMode, McpKeyPermissions? permissions = null)
     {
-        if(busy||key.RevokedAt.HasValue||(key.IsEnabled==isEnabled&&key.AccessMode==accessMode))return;
-        busy=true;error=null;
+        if(busy||key.RevokedAt.HasValue||(key.IsEnabled==isEnabled&&key.AccessMode==accessMode&&permissions is null))return;
+        busy=true;error=null;editMcpError=null;
         try
         {
-            var updated=await Api.UpdateMcpKeyAccessAsync(key.Id,new(isEnabled,accessMode),stop.Token);
+            var updated=await Api.UpdateMcpKeyAccessAsync(key.Id,new(isEnabled,accessMode,permissions),stop.Token);
             var index=mcpKeys.FindIndex(x=>x.Id==key.Id);
             if(index>=0)mcpKeys[index]=updated;
             Toasts.Success("MCP access settings updated.");
         }
-        catch(Exception ex) when(Expected(ex)){error="Could not update MCP key access.";}
+        catch(Exception ex) when(Expected(ex)){error="Could not update MCP key access.";editMcpError=error;}
         finally {busy=false;}
     }
     private async Task RevokeMcpAsync()

@@ -127,7 +127,7 @@ public sealed class McpJsonRpcProcessor(McpToolService toolService)
 
                 case "tools/list":
                 {
-                    var listResult = new { tools = McpToolService.GetToolDefinitions(caller.AccessMode) };
+                    var listResult = new { tools = McpToolService.GetToolDefinitions(caller) };
                     return hasId ? BuildResult(idNode, listResult) : null;
                 }
 

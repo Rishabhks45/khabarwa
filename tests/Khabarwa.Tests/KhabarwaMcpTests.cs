@@ -1723,6 +1723,71 @@ public sealed class KhabarwaMcpTests
     }
 
     [Fact]
+    public async Task Granular_mcp_key_permissions_filter_tools_list_and_enforce_checkbox_scopes()
+    {
+        var fakeBackend = new InMemoryInProcessMcpServices(TestIntegrationApiKey);
+        const string newsOnlyPublishSecret = "khm_custom_news_publish_only_001";
+        fakeBackend.AddCallerKey(
+            newsOnlyPublishSecret,
+            isEnabled: true,
+            McpKeyAccessMode.Publish,
+            McpKeyPermissions.ReadLookups | McpKeyPermissions.ReviewAndPublishNews);
+
+        await using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.ConfigureAppConfiguration(c => c.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["KhabarwaMcp:IntegrationApiKey"] = TestIntegrationApiKey
+            }));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IMcpKeyService>();
+                services.RemoveAll<IIntegrationKeyService>();
+                services.RemoveAll<IMasterDataService>();
+                services.RemoveAll<INewsIntegrationService>();
+                services.RemoveAll<IMediaService>();
+                services.RemoveAll<IMcpGateway>();
+                services.AddSingleton<IMcpKeyService>(fakeBackend);
+                services.AddSingleton<IIntegrationKeyService>(fakeBackend);
+                services.AddSingleton<IMasterDataService>(fakeBackend);
+                services.AddSingleton<INewsIntegrationService>(fakeBackend);
+                services.AddSingleton<IMediaService>(fakeBackend);
+                services.AddSingleton<IMcpGateway>(fakeBackend);
+            });
+        });
+        using var client = app.CreateClient();
+
+        using (var listResp = await PostJsonRpcAsync(client, newsOnlyPublishSecret, "tools/list", new { }))
+        {
+            Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+            using var doc = await ReadJsonAsync(listResp);
+            var toolNames = doc.RootElement
+                .GetProperty("result")
+                .GetProperty("tools")
+                .EnumerateArray()
+                .Select(t => t.GetProperty("name").GetString()!)
+                .OrderBy(n => n, StringComparer.Ordinal)
+                .ToArray();
+
+            // Only Lookups (5) + Review/Publish News (4) + English (2, covered by ReviewAndPublishNews) = 11 tools;
+            // Media upload, Submit draft, Bulk publish, Social publishing are all hidden.
+            Assert.Contains("publish_verified_draft", toolNames);
+            Assert.Contains("list_regions", toolNames);
+            Assert.DoesNotContain("publish_social_post", toolNames);
+            Assert.DoesNotContain("approve_all_drafts", toolNames);
+            Assert.DoesNotContain("submit_news_draft", toolNames);
+        }
+
+        // Calling an unchecked permission tool returns 403 Forbidden
+        using (var blockedSocialResp = await CallToolAsync(client, newsOnlyPublishSecret, "publish_social_post", new { socialPostId = Guid.NewGuid() }))
+            Assert.Equal(HttpStatusCode.Forbidden, blockedSocialResp.StatusCode);
+
+        using (var blockedBulkResp = await CallToolAsync(client, newsOnlyPublishSecret, "approve_all_drafts", new { note = "Blocked" }))
+            Assert.Equal(HttpStatusCode.Forbidden, blockedBulkResp.StatusCode);
+    }
+
+    [Fact]
     public async Task InProcessMcpGateway_upload_media_enforces_ssrf_and_skia_validation()
     {
         var fakeServices = new InMemoryInProcessMcpServices(TestIntegrationApiKey);
@@ -2697,7 +2762,7 @@ public sealed class KhabarwaMcpTests
     private sealed class InMemoryInProcessMcpServices(string expectedIntegrationSecret)
         : IMcpKeyService, IIntegrationKeyService, IMasterDataService, INewsIntegrationService, IMediaService, IMcpGateway
     {
-        private sealed record StoredKey(Guid Id, string Name, string Hash, bool Enabled, McpKeyAccessMode Mode);
+        private sealed record StoredKey(Guid Id, string Name, string Hash, bool Enabled, McpKeyAccessMode Mode, McpKeyPermissions? Permissions = null);
         private sealed record StoredArticle(
             Guid Id,
             SaveArticleRequest Article,
@@ -2728,19 +2793,19 @@ public sealed class KhabarwaMcpTests
         public RegionItem ChapraSubdivision { get; } = new(Guid.Parse("44444444-4444-4444-4444-444444444455"), Guid.Parse("33333333-3333-3333-3333-333333333344"), "Chapra Sadar", "छपरा सदर", "chapra-sadar", true);
         public RegionItem EkmaBlock { get; } = new(Guid.Parse("55555555-5555-5555-5555-555555555566"), Guid.Parse("44444444-4444-4444-4444-444444444455"), "Ekma", "एकमा", "ekma", true);
 
-        public Guid AddCallerKey(string rawSecret, bool isEnabled, McpKeyAccessMode mode)
+        public Guid AddCallerKey(string rawSecret, bool isEnabled, McpKeyAccessMode mode, McpKeyPermissions? permissions = null)
         {
             var id = Guid.NewGuid();
             var hash = McpCallerKeyStore.ComputeKeyHashHex(rawSecret);
-            _callerKeysByHash[hash] = new StoredKey(id, $"Key-{mode}", hash, isEnabled, mode);
+            _callerKeysByHash[hash] = new StoredKey(id, $"Key-{mode}", hash, isEnabled, mode, permissions);
             _hashById[id] = hash;
             return id;
         }
 
-        public void SetCallerKeyState(Guid id, bool isEnabled, McpKeyAccessMode mode)
+        public void SetCallerKeyState(Guid id, bool isEnabled, McpKeyAccessMode mode, McpKeyPermissions? permissions = null)
         {
             if (_hashById.TryGetValue(id, out var hash) && _callerKeysByHash.TryGetValue(hash, out var current))
-                _callerKeysByHash[hash] = current with { Enabled = isEnabled, Mode = mode };
+                _callerKeysByHash[hash] = current with { Enabled = isEnabled, Mode = mode, Permissions = permissions };
         }
 
         public Task<VerifyMcpCallerResponse> VerifyCallerAsync(string callerSecret, CancellationToken ct)
@@ -2763,7 +2828,7 @@ public sealed class KhabarwaMcpTests
                 return new VerifyMcpCallerResponse(false, 403, "MCP caller key is disabled.", key.Id, key.Name, key.Mode);
             if (!Enum.IsDefined(key.Mode))
                 return new VerifyMcpCallerResponse(false, 403, "Invalid MCP caller key access mode.", key.Id, key.Name, key.Mode);
-            return new VerifyMcpCallerResponse(true, 200, null, key.Id, key.Name, key.Mode);
+            return new VerifyMcpCallerResponse(true, 200, null, key.Id, key.Name, key.Mode, key.Permissions);
         }
 
         public Task<IReadOnlyList<McpAccessKeyItem>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<McpAccessKeyItem>>([]);
@@ -2773,10 +2838,11 @@ public sealed class KhabarwaMcpTests
             if (request.AccessMode is not McpKeyAccessMode mode || !Enum.IsDefined(mode))
                 return Task.FromResult<CreatedMcpKey?>(null);
 
+            var perms = request.Permissions ?? (mode == McpKeyAccessMode.Publish ? McpKeyPermissions.PublishDefault : McpKeyPermissions.DraftDefault);
             var secret = "khm_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-            var id = AddCallerKey(secret, request.IsEnabled, mode);
+            var id = AddCallerKey(secret, request.IsEnabled, mode, perms);
             var now = DateTimeOffset.UtcNow;
-            var item = new McpAccessKeyItem(id, request.Name.Trim(), secret[..12], request.IsEnabled, mode, now, now.AddDays(request.ValidDays), null);
+            var item = new McpAccessKeyItem(id, request.Name.Trim(), secret[..12], request.IsEnabled, mode, now, now.AddDays(request.ValidDays), null, perms);
             return Task.FromResult<CreatedMcpKey?>(new CreatedMcpKey(item, secret));
         }
 

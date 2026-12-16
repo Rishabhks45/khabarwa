@@ -708,8 +708,8 @@ public sealed class InProcessMcpGateway(
         FacebookPostDraftInput? facebookPost,
         CancellationToken ct)
     {
-        if (caller.AccessMode != McpKeyAccessMode.Publish)
-            throw new McpUpstreamException(403, "This MCP key has Draft-only access; publishing requires Publish access mode.");
+        if (!caller.HasAnyPermission(McpKeyPermissions.ReviewAndPublishNews))
+            throw new McpUpstreamException(403, "This MCP key does not have Review & Publish permission.");
 
         var trimmedNote = verificationNote?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(trimmedNote) || trimmedNote.Length > 1500)
@@ -840,8 +840,8 @@ public sealed class InProcessMcpGateway(
         string reason,
         CancellationToken ct)
     {
-        if (caller.AccessMode != McpKeyAccessMode.Publish)
-            throw new McpUpstreamException(403, "This MCP key has Draft-only access; rejecting drafts requires Publish access mode.");
+        if (!caller.HasAnyPermission(McpKeyPermissions.ReviewAndPublishNews))
+            throw new McpUpstreamException(403, "This MCP key does not have Review & Publish permission.");
 
         var trimmedReason = reason?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(trimmedReason) || trimmedReason.Length > 1500)
@@ -915,7 +915,7 @@ public sealed class InProcessMcpGateway(
         CancellationToken ct)
     {
         NewsArticle? article;
-        if (caller.AccessMode == McpKeyAccessMode.Publish)
+        if (caller.HasAnyPermission(McpKeyPermissions.ReviewAndPublishNews))
         {
             article = await db.NewsArticles.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.Id == articleId && x.Status != NewsStatus.Archived, ct);
@@ -945,7 +945,7 @@ public sealed class InProcessMcpGateway(
         if (request.Version < 1 || request.Version == int.MaxValue || !ArticleTranslationHelper.IsValid(translation))
             throw new McpUpstreamException(400, "Invalid english translation payload or version.");
 
-        if (caller.AccessMode != McpKeyAccessMode.Publish)
+        if (!caller.HasAnyPermission(McpKeyPermissions.ReviewAndPublishNews))
         {
             var identity = await AuthenticateIntegrationAsync(ct);
             var isOwned = await db.IngestionReceipts.AsNoTracking()
@@ -958,12 +958,12 @@ public sealed class InProcessMcpGateway(
         if (article is null)
             throw new McpUpstreamException(404, $"Requested article '{articleId:D}' was not found.");
 
-        if (caller.AccessMode != McpKeyAccessMode.Publish &&
+        if (!caller.HasAnyPermission(McpKeyPermissions.ReviewAndPublishNews) &&
             article.Status is not (NewsStatus.PendingApproval or NewsStatus.Rejected))
         {
             throw new McpUpstreamException(
                 403,
-                "Draft-only MCP keys can only manage English translations on unapproved drafts owned by that key; managing published translations requires Publish access mode.");
+                "This MCP key can only manage English translations on unapproved drafts owned by that key; managing published translations requires Review & Publish permission.");
         }
 
         if (article.Status == NewsStatus.Archived)
@@ -1014,8 +1014,9 @@ public sealed class InProcessMcpGateway(
         CancellationToken ct)
     {
         var fbTarget = await ResolveFacebookTargetAsync(input.AccountId, ct);
+        var canManagePublishedSocial = caller.HasAnyPermission(McpKeyPermissions.PublishSocialPosts);
         Guid actorId;
-        if (caller.AccessMode != McpKeyAccessMode.Publish)
+        if (!canManagePublishedSocial && !caller.HasAnyPermission(McpKeyPermissions.ReviewAndPublishNews))
         {
             var identity = await AuthenticateIntegrationAsync(ct);
             var isOwned = await db.IngestionReceipts.AsNoTracking()
@@ -1040,12 +1041,12 @@ public sealed class InProcessMcpGateway(
         if (article is null)
             throw new McpUpstreamException(404, $"Requested article '{articleId:D}' was not found.");
 
-        if (caller.AccessMode != McpKeyAccessMode.Publish &&
+        if (!canManagePublishedSocial &&
             article.Status is not (NewsStatus.PendingApproval or NewsStatus.Rejected))
         {
             throw new McpUpstreamException(
                 403,
-                "Draft-only MCP keys can only prepare Facebook post drafts for their own unapproved articles; managing social posts for published articles requires Publish access mode.");
+                "This MCP key can only prepare Facebook post drafts for unapproved articles; managing social posts for published articles requires Social Publishing permission.");
         }
 
         if (article.Status == NewsStatus.Archived)
@@ -1087,8 +1088,8 @@ public sealed class InProcessMcpGateway(
         Guid socialPostId,
         CancellationToken ct)
     {
-        if (caller.AccessMode != McpKeyAccessMode.Publish)
-            throw new McpUpstreamException(403, "This MCP key has Draft-only access; publishing social posts requires Publish access mode.");
+        if (!caller.HasAnyPermission(McpKeyPermissions.PublishSocialPosts))
+            throw new McpUpstreamException(403, "This MCP key does not have Social Publishing permission.");
 
         if (social is null)
             throw new McpUpstreamException(503, "Social publishing service is not configured.");
@@ -1132,8 +1133,8 @@ public sealed class InProcessMcpGateway(
         int limit,
         CancellationToken ct)
     {
-        if (caller.AccessMode != McpKeyAccessMode.Publish)
-            throw new McpUpstreamException(403, "This MCP key has Draft-only access; bulk approve/publish requires Publish access mode.");
+        if (!caller.HasAnyPermission(McpKeyPermissions.BulkNewsWorkflow))
+            throw new McpUpstreamException(403, "This MCP key does not have Bulk News Workflow permission.");
 
         var trimmedNote = note?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(trimmedNote) || trimmedNote.Length > 1500)
@@ -1189,8 +1190,8 @@ public sealed class InProcessMcpGateway(
         int limit,
         CancellationToken ct)
     {
-        if (caller.AccessMode != McpKeyAccessMode.Publish)
-            throw new McpUpstreamException(403, "This MCP key has Draft-only access; bulk social preparation requires Publish access mode.");
+        if (!caller.HasAnyPermission(McpKeyPermissions.PublishSocialPosts))
+            throw new McpUpstreamException(403, "This MCP key does not have Social Publishing permission.");
 
         if (social is null)
             throw new McpUpstreamException(503, "Social publishing service is not configured.");
@@ -1220,8 +1221,8 @@ public sealed class InProcessMcpGateway(
         int limit,
         CancellationToken ct)
     {
-        if (caller.AccessMode != McpKeyAccessMode.Publish)
-            throw new McpUpstreamException(403, "This MCP key has Draft-only access; bulk social publishing requires Publish access mode.");
+        if (!caller.HasAnyPermission(McpKeyPermissions.PublishSocialPosts))
+            throw new McpUpstreamException(403, "This MCP key does not have Social Publishing permission.");
 
         if (social is null)
             throw new McpUpstreamException(503, "Social publishing service is not configured.");

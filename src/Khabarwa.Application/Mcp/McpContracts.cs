@@ -6,7 +6,17 @@ namespace Khabarwa.Application.Mcp;
 public sealed record McpCallerContext(
     Guid? KeyId = null,
     string? KeyName = null,
-    McpKeyAccessMode AccessMode = McpKeyAccessMode.Draft);
+    McpKeyAccessMode AccessMode = McpKeyAccessMode.Draft,
+    McpKeyPermissions? Permissions = null)
+{
+    public McpKeyPermissions EffectivePermissions =>
+        Permissions ?? (AccessMode == McpKeyAccessMode.Publish
+            ? McpKeyPermissions.PublishDefault
+            : McpKeyPermissions.DraftDefault);
+
+    public bool HasAnyPermission(McpKeyPermissions requiredAny) =>
+        (EffectivePermissions & requiredAny) != McpKeyPermissions.None;
+}
 
 public sealed record ResolvedRegionMatch(
     Guid StateId,
