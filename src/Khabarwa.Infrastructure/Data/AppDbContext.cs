@@ -251,6 +251,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x=>x.ImageUrl).HasMaxLength(2048).IsRequired();
             entity.Property(x=>x.ContainerId).HasMaxLength(128).IsRequired();
             entity.Property(x=>x.ExternalPostId).HasMaxLength(128).IsRequired();
+            entity.Property(x=>x.CommentId).HasMaxLength(128).IsRequired();
             entity.Property(x=>x.ErrorCode).HasMaxLength(100).IsRequired();
             entity.HasIndex(x=>new {x.ArticleId,x.AccountId}).IsUnique();
             entity.HasIndex(x=>x.AccountId);

@@ -8,18 +8,19 @@
 @implements IDisposable
 
 <PageTitle>Social Posts | Khabarwa</PageTitle>
-<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Distribution</p><h1 class="mt-1 text-2xl font-bold">Social publishing</h1><p class="mt-1 text-sm text-slate-600">Prepare and deliver posts for published articles only.</p></div><div class="flex gap-2"><button disabled="@busy" @onclick="RefreshAsync" class="kw-secondary-button">Refresh</button><button disabled="@busy" @onclick="OpenComposeAsync" class="rounded bg-red-700 px-4 py-2 text-sm text-white">Prepare post</button></div></div>
+<div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Distribution</p><h1 class="mt-1 text-2xl font-bold">Social publishing</h1><p class="mt-1 text-sm text-slate-600">Prepare and deliver posts for published articles only.</p></div><div class="flex flex-wrap gap-2"><button disabled="@busy" @onclick="RefreshAsync" class="kw-secondary-button">Refresh</button><button disabled="@(busy || accounts.All(x=>!x.IsActive))" @onclick="OpenPrepareAll" class="kw-secondary-button">Prepare all</button><button disabled="@(busy || ReadyDeliverableCount == 0)" @onclick="RequestBulkDeliverConfirm" class="rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-40">@(selectedSocialIds.Count > 0 ? $"Publish selected ({selectedSocialIds.Count})" : $"Publish all Ready ({ReadyDeliverableCount})")</button><button disabled="@busy" @onclick="OpenComposeAsync" class="rounded bg-red-700 px-4 py-2 text-sm text-white">Prepare post</button></div></div>
+@if(bulkSocialSummary is not null){<p class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">@bulkSocialSummary</p>}
 <div class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Unknown or interrupted deliveries must be checked on the platform before any retry. Instagram caption links may not be clickable.</div>
 @if(error is not null){<p role="alert" class="mt-3 rounded bg-red-50 p-3 text-sm text-red-800">@error</p>}
 <div class="mt-5 grid gap-3 sm:grid-cols-3"><MetricCard Label="Prepared posts" Value="@posts?.Total" Loading="@busy" Icon="share" Tone="blue" Description="All recorded posts"/><MetricCard Label="Published on this page" Value="@posts?.Items.Count(x=>x.Status=="Published")" Loading="@busy" Icon="check" Tone="green" Description="Confirmed platform delivery"/><MetricCard Label="Needs attention on this page" Value="@posts?.Items.Count(x=>x.Status is "Unknown" or "Sending" or "Failed")" Loading="@busy" Icon="eye" Tone="red" Description="Verify platform outcome before retry"/></div>
 <section class="kw-table-panel mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-3">Destination</th><th class="p-3">Caption</th><th class="p-3">Delivery</th><th class="p-3">Attempts</th><th class="p-3">Updated (IST)</th><th class="p-3">Action</th></tr></thead><tbody>
-    @if(busy && posts is null){<TableSkeleton Columns="6" Rows="4"/>}
+    <table class="kw-data-table"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="w-10 p-3"><input type="checkbox" aria-label="Select all Ready posts" checked="@AllReadyOnPageSelected" disabled="@(busy || ReadyDeliverableCount == 0)" @onchange="ToggleAllReadyOnPage"/></th><th class="p-3">Destination</th><th class="p-3">Caption</th><th class="p-3">Delivery</th><th class="p-3">Attempts</th><th class="p-3">Updated (IST)</th><th class="p-3">Action</th></tr></thead><tbody>
+    @if(busy && posts is null){<TableSkeleton Columns="7" Rows="4"/>}
     @foreach(var post in posts?.Items??[])
     {
-        <tr @key="post.Id" class="border-t border-slate-100 align-top"><td class="p-3 font-medium"><PlatformBadge Platform="@post.Platform"/><span class="block text-xs text-slate-500">@AccountName(post.AccountId)</span></td><td class="max-w-72 p-3"><p class="line-clamp-3 whitespace-pre-wrap break-words">@post.Caption</p><a href="@post.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs text-blue-700">Open article</a></td><td class="p-3"><StatusPill Value="@post.Status"/>@if(!string.IsNullOrEmpty(post.ErrorCode)){<p class="mt-1 text-xs text-red-700">@post.ErrorCode</p>}</td><td class="p-3">@post.Attempts</td><td class="whitespace-nowrap p-3 text-xs">@FormatDate(post.UpdatedAt)</td><td class="p-3"><button disabled="@busy" @onclick="()=>Inspect(post)" class="text-sm font-semibold text-red-700">View / manage</button></td></tr>
+        <tr @key="post.Id" class="border-t border-slate-100 align-top"><td class="p-3">@if(post.Status is "Ready" or "ContainerReady"){<input type="checkbox" aria-label="Select post for bulk delivery" checked="@selectedSocialIds.Contains(post.Id)" disabled="@busy" @onchange="e=>ToggleSocialRow(post.Id,e)"/>}</td><td class="p-3 font-medium"><PlatformBadge Platform="@post.Platform"/><span class="block text-xs text-slate-500">@AccountName(post.AccountId)</span></td><td class="max-w-72 p-3"><p class="line-clamp-3 whitespace-pre-wrap break-words">@post.Caption</p><a href="@post.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-1 block text-xs text-blue-700">Open article</a></td><td class="p-3"><StatusPill Value="@post.Status"/>@if(!string.IsNullOrEmpty(post.ErrorCode)){<p class="mt-1 text-xs text-red-700">@post.ErrorCode</p>}</td><td class="p-3">@post.Attempts</td><td class="whitespace-nowrap p-3 text-xs">@FormatDate(post.UpdatedAt)</td><td class="p-3"><button disabled="@busy" @onclick="()=>Inspect(post)" class="text-sm font-semibold text-red-700">View / manage</button></td></tr>
     }
-    @if(!busy && (posts is null||posts.Total==0)){<tr><td colspan="6" class="p-8 text-center text-slate-500">No social posts prepared.</td></tr>}
+    @if(!busy && (posts is null||posts.Total==0)){<tr><td colspan="7" class="p-8 text-center text-slate-500">No social posts prepared.</td></tr>}
     </tbody></table>
     @if(posts is not null){<TablePager Page="@posts.Page" PageSize="@posts.PageSize" Total="@posts.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>}
 </section>
@@ -36,6 +37,10 @@
             <div class="mt-4 rounded-lg border p-3"><p class="font-semibold">@selectedArticle.Article.Title</p>@if(articleImage is not null){<img src="@articleImage" alt="Featured image preview" class="mt-2 aspect-video w-full rounded object-contain bg-slate-100"/>}<p class="mt-2 text-xs text-slate-500">Instagram requires a featured image; its final rendition is square.</p></div>
         }
         <label class="mt-3 block text-sm">Custom caption (optional)<textarea @bind="caption" @bind:event="oninput" maxlength="1800" rows="5" class="kw-auth-input mt-1"></textarea></label><p class="mt-1 text-xs text-slate-500">@caption.Length / 1800 · Leave blank to use the saved article caption or headline and summary.</p>
+        @if(accounts.FirstOrDefault(x=>x.Id==accountId)?.Platform=="Facebook")
+        {
+            <label class="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"><input type="checkbox" @bind="linkInComment" disabled="@busy"/> Post article link in first comment (recommended for Facebook reach)</label>
+        }
         @if(composeError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@composeError</p>}
     </ChildContent>
     <Footer>
@@ -50,8 +55,10 @@
             @if(!string.IsNullOrEmpty(current.ImageUrl)){<img src="@current.ImageUrl" alt="Prepared Instagram image" class="mt-3 aspect-square w-full rounded bg-slate-100 object-contain"/>}
             <p class="mt-3 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6">@current.Caption</p>
             <a href="@current.ArticleUrl" target="_blank" rel="noopener noreferrer" class="mt-2 block break-all text-sm text-blue-700">@current.ArticleUrl</a>
+            @if(current.Platform=="Facebook"&&current.LinkInComment){<p class="mt-2 inline-block rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-800">First comment link mode enabled</p>}
             @if(!string.IsNullOrEmpty(current.ContainerId)){<p class="mt-3 break-all text-xs">Container ID: @current.ContainerId</p>}
             @if(!string.IsNullOrEmpty(current.ExternalPostId)){<p class="mt-2 break-all text-xs">Platform post ID: @current.ExternalPostId</p>}
+            @if(!string.IsNullOrEmpty(current.CommentId)){<p class="mt-2 break-all text-xs">First comment ID: @current.CommentId</p>}
             @if(current.PublishedAt.HasValue){<p class="mt-2 text-xs">Published: @FormatDate(current.PublishedAt.Value) IST</p>}
             @if(!string.IsNullOrEmpty(current.ErrorCode)){<p class="mt-2 text-sm text-red-700">Outcome: @current.ErrorCode</p>}
             @if(current.Status is "Ready" or "ContainerReady")
@@ -70,6 +77,21 @@
         }
     </Footer>
 </UiDialog>
+<UiDialog Open="@preparingAll" OpenChanged="ClosePrepareAll" Title="Prepare posts for all published articles" Drawer="true" Busy="@busy" DrawerSection="Social publishing" DrawerIcon="share">
+    <ChildContent>
+        <p class="text-sm text-slate-600">Creates local Ready posts for up to 25 recent published articles that do not yet have a post on the chosen destination.</p>
+        <label class="mt-3 block text-sm">Destination<CustomSelect TValue="Guid?" Label="Destination" @bind-Value="prepareAllAccountId" Options="@(accounts.Where(x=>x.IsActive).Select(x=>new SelectChoice<Guid?>(x.Id,x.Platform+" — "+x.Name)))" Placeholder="Select account" Class="mt-1" /></label>
+        @if(accounts.FirstOrDefault(x=>x.Id==prepareAllAccountId)?.Platform=="Facebook")
+        {
+            <label class="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"><input type="checkbox" @bind="prepareAllLinkInComment" disabled="@busy"/> Post article link in first comment (recommended for Facebook reach)</label>
+        }
+        @if(prepareAllError is not null){<p role="alert" class="mt-3 text-sm text-red-700">@prepareAllError</p>}
+    </ChildContent>
+    <Footer>
+        <button type="button" disabled="@(busy||prepareAllAccountId is null)" @onclick="ExecutePrepareAllAsync" class="kw-drawer-primary">Prepare all posts</button>
+    </Footer>
+</UiDialog>
+<ConfirmDialog Open="@confirmingBulkDeliver" OpenChanged="CloseBulkDeliverConfirm" Title="Confirm bulk social delivery" Message="@(selectedSocialIds.Count > 0 ? $"Deliver {selectedSocialIds.Count} selected post(s) to their configured platforms?" : "Deliver up to 25 Ready/ContainerReady posts to their configured platforms?")" ConfirmLabel="Publish now" Busy="@busy" Confirm="ExecuteBulkDeliverAsync" />
 @code {
     [SupplyParameterFromQuery(Name="articleId")]public Guid? InitialArticleId{get;set;}
     private readonly CancellationTokenSource stop=new();
@@ -79,21 +101,63 @@
     private List<ArticleListItem> articles=[];
     private ArticleDetail? selectedArticle;
     private SocialPostItem? inspected;
-    private Guid? articleId,accountId;
+    private readonly HashSet<Guid> selectedSocialIds = [];
+    private Guid? articleId,accountId,prepareAllAccountId;
     private string search="",caption="";
-    private string? articleImage,error,composeError,deliveryError;
-    private bool busy,composing,confirmed,initialHandled;
+    private string? articleImage,error,composeError,deliveryError,prepareAllError,bulkSocialSummary;
+    private bool busy,composing,confirmed,initialHandled,linkInComment=true,preparingAll,prepareAllLinkInComment=true,confirmingBulkDeliver;
     private int page=1,newsPage=1;
+    private int ReadyDeliverableCount => posts?.Items.Count(x => x.Status is "Ready" or "ContainerReady") ?? 0;
+    private bool AllReadyOnPageSelected => ReadyDeliverableCount > 0 && posts!.Items.Where(x => x.Status is "Ready" or "ContainerReady").All(x => selectedSocialIds.Contains(x.Id));
     protected override async Task OnParametersSetAsync(){if(initialHandled)return;initialHandled=true;await RefreshAsync();if(InitialArticleId.HasValue)await OpenComposeAsync();}
     private static bool Expected(Exception ex)=>ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException;
     private static string FormatDate(DateTimeOffset value)=>value.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm");
     private string AccountName(Guid id)=>accounts.FirstOrDefault(x=>x.Id==id)?.Name??id.ToString();
-    private async Task RefreshAsync(){busy=true;error=null;try{accounts=await Api.ListSocialAccountsAsync(stop.Token);posts=await Api.ListSocialPostsAsync(page,stop.Token);}catch(Exception ex) when(Expected(ex)){error="Could not load social publishing data.";}finally{busy=false;}}
-    private Task PreviousAsync(){page--;return RefreshAsync();}
-    private Task NextAsync(){page++;return RefreshAsync();}
+    private async Task RefreshAsync(){busy=true;error=null;try{accounts=await Api.ListSocialAccountsAsync(stop.Token);posts=await Api.ListSocialPostsAsync(page,stop.Token);selectedSocialIds.IntersectWith(posts.Items.Where(x=>x.Status is "Ready" or "ContainerReady").Select(x=>x.Id));}catch(Exception ex) when(Expected(ex)){error="Could not load social publishing data.";}finally{busy=false;}}
+    private Task PreviousAsync(){page--;selectedSocialIds.Clear();return RefreshAsync();}
+    private Task NextAsync(){page++;selectedSocialIds.Clear();return RefreshAsync();}
+    private void ToggleSocialRow(Guid id, ChangeEventArgs e){if(e.Value is true)selectedSocialIds.Add(id);else selectedSocialIds.Remove(id);}
+    private void ToggleAllReadyOnPage(ChangeEventArgs e){if(posts is null)return;var ready=posts.Items.Where(x=>x.Status is "Ready" or "ContainerReady").Select(x=>x.Id);if(e.Value is true){foreach(var id in ready)selectedSocialIds.Add(id);}else{foreach(var id in ready)selectedSocialIds.Remove(id);}}
+    private void OpenPrepareAll(){prepareAllAccountId=accounts.FirstOrDefault(x=>x.IsActive&&x.Platform=="Facebook")?.Id??accounts.FirstOrDefault(x=>x.IsActive)?.Id;prepareAllLinkInComment=true;prepareAllError=null;preparingAll=true;}
+    private void ClosePrepareAll(bool open){if(!open&&!busy){preparingAll=false;prepareAllError=null;}}
+    private void RequestBulkDeliverConfirm(){if(busy||ReadyDeliverableCount==0)return;confirmingBulkDeliver=true;}
+    private void CloseBulkDeliverConfirm(bool open){if(!open&&!busy)confirmingBulkDeliver=false;}
+    private async Task ExecutePrepareAllAsync()
+    {
+        if(busy||prepareAllAccountId is not Guid targetAcc)return;
+        busy=true;prepareAllError=null;bulkSocialSummary=null;
+        try
+        {
+            var res=await Api.PrepareAllSocialPostsAsync(new(targetAcc,prepareAllLinkInComment,25),stop.Token);
+            preparingAll=false;
+            bulkSocialSummary=$"Prepared {res.Succeeded} of {res.Requested} social post(s)"+(res.Failed>0?$" ({res.Failed} skipped/failed).":".");
+            if(res.Succeeded>0)Toasts.Success(bulkSocialSummary);
+            page=1;
+        }
+        catch(Exception ex) when(Expected(ex)){prepareAllError="Could not prepare posts. Verify HTTPS origins and featured images.";}
+        finally{busy=false;}
+        await RefreshAsync();
+    }
+    private async Task ExecuteBulkDeliverAsync()
+    {
+        if(busy)return;
+        busy=true;error=null;bulkSocialSummary=null;
+        try
+        {
+            var req=new BulkDeliverSocialRequest(selectedSocialIds.Count>0?selectedSocialIds.ToList():null,null,25);
+            var res=await Api.DeliverAllSocialPostsAsync(req,stop.Token);
+            confirmingBulkDeliver=false;
+            selectedSocialIds.Clear();
+            bulkSocialSummary=$"Delivered {res.Succeeded} of {res.Requested} post(s)"+(res.Failed>0?$" ({res.Failed} unconfirmed/failed).":".");
+            if(res.Failed==0&&res.Succeeded>0)Toasts.Success(bulkSocialSummary);
+        }
+        catch(Exception ex) when(Expected(ex)){confirmingBulkDeliver=false;error="Bulk delivery could not complete. Refresh and inspect status before retrying.";}
+        finally{busy=false;}
+        await RefreshAsync();
+    }
     private async Task OpenComposeAsync()
     {
-        composing=true;articleId=InitialArticleId;accountId=null;selectedArticle=null;articleImage=null;composeError=null;search=caption="";newsPage=1;
+        composing=true;articleId=InitialArticleId;accountId=null;selectedArticle=null;articleImage=null;composeError=null;search=caption="";linkInComment=true;newsPage=1;
         await LoadArticlesAsync();
         if(articleId.HasValue)await ArticleChangedAsync();
     }
@@ -131,7 +195,7 @@
         if(busy||selectedArticle is null||accountId is not Guid account)return;
         if(accounts.FirstOrDefault(x=>x.Id==account)?.Platform=="Instagram"&&selectedArticle.Article.FeaturedMediaId is null){composeError="Instagram requires a featured image.";return;}
         busy=true;composeError=null;
-        try{var result=await Api.CreateSocialPostAsync(new(selectedArticle.Id,account,string.IsNullOrWhiteSpace(caption)?null:caption.Trim()),stop.Token);composing=false;selectedArticle=null;articleImage=null;page=1;Toasts.Success("Post prepared locally.");await RefreshAsync();Inspect(result);}
+        try{var result=await Api.CreateSocialPostAsync(new(selectedArticle.Id,account,string.IsNullOrWhiteSpace(caption)?null:caption.Trim(),linkInComment),stop.Token);composing=false;selectedArticle=null;articleImage=null;page=1;Toasts.Success("Post prepared locally.");await RefreshAsync();Inspect(result);}
         catch(HttpRequestException ex) when(ex.StatusCode==System.Net.HttpStatusCode.Conflict){composeError="This article already has a post for this destination.";}
         catch(Exception ex) when(Expected(ex)){composeError="Could not prepare post. Verify article visibility, caption length and configured HTTPS origins.";}
         finally{busy=false;}

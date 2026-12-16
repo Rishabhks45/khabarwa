@@ -58,10 +58,22 @@ public sealed class NewsWorkflowService(AppDbContext db, TimeProvider clock) : I
 
         var now = clock.GetUtcNow();
         var previous = article.Status;
+        var hasCurrentEnglish = ArticleTranslationHelper.IsCurrent(article);
         article.Status = next.Value;
         article.UpdatedAt = now;
         article.Version++;
-        if (next == NewsStatus.Published) article.PublishedAt = now;
+        if (hasCurrentEnglish)
+            article.EnglishSourceVersion = article.Version;
+        if (next == NewsStatus.Published)
+        {
+            article.PublishedAt = now;
+            var draftSocials = await db.SocialPosts.Where(x => x.ArticleId == id && x.Status == "Draft").ToListAsync(ct);
+            foreach (var post in draftSocials)
+            {
+                post.Status = "Ready";
+                post.UpdatedAt = now;
+            }
+        }
         db.NewsApprovalHistory.Add(new NewsApprovalHistory
         {
             ArticleId = id, ActorId = actorId, FromStatus = previous, ToStatus = next.Value,
@@ -84,6 +96,84 @@ public sealed class NewsWorkflowService(AppDbContext db, TimeProvider clock) : I
             db.ChangeTracker.Clear();
             return (WorkflowResult.Conflict, null);
         }
+    }
+
+    public async Task<BulkNewsWorkflowResult> BulkTransitionAsync(Guid actorId, NewsAction action, BulkNewsWorkflowRequest request, CancellationToken ct)
+    {
+        var actor = await ActorAsync(actorId, ct);
+        if (actor?.Role != UserRole.SuperAdmin || action is not (NewsAction.Approve or NewsAction.Publish))
+            return new(0, 0, 0, []);
+
+        var limit = Math.Clamp(request.Limit, 1, 50);
+        var note = string.IsNullOrWhiteSpace(request.Note)
+            ? (action == NewsAction.Publish ? "Bulk approved & published." : "Bulk approved.")
+            : request.Note.Trim();
+        if (note.Length > 2000) note = note[..2000];
+
+        List<(Guid Id, NewsStatus Status, int Version)> targets;
+        if (request.Ids is { Count: > 0 } ids)
+        {
+            var distinctIds = ids.Where(x => x != Guid.Empty).Distinct().Take(limit).ToList();
+            targets = (await db.NewsArticles.AsNoTracking()
+                .Where(x => distinctIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Status, x.Version })
+                .ToListAsync(ct))
+                .Select(x => (x.Id, x.Status, x.Version))
+                .ToList();
+        }
+        else
+        {
+            var allowedStatuses = action == NewsAction.Approve
+                ? new[] { NewsStatus.PendingApproval, NewsStatus.UnderReview }
+                : Enum.TryParse<NewsStatus>(request.Status, true, out var parsed) &&
+                  parsed is NewsStatus.PendingApproval or NewsStatus.UnderReview or NewsStatus.Approved
+                    ? [parsed]
+                    : new[] { NewsStatus.PendingApproval, NewsStatus.UnderReview, NewsStatus.Approved };
+
+            targets = (await db.NewsArticles.AsNoTracking()
+                .Where(x => allowedStatuses.Contains(x.Status))
+                .OrderBy(x => x.UpdatedAt)
+                .ThenBy(x => x.Id)
+                .Take(limit)
+                .Select(x => new { x.Id, x.Status, x.Version })
+                .ToListAsync(ct))
+                .Select(x => (x.Id, x.Status, x.Version))
+                .ToList();
+        }
+
+        var items = new List<BulkNewsWorkflowItemResult>(targets.Count);
+        foreach (var target in targets)
+        {
+            var currentVersion = target.Version;
+            var currentStatus = target.Status;
+
+            if (action == NewsAction.Publish && currentStatus is NewsStatus.PendingApproval or NewsStatus.UnderReview)
+            {
+                var (approveRes, approveOut) = await TransitionAsync(target.Id, actorId, NewsAction.Approve, new(currentVersion, note), ct);
+                if (approveRes != WorkflowResult.Success || approveOut is null)
+                {
+                    items.Add(new(target.Id, currentStatus.ToString(), false, approveRes.ToString()));
+                    continue;
+                }
+                currentVersion = approveOut.Version;
+                currentStatus = NewsStatus.Approved;
+            }
+
+            if ((action == NewsAction.Approve && currentStatus is not (NewsStatus.PendingApproval or NewsStatus.UnderReview)) ||
+                (action == NewsAction.Publish && currentStatus != NewsStatus.Approved))
+            {
+                items.Add(new(target.Id, currentStatus.ToString(), false, WorkflowResult.InvalidState.ToString()));
+                continue;
+            }
+
+            var (res, output) = await TransitionAsync(target.Id, actorId, action, new(currentVersion, note), ct);
+            items.Add(res == WorkflowResult.Success && output is not null
+                ? new(target.Id, output.Status, true)
+                : new(target.Id, currentStatus.ToString(), false, res.ToString()));
+        }
+
+        var succeeded = items.Count(x => x.Succeeded);
+        return new(items.Count, succeeded, items.Count - succeeded, items);
     }
 
     public async Task<IReadOnlyList<NewsHistoryItem>?> HistoryAsync(Guid id, Guid actorId, CancellationToken ct)

@@ -5,6 +5,10 @@ namespace Khabarwa.Application.Contracts.News;
 public sealed record ArticleSourceInput(
     [Required, StringLength(200)] string Name,
     [Required, StringLength(2048)] string Url);
+public sealed record FacebookPostDraftInput(
+    [StringLength(1800)] string? Caption = null,
+    bool LinkInComment = true,
+    Guid? AccountId = null);
 public sealed record SaveArticleRequest(
     [Required, StringLength(300)] string Title,
     [Required, StringLength(200), RegularExpression("^[a-z0-9]+(-[a-z0-9]+)*$")] string Slug,
@@ -21,7 +25,9 @@ public sealed record SaveArticleRequest(
     [MaxLength(20)] List<Guid>? AdditionalDistrictIds = null,
     Guid? FeaturedMediaId = null,
     Guid? SubdivisionId = null,
-    Guid? BlockId = null);
+    Guid? BlockId = null,
+    ArticleTranslation? English = null,
+    FacebookPostDraftInput? FacebookPost = null);
 public sealed record ArticleListItem(Guid Id, string Title, string Slug, string Status, string Origin,
     Guid CategoryId, Guid? DistrictId, bool IsBreakingNews, bool IsFeatured, DateTimeOffset UpdatedAt, int Version);
 public sealed record ArticlePage(IReadOnlyList<ArticleListItem> Items, int Total, int Page, int PageSize);

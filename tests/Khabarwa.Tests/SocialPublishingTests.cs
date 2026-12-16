@@ -57,6 +57,7 @@ public sealed class SocialPublishingTests
             var publicNews=new PublicNewsService(db,TimeProvider.System);
             var service=new SocialPublishingService(db,publicNews,new SocialTokenProtector(config),new MetaPublishingClient(http,config),config,TimeProvider.System);
             var fb=Assert.IsType<SocialAccountItem>(await service.AddAccountAsync(new("Facebook","123","Page","test-token"),default));
+            var fbClassic=Assert.IsType<SocialAccountItem>(await service.AddAccountAsync(new("Facebook","321","ClassicPage","test-token"),default));
             var ig=Assert.IsType<SocialAccountItem>(await service.AddAccountAsync(new("Instagram","456","Account","test-token"),default));
             Assert.Null(await publicNews.SocialImageAsync(media.Id,default));
             Assert.Equal(SocialResult.Invalid,(await service.CreatePostAsync(user.Id,new(article.Id,fb.Id),default)).Result);
@@ -66,36 +67,51 @@ public sealed class SocialPublishingTests
             using var decoded=SKBitmap.Decode(jpeg.Bytes);Assert.Equal(1080,decoded.Width);Assert.Equal(1080,decoded.Height);
             var created=await service.CreatePostAsync(user.Id,new(article.Id,fb.Id),default);
             Assert.Equal(SocialResult.Success,created.Result);
+            Assert.True(created.Post!.LinkInComment);
             Assert.Equal(SocialResult.Conflict,(await service.CreatePostAsync(user.Id,new(article.Id,fb.Id),default)).Result);
-            var posted=await service.DeliverAsync(created.Post!.Id,default);
+            var posted=await service.DeliverAsync(created.Post.Id,default);
             Assert.Equal("Published",posted.Post!.Status);
+            Assert.Equal("123_99",posted.Post.ExternalPostId);
+            Assert.Equal("123_99_1",posted.Post.CommentId);
+            Assert.Contains("https://news.example.test/news/social-test",handler.LastCommentMessage);
             Assert.Equal(SocialResult.Conflict,(await service.DeliverAsync(created.Post.Id,default)).Result);
+            var classicCreated=await service.CreatePostAsync(user.Id,new(article.Id,fbClassic.Id,LinkInComment:false),default);
+            var classicPosted=await service.DeliverAsync(classicCreated.Post!.Id,default);
+            Assert.Equal("Published",classicPosted.Post!.Status);
+            Assert.Equal("321_99",classicPosted.Post.ExternalPostId);
+            Assert.Equal("",classicPosted.Post.CommentId);
             var instagram=await service.CreatePostAsync(user.Id,new(article.Id,ig.Id),default);
             var container=await service.DeliverAsync(instagram.Post!.Id,default);
             Assert.Equal("ContainerReady",container.Post!.Status);
             var published=await service.DeliverAsync(instagram.Post.Id,default);
             Assert.Equal("Published",published.Post!.Status);
-            Assert.Equal(4,handler.Calls);
-            Assert.Equal(2,(await service.PostsAsync(1,default)).Total);
+            Assert.Equal(6,handler.Calls);
+            Assert.Equal(3,(await service.PostsAsync(1,default)).Total);
         }
         finally{await db.Database.EnsureDeletedAsync();}
     }
     private sealed class MetaHandler:HttpMessageHandler
     {
         public int Calls{get;private set;}
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        public string LastCommentMessage{get;private set;}="";
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
         {
             Calls++;
             Assert.Equal("Bearer",request.Headers.Authorization?.Scheme);
             Assert.Equal("test-token",request.Headers.Authorization?.Parameter);
+            var body=request.Content is null?"":await request.Content.ReadAsStringAsync(ct);
             var path=request.RequestUri!.AbsolutePath;
+            if(path=="/v27.0/123_99/comments")
+                LastCommentMessage=System.Net.WebUtility.UrlDecode(body.Replace("message=","",StringComparison.Ordinal));
             var result=path switch{
-                "/v27.0/123/feed"=>"{\"id\":\"123_99\"}",
+                "/v27.0/123/photos"=>"{\"id\":\"photo_1\",\"post_id\":\"123_99\"}",
+                "/v27.0/123_99/comments"=>"{\"id\":\"123_99_1\"}",
+                "/v27.0/321/feed"=>"{\"id\":\"321_99\"}",
                 "/v27.0/456/media"=>"{\"id\":\"789\"}",
                 "/v27.0/789"=>"{\"status_code\":\"FINISHED\"}",
                 "/v27.0/456/media_publish"=>"{\"id\":\"999\"}",
                 _=>throw new InvalidOperationException(path)};
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(result)});
+            return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(result)};
         }
     }
 }

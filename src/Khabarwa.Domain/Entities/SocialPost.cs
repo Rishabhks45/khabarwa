@@ -12,6 +12,8 @@ public sealed class SocialPost
     public string ImageUrl {get;set;} = "";
     public string ContainerId {get;set;} = "";
     public string ExternalPostId {get;set;} = "";
+    public bool LinkInComment {get;set;} = true;
+    public string CommentId {get;set;} = "";
     public string ErrorCode {get;set;} = "";
     public int Attempts {get;set;}
     public DateTimeOffset CreatedAt {get;set;}

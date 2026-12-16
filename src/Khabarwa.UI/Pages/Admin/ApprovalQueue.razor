@@ -3,6 +3,7 @@
 @attribute [Authorize(Roles = "SuperAdmin")]
 @using Khabarwa.Application.Contracts.News
 @inject EditorialApiClient Api
+@inject ToastService Toasts
 @implements IDisposable
 
 <PageTitle>Approval Queue | Khabarwa</PageTitle>
@@ -15,19 +16,49 @@
         <button type="button" disabled="@busy" aria-pressed="@(stage == status ? "true" : "false")" class="rounded-lg border border-slate-200 px-4 py-2 text-sm @(stage == status ? "bg-slate-900 text-white" : "bg-white text-slate-700")" @onclick="() => SelectAsync(stage)">@Label(stage)</button>
     }
 </div>
-<div class="kw-table-toolbar mt-4 flex flex-wrap gap-2"><input aria-label="Search approval queue" @bind="search" placeholder="Search headline" class="kw-filter-input min-w-0 flex-1" /><button disabled="@busy" @onclick="SearchAsync" class="rounded-lg border bg-white px-3 text-sm">Search</button></div>
+<div class="kw-table-toolbar mt-4 flex flex-wrap items-center gap-2">
+    <input aria-label="Search approval queue" @bind="search" placeholder="Search headline" class="kw-filter-input min-w-0 flex-1" />
+    <button disabled="@busy" @onclick="SearchAsync" class="rounded-lg border bg-white px-3 py-2 text-sm">Search</button>
+    @if (CanBulkApprove)
+    {
+        <button type="button" disabled="@(busy || data is null || data.Total == 0)" @onclick="() => RequestBulkConfirm(publish: false)" class="kw-secondary-button">
+            @(selectedIds.Count > 0 ? $"Approve selected ({selectedIds.Count})" : $"Approve all ({data?.Total ?? 0})")
+        </button>
+    }
+    @if (CanBulkPublish)
+    {
+        <button type="button" disabled="@(busy || data is null || data.Total == 0)" @onclick="() => RequestBulkConfirm(publish: true)" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
+            @(selectedIds.Count > 0 ? $"Publish selected ({selectedIds.Count})" : $"Publish all ({data?.Total ?? 0})")
+        </button>
+    }
+</div>
 @if (error is not null) { <p role="alert" class="mt-4 text-sm text-red-700">@error</p> }
+@if (bulkSummary is not null) { <p class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">@bulkSummary</p> }
 <section class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white kw-table-panel">
     <table class="kw-data-table">
-        <thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr><th class="p-4">Headline</th><th class="p-4">Origin</th><th class="p-4">Updated (IST)</th><th class="p-4">Action</th></tr></thead>
+        <thead class="bg-slate-100 text-xs uppercase text-slate-600">
+            <tr>
+                @if (CanBulkPublish)
+                {
+                    <th class="w-10 p-4"><input type="checkbox" aria-label="Select all on page" checked="@AllPageSelected" disabled="@(busy || data is null || data.Items.Count == 0)" @onchange="ToggleAllOnPage" /></th>
+                }
+                <th class="p-4">Headline</th><th class="p-4">Origin</th><th class="p-4">Updated (IST)</th><th class="p-4">Action</th>
+            </tr>
+        </thead>
         <tbody>
-            @if (busy) { <TableSkeleton Columns="4"/> }
-            else if (data is null || data.Items.Count == 0) { <tr><td colspan="4" class="p-8 text-center text-slate-500">No articles in this stage.</td></tr> }
+            @if (busy) { <TableSkeleton Columns="@(CanBulkPublish ? 5 : 4)"/> }
+            else if (data is null || data.Items.Count == 0) { <tr><td colspan="@(CanBulkPublish ? 5 : 4)" class="p-8 text-center text-slate-500">No articles in this stage.</td></tr> }
             else
             {
                 @foreach (var row in data.Items)
                 {
-                    <tr @key="row.Id" class="border-t border-slate-100"><td class="p-4 font-semibold" lang="hi">@row.Title</td><td class="p-4">@row.Origin</td><td class="whitespace-nowrap p-4">@row.UpdatedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm")</td><td class="p-4"><a href="@($"editorial/news/{row.Id}/workflow")" class="font-medium text-red-700">Open review</a></td></tr>
+                    <tr @key="row.Id" class="border-t border-slate-100">
+                        @if (CanBulkPublish)
+                        {
+                            <td class="p-4"><input type="checkbox" aria-label="@($"Select {row.Title}")" checked="@selectedIds.Contains(row.Id)" disabled="@busy" @onchange="e => ToggleRow(row.Id, e)" /></td>
+                        }
+                        <td class="p-4 font-semibold" lang="hi">@row.Title</td><td class="p-4">@row.Origin</td><td class="whitespace-nowrap p-4">@row.UpdatedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy HH:mm")</td><td class="p-4"><a href="@($"editorial/news/{row.Id}/workflow")" class="font-medium text-red-700">Open review</a></td>
+                    </tr>
                 }
             }
         </tbody>
@@ -37,20 +68,67 @@
         <TablePager Page="@data.Page" PageSize="@data.PageSize" Total="@data.Total" Busy="@busy" Previous="PreviousAsync" Next="NextAsync"/>
     }
 </section>
+<ConfirmDialog Open="@confirmingBulk" OpenChanged="CloseBulkConfirm" Title="@(confirmPublish ? "Confirm bulk publish" : "Confirm bulk approval")" Message="@ConfirmBulkMessage" ConfirmLabel="@(confirmPublish ? "Publish now" : "Approve now")" Busy="@busy" Confirm="ExecuteBulkAsync" />
 @code {
     private static readonly string[] Stages = ["PendingApproval","UnderReview","Approved","Rejected","Published","Archived"];
     private readonly CancellationTokenSource stop = new();
+    private readonly HashSet<Guid> selectedIds = [];
     private string status="PendingApproval", search="";
     private ArticlePage? data;
-    private string? error;
-    private bool busy=true;
+    private string? error, bulkSummary;
+    private bool busy=true, confirmingBulk, confirmPublish;
     private int page=1;
+    private bool CanBulkApprove => status is "PendingApproval" or "UnderReview";
+    private bool CanBulkPublish => status is "PendingApproval" or "UnderReview" or "Approved";
+    private bool AllPageSelected => data is { Items.Count: > 0 } && data.Items.All(x => selectedIds.Contains(x.Id));
+    private string ConfirmBulkMessage => selectedIds.Count > 0
+        ? $"{(confirmPublish ? "Approve and publish" : "Approve")} {selectedIds.Count} selected article(s)?"
+        : $"{(confirmPublish ? "Approve and publish" : "Approve")} up to 50 article(s) in '{Label(status)}'?";
     protected override Task OnInitializedAsync() => LoadAsync();
     private static string Label(string value) => value switch { "PendingApproval" => "Pending approval", "UnderReview" => "Under review", _ => value };
-    private Task SelectAsync(string stage) { status=stage; page=1; return LoadAsync(); }
-    private Task SearchAsync() { page=1; return LoadAsync(); }
-    private Task PreviousAsync() { page--; return LoadAsync(); }
-    private Task NextAsync() { page++; return LoadAsync(); }
+    private Task SelectAsync(string stage) { status=stage; page=1; selectedIds.Clear(); bulkSummary=null; return LoadAsync(); }
+    private Task SearchAsync() { page=1; selectedIds.Clear(); return LoadAsync(); }
+    private Task PreviousAsync() { page--; selectedIds.Clear(); return LoadAsync(); }
+    private Task NextAsync() { page++; selectedIds.Clear(); return LoadAsync(); }
+    private void ToggleRow(Guid id, ChangeEventArgs e) { if (e.Value is true) selectedIds.Add(id); else selectedIds.Remove(id); }
+    private void ToggleAllOnPage(ChangeEventArgs e)
+    {
+        if (data is null) return;
+        if (e.Value is true) { foreach (var row in data.Items) selectedIds.Add(row.Id); }
+        else { foreach (var row in data.Items) selectedIds.Remove(row.Id); }
+    }
+    private void RequestBulkConfirm(bool publish) { if (busy || data is null || data.Total == 0) return; confirmPublish = publish; confirmingBulk = true; }
+    private void CloseBulkConfirm(bool open) { if (!open && !busy) confirmingBulk = false; }
+    private async Task ExecuteBulkAsync()
+    {
+        if (busy) return;
+        busy = true; error = null; bulkSummary = null;
+        try
+        {
+            var req = new BulkNewsWorkflowRequest(
+                selectedIds.Count > 0 ? selectedIds.ToList() : null,
+                selectedIds.Count > 0 ? null : status,
+                confirmPublish ? "Bulk approved & published from Approval Queue." : "Bulk approved from Approval Queue.",
+                50);
+            var res = confirmPublish ? await Api.BulkPublishNewsAsync(req, stop.Token) : await Api.BulkApproveNewsAsync(req, stop.Token);
+            confirmingBulk = false;
+            selectedIds.Clear();
+            bulkSummary = confirmPublish
+                ? $"Published {res.Succeeded} of {res.Requested} article(s)" + (res.Failed > 0 ? $" ({res.Failed} failed/skipped)." : ".")
+                : $"Approved {res.Succeeded} of {res.Requested} article(s)" + (res.Failed > 0 ? $" ({res.Failed} failed/skipped)." : ".");
+            if (res.Failed == 0 && res.Succeeded > 0) Toasts.Success(bulkSummary);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            confirmingBulk = false;
+            error = "Bulk action could not complete.";
+        }
+        finally
+        {
+            busy = false;
+        }
+        await LoadAsync();
+    }
     private async Task LoadAsync()
     {
         busy=true; error=null;

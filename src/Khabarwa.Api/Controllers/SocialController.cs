@@ -22,8 +22,18 @@ public sealed class SocialController(ISocialPublishingService social) : Controll
     [HttpGet("posts")]public Task<SocialPostPage> Posts([FromQuery]int page=1,CancellationToken ct=default)=>social.PostsAsync(page,ct);
     [HttpPost("posts")]public async Task<IActionResult> Create(SocialPostRequest request,CancellationToken ct)=>
         Respond(await social.CreatePostAsync(Guid.Parse(User.FindFirst("sub")!.Value),request,ct),true);
+    [HttpPost("posts/prepare-all")]public async Task<IActionResult> PrepareAll(BulkPrepareSocialRequest request,CancellationToken ct)
+    {
+        var (status,bulk)=await social.PrepareAllAsync(Guid.Parse(User.FindFirst("sub")!.Value),request,ct);
+        return status switch { SocialResult.Success=>Ok(bulk), SocialResult.NotFound=>NotFound(), SocialResult.Unavailable=>StatusCode(503), _=>BadRequest() };
+    }
     [HttpPost("posts/{id:guid}/deliver")]public async Task<IActionResult> Deliver(Guid id,CancellationToken ct)=>
         Respond(await social.DeliverAsync(id,ct),false);
+    [HttpPost("posts/deliver-all")]public async Task<IActionResult> DeliverAll(BulkDeliverSocialRequest request,CancellationToken ct)
+    {
+        var (status,bulk)=await social.DeliverAllReadyAsync(request,ct);
+        return status==SocialResult.Success?Ok(bulk):BadRequest();
+    }
     private IActionResult Respond((SocialResult Result,SocialPostItem? Post) result,bool create)=>result.Result switch
     {
         SocialResult.Success=>StatusCode(create?201:200,result.Post),

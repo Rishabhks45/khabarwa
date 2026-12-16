@@ -102,6 +102,8 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
 
         if (receipt is not null && sources.Count == 0)
             return (ArticleResult.Invalid, null);
+        if (request.English is { } english && !ArticleTranslationHelper.IsValid(english))
+            return (ArticleResult.Invalid, null);
 
         var now = clock.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -151,6 +153,8 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
         article.EventAt = request.EventAt?.ToUniversalTime();
         article.UpdatedAt = now;
         article.Fingerprint = Fingerprint(article.Title, article.CategoryId, article.DistrictId);
+        if (request.English is { } englishTranslation)
+            ArticleTranslationHelper.Apply(article, englishTranslation);
 
         var previous = id.HasValue
             ? await db.NewsArticleSources.Where(x => x.ArticleId == article.Id).ToListAsync(ct)
@@ -206,7 +210,7 @@ public sealed class NewsArticleService(AppDbContext db, TimeProvider clock) : IN
     private static ArticleDetail Detail(NewsArticle x, List<ArticleSourceInput> sources, List<Guid> additional) =>
         new(x.Id, x.AuthorId, x.Status.ToString(), x.Origin.ToString(),
             new SaveArticleRequest(x.Title, x.Slug, x.Summary, x.Content, x.CategoryId, x.DistrictId,
-                x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version, x.Tags.ToList(), additional, x.FeaturedMediaId, x.SubdivisionId, x.BlockId),
+                x.SeoTitle, x.SeoDescription, x.SocialCaption, x.IsBreakingNews, x.IsFeatured, x.EventAt, sources, x.Version, x.Tags.ToList(), additional, x.FeaturedMediaId, x.SubdivisionId, x.BlockId, ArticleTranslationHelper.Read(x)),
             x.CreatedAt, x.UpdatedAt, x.PublishedAt);
 
     internal static string Fingerprint(string title, Guid category, Guid? district)

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Services;
 using Khabarwa.Domain.Entities;
+using Khabarwa.Domain.Enums;
 using Khabarwa.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -13,9 +14,12 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
     MetaPublishingClient meta,IConfiguration configuration,TimeProvider clock) : ISocialPublishingService
 {
     private static SocialAccountItem Item(SocialAccount a)=>new(a.Id,a.Platform,a.ExternalId,a.Name,a.IsActive,a.CreatedAt);
-    private static SocialPostItem Post(SocialPost p,string platform)=>new(p.Id,p.ArticleId,p.AccountId,platform,p.Status,p.Caption,p.ArticleUrl,p.ImageUrl,p.ContainerId,p.ExternalPostId,p.ErrorCode,p.Attempts,p.UpdatedAt,p.PublishedAt);
+    private static SocialPostItem Post(SocialPost p,string platform)=>new(p.Id,p.ArticleId,p.AccountId,platform,p.Status,p.Caption,p.ArticleUrl,p.ImageUrl,p.ContainerId,p.ExternalPostId,p.ErrorCode,p.Attempts,p.UpdatedAt,p.PublishedAt,p.LinkInComment,p.CommentId);
     private static bool ValidToken(string token)=>!string.IsNullOrWhiteSpace(token)&&token.Length<=2048&&!token.Any(char.IsWhiteSpace)&&!token.Any(char.IsControl);
     private static Uri? Origin(string? value)=>Uri.TryCreate(value,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.UserInfo==""&&u.Query==""&&u.Fragment==""&&u.AbsolutePath=="/"?u:null;
+    internal static Uri? ResolveUiOrigin(IConfiguration configuration)=>Origin(configuration["Social:PublicUiOrigin"])??Origin(configuration["Seo:PublicOrigin"]);
+    internal static Uri? ResolveApiOrigin(IConfiguration configuration)=>Origin(configuration["Social:PublicApiOrigin"]);
+    internal static string FormatLinkComment(string articleUrl)=>$"पूरी खबर पढ़ें:\n{articleUrl}";
     public async Task<IReadOnlyList<SocialAccountItem>> AccountsAsync(CancellationToken ct)=>
         await db.SocialAccounts.AsNoTracking().OrderBy(x=>x.Name).Select(x=>new SocialAccountItem(x.Id,x.Platform,x.ExternalId,x.Name,x.IsActive,x.CreatedAt)).Take(200).ToListAsync(ct);
     public async Task<SocialAccountItem?> AddAccountAsync(SocialAccountRequest request,CancellationToken ct)
@@ -50,8 +54,8 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
         if(account is null||article is null)return(SocialResult.NotFound,null);
         var visible=await publicNews.ArticleAsync(article.Slug,ct);
         if(visible is null)return(SocialResult.Invalid,null);
-        var ui=Origin(configuration["Social:PublicUiOrigin"]);
-        var api=Origin(configuration["Social:PublicApiOrigin"]);
+        var ui=ResolveUiOrigin(configuration);
+        var api=ResolveApiOrigin(configuration);
         if(ui is null|| (account.Platform=="Instagram"&&api is null))return(SocialResult.Unavailable,null);
         var url=new Uri(ui,"news/"+Uri.EscapeDataString(article.Slug)).AbsoluteUri;
         var image="";
@@ -60,14 +64,73 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
             if(visible.News.FeaturedMediaId is not Guid media)return(SocialResult.Invalid,null);
             image=new Uri(api!,$"api/v1/media/{media}/social.jpg").AbsoluteUri;
         }
+        else if(article.FeaturedMediaId is Guid fbMedia && api is not null)
+        {
+            image=new Uri(api,$"api/v1/media/{fbMedia}/social.jpg").AbsoluteUri;
+        }
+        var linkInComment=account.Platform=="Facebook"&&request.LinkInComment;
         var text=string.IsNullOrWhiteSpace(request.Caption)?(string.IsNullOrWhiteSpace(article.SocialCaption)?article.Title+"\n"+article.Summary:article.SocialCaption):request.Caption.Trim();
         var caption=account.Platform=="Instagram"?text+"\n\n"+url:text;
         if(caption.Length>2200||url.Length>2048||image.Length>2048)return(SocialResult.Invalid,null);
         var now=clock.GetUtcNow();
-        var row=new SocialPost{ArticleId=article.Id,AccountId=account.Id,CreatedBy=actor,Status="Ready",Caption=caption,ArticleUrl=url,ImageUrl=image,CreatedAt=now,UpdatedAt=now};
+        var row=new SocialPost{ArticleId=article.Id,AccountId=account.Id,CreatedBy=actor,Status="Ready",Caption=caption,ArticleUrl=url,ImageUrl=image,LinkInComment=linkInComment,CreatedAt=now,UpdatedAt=now};
         db.SocialPosts.Add(row);
         try{await db.SaveChangesAsync(ct);return(SocialResult.Success,Post(row,account.Platform));}
         catch(DbUpdateException ex)when(ex.InnerException is PostgresException{SqlState:PostgresErrorCodes.UniqueViolation}){db.ChangeTracker.Clear();return(SocialResult.Conflict,null);}
+    }
+    public async Task<(SocialResult Result,BulkSocialResult? Bulk)> PrepareAllAsync(Guid actor,BulkPrepareSocialRequest request,CancellationToken ct)
+    {
+        var account=await db.SocialAccounts.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==request.AccountId&&x.IsActive,ct);
+        if(account is null)return(SocialResult.NotFound,null);
+        var ui=ResolveUiOrigin(configuration);
+        var api=ResolveApiOrigin(configuration);
+        if(ui is null||(account.Platform=="Instagram"&&api is null))return(SocialResult.Unavailable,null);
+        var limit=Math.Clamp(request.Limit,1,50);
+        var articleIds=await db.NewsArticles.AsNoTracking()
+            .Where(x=>x.Status==NewsStatus.Published&&x.PublishedAt!=null&&!db.SocialPosts.Any(p=>p.ArticleId==x.Id&&p.AccountId==account.Id))
+            .OrderByDescending(x=>x.PublishedAt).ThenBy(x=>x.Id)
+            .Take(limit).Select(x=>x.Id).ToListAsync(ct);
+        var items=new List<BulkSocialItemResult>(articleIds.Count);
+        foreach(var id in articleIds)
+        {
+            var (res,post)=await CreatePostAsync(actor,new(id,account.Id,null,request.LinkInComment),ct);
+            items.Add(res==SocialResult.Success&&post is not null
+                ?new(post.Id,id,post.Status,true)
+                :new(Guid.Empty,id,"Skipped",false,res.ToString()));
+        }
+        var succeeded=items.Count(x=>x.Succeeded);
+        return(SocialResult.Success,new(items.Count,succeeded,items.Count-succeeded,items));
+    }
+    public async Task<(SocialResult Result,BulkSocialResult? Bulk)> DeliverAllReadyAsync(BulkDeliverSocialRequest request,CancellationToken ct)
+    {
+        var limit=Math.Clamp(request.Limit,1,50);
+        List<(Guid Id,Guid ArticleId)> targets;
+        if(request.Ids is {Count:>0} ids)
+        {
+            var distinctIds=ids.Where(x=>x!=Guid.Empty).Distinct().Take(limit).ToList();
+            targets=(await db.SocialPosts.AsNoTracking().Where(x=>distinctIds.Contains(x.Id))
+                .Select(x=>new{x.Id,x.ArticleId}).ToListAsync(ct)).Select(x=>(x.Id,x.ArticleId)).ToList();
+        }
+        else
+        {
+            var query=from p in db.SocialPosts.AsNoTracking()
+                      join a in db.SocialAccounts.AsNoTracking() on p.AccountId equals a.Id
+                      where (p.Status=="Ready"||p.Status=="ContainerReady")&&a.IsActive
+                      select new{p.Id,p.ArticleId,p.UpdatedAt,a.Platform};
+            if(!string.IsNullOrWhiteSpace(request.Platform))
+                query=query.Where(x=>x.Platform==request.Platform);
+            targets=(await query.OrderBy(x=>x.UpdatedAt).ThenBy(x=>x.Id).Take(limit)
+                .Select(x=>new{x.Id,x.ArticleId}).ToListAsync(ct)).Select(x=>(x.Id,x.ArticleId)).ToList();
+        }
+        var items=new List<BulkSocialItemResult>(targets.Count);
+        foreach(var target in targets)
+        {
+            var (res,post)=await DeliverAsync(target.Id,ct);
+            var ok=res==SocialResult.Success&&post is not null&&post.Status is "Published" or "ContainerReady";
+            items.Add(new(target.Id,target.ArticleId,post?.Status??res.ToString(),ok,ok?null:(string.IsNullOrEmpty(post?.ErrorCode)?res.ToString():post!.ErrorCode)));
+        }
+        var succeeded=items.Count(x=>x.Succeeded);
+        return(SocialResult.Success,new(items.Count,succeeded,items.Count-succeeded,items));
     }
     public async Task<(SocialResult Result,SocialPostItem? Post)> DeliverAsync(Guid id,CancellationToken ct)
     {
@@ -104,7 +167,30 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
                 }
                 else Apply(await meta.InstagramAsync(account.ExternalId,token,row.ContainerId,ct));
             }
-            else Apply(await meta.FacebookAsync(account.ExternalId,token,row.Caption,row.ArticleUrl,ct));
+            else if(!row.LinkInComment)
+            {
+                Apply(await meta.FacebookAsync(account.ExternalId,token,row.Caption,row.ArticleUrl,ct));
+            }
+            else
+            {
+                var fbReply=!string.IsNullOrWhiteSpace(row.ImageUrl)
+                    ?await meta.FacebookPhotoAsync(account.ExternalId,token,row.Caption,row.ImageUrl,ct)
+                    :await meta.FacebookTextAsync(account.ExternalId,token,row.Caption,ct);
+                Apply(fbReply);
+                if(fbReply.Ok&&!string.IsNullOrWhiteSpace(row.ArticleUrl))
+                {
+                    try
+                    {
+                        var commentReply=await meta.FacebookCommentAsync(fbReply.Value,token,FormatLinkComment(row.ArticleUrl),ct);
+                        if(commentReply.Ok)row.CommentId=commentReply.Value;
+                        else row.ErrorCode=$"COMMENT_{commentReply.ErrorCode}";
+                    }
+                    catch(Exception ex)when(ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
+                    {
+                        row.ErrorCode="COMMENT_DELIVERY_UNCONFIRMED";
+                    }
+                }
+            }
         }
         catch(Exception ex)when(ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
         {row.Status="Unknown";row.ErrorCode="DELIVERY_UNCONFIRMED";}
@@ -112,8 +198,9 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
         using var saveTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await db.SocialPosts.Where(x=>x.Id==id&&x.Status=="Sending").ExecuteUpdateAsync(s=>s
             .SetProperty(x=>x.Status,row.Status).SetProperty(x=>x.ContainerId,row.ContainerId)
-            .SetProperty(x=>x.ExternalPostId,row.ExternalPostId).SetProperty(x=>x.ErrorCode,row.ErrorCode)
-            .SetProperty(x=>x.UpdatedAt,row.UpdatedAt).SetProperty(x=>x.PublishedAt,row.PublishedAt),saveTimeout.Token);
+            .SetProperty(x=>x.ExternalPostId,row.ExternalPostId).SetProperty(x=>x.CommentId,row.CommentId)
+            .SetProperty(x=>x.ErrorCode,row.ErrorCode).SetProperty(x=>x.UpdatedAt,row.UpdatedAt)
+            .SetProperty(x=>x.PublishedAt,row.PublishedAt),saveTimeout.Token);
         return(SocialResult.Success,Post(row,account.Platform));
         void Apply(MetaReply result)
         {

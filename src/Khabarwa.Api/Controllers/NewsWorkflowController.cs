@@ -25,6 +25,12 @@ public sealed class NewsWorkflowController(INewsWorkflowService workflow) : Cont
     public Task<IActionResult> Publish(Guid id, NewsTransitionRequest request, CancellationToken ct) => Change(id, NewsAction.Publish, request, ct);
     [Authorize(Roles = "SuperAdmin"), HttpPost("archive")]
     public Task<IActionResult> Archive(Guid id, NewsTransitionRequest request, CancellationToken ct) => Change(id, NewsAction.Archive, request, ct);
+    [Authorize(Roles = "SuperAdmin"), HttpPost("/api/v1/admin/news/bulk/approve")]
+    public async Task<ActionResult<BulkNewsWorkflowResult>> BulkApprove(BulkNewsWorkflowRequest request, CancellationToken ct) =>
+        Ok(await workflow.BulkTransitionAsync(ActorId, NewsAction.Approve, request, ct));
+    [Authorize(Roles = "SuperAdmin"), HttpPost("/api/v1/admin/news/bulk/publish")]
+    public async Task<ActionResult<BulkNewsWorkflowResult>> BulkPublish(BulkNewsWorkflowRequest request, CancellationToken ct) =>
+        Ok(await workflow.BulkTransitionAsync(ActorId, NewsAction.Publish, request, ct));
 
     [HttpGet("history")]
     public async Task<IActionResult> History(Guid id, CancellationToken ct)

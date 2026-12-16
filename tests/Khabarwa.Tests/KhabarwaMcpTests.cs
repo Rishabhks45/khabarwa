@@ -17,6 +17,7 @@ using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Mcp;
 using Khabarwa.Application.Services;
 using Khabarwa.Domain.Entities;
@@ -275,10 +276,14 @@ public sealed class KhabarwaMcpTests
             [
                 "check_duplicate",
                 "get_draft_status",
+                "get_english_translation",
                 "list_categories",
                 "list_my_drafts",
                 "list_regions",
+                "list_social_accounts",
                 "resolve_region",
+                "save_english_translation",
+                "save_facebook_post_draft",
                 "search_media",
                 "search_recent_articles",
                 "submit_news_draft",
@@ -675,7 +680,7 @@ public sealed class KhabarwaMcpTests
             Assert.Contains("Bearer", unauth.Headers.WwwAuthenticate.Select(h => h.Scheme));
         }
 
-        // 2. Disabled MCP key -> 403; Publish key -> 200 (all 15 tools)
+        // 2. Disabled MCP key -> 403; Publish key -> 200 (all 17 tools)
         using (var disabledResp = await PostJsonRpcAsync(client, DisabledCallerSecret, "ping", new { }))
             Assert.Equal(HttpStatusCode.Forbidden, disabledResp.StatusCode);
 
@@ -691,14 +696,24 @@ public sealed class KhabarwaMcpTests
                 .OrderBy(n => n, StringComparer.Ordinal)
                 .ToArray();
 
-            Assert.Equal(15, publishTools.Length);
+            Assert.Equal(25, publishTools.Length);
+            Assert.Contains("get_english_translation", publishTools);
+            Assert.Contains("save_english_translation", publishTools);
+            Assert.Contains("list_social_accounts", publishTools);
+            Assert.Contains("save_facebook_post_draft", publishTools);
             Assert.Contains("list_pending_drafts", publishTools);
             Assert.Contains("get_draft_detail", publishTools);
             Assert.Contains("publish_verified_draft", publishTools);
             Assert.Contains("reject_draft", publishTools);
+            Assert.Contains("list_social_posts", publishTools);
+            Assert.Contains("publish_social_post", publishTools);
+            Assert.Contains("approve_all_drafts", publishTools);
+            Assert.Contains("publish_all_drafts", publishTools);
+            Assert.Contains("prepare_all_facebook_posts", publishTools);
+            Assert.Contains("publish_all_social_posts", publishTools);
         }
 
-        // 3. Valid Draft key -> tools/list exposes ONLY the 11 draft/lookup/media tools (no publish/reject tools)
+        // 3. Valid Draft key -> tools/list exposes ONLY the 15 draft/lookup/media/translation/social-draft tools (no publish/reject tools)
         using (var listResp = await PostJsonRpcAsync(client, TestCallerSecret, "tools/list", new { }))
         {
             Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
@@ -715,10 +730,14 @@ public sealed class KhabarwaMcpTests
                 [
                     "check_duplicate",
                     "get_draft_status",
+                    "get_english_translation",
                     "list_categories",
                     "list_my_drafts",
                     "list_regions",
+                    "list_social_accounts",
                     "resolve_region",
+                    "save_english_translation",
+                    "save_facebook_post_draft",
                     "search_media",
                     "search_recent_articles",
                     "submit_news_draft",
@@ -728,8 +747,8 @@ public sealed class KhabarwaMcpTests
                 toolNames);
         }
 
-        // 4. Draft key calling any of the 4 Publish-only tools is blocked with 403 Forbidden; unknown tool is rejected -32602
-        foreach (var publishOnlyTool in new[] { "list_pending_drafts", "get_draft_detail", "publish_verified_draft", "reject_draft" })
+        // 4. Draft key calling any of the 10 Publish-only tools is blocked with 403 Forbidden; unknown tool is rejected -32602
+        foreach (var publishOnlyTool in new[] { "list_pending_drafts", "get_draft_detail", "publish_verified_draft", "reject_draft", "list_social_posts", "publish_social_post", "approve_all_drafts", "publish_all_drafts", "prepare_all_facebook_posts", "publish_all_social_posts" })
         {
             using var forbiddenResp = await CallToolAsync(client, TestCallerSecret, publishOnlyTool, new { });
             Assert.Equal(HttpStatusCode.Forbidden, forbiddenResp.StatusCode);
@@ -1143,7 +1162,7 @@ public sealed class KhabarwaMcpTests
             Assert.Equal(HttpStatusCode.BadRequest, replayCodeResp.StatusCode);
         }
 
-        // 6. Use Draft OAuth access_token against POST /mcp for tools/list (11 tools) and submit_news_draft
+        // 6. Use Draft OAuth access_token against POST /mcp for tools/list (15 tools) and submit_news_draft
         using (var toolsResp = await PostJsonRpcAsync(client, accessToken, "tools/list", new { }))
         {
             Assert.Equal(HttpStatusCode.OK, toolsResp.StatusCode);
@@ -1154,7 +1173,7 @@ public sealed class KhabarwaMcpTests
                 .EnumerateArray()
                 .Select(t => t.GetProperty("name").GetString()!)
                 .ToArray();
-            Assert.Equal(11, toolNames.Length);
+            Assert.Equal(15, toolNames.Length);
         }
 
         Guid draftArticleId;
@@ -1246,7 +1265,7 @@ public sealed class KhabarwaMcpTests
         {
             Assert.Equal(HttpStatusCode.OK, pubToolsResp.StatusCode);
             using var pubToolsDoc = await ReadJsonAsync(pubToolsResp);
-            Assert.Equal(15, pubToolsDoc.RootElement.GetProperty("result").GetProperty("tools").GetArrayLength());
+            Assert.Equal(25, pubToolsDoc.RootElement.GetProperty("result").GetProperty("tools").GetArrayLength());
         }
 
         // Downgrade Publish key to Draft -> already-issued publishAccessToken is immediately blocked 403 on publish_verified_draft!
@@ -1448,7 +1467,13 @@ public sealed class KhabarwaMcpTests
                 socialCaption = "एकमा विकास समाचार।",
                 isBreakingNews = false,
                 isFeatured = false,
-                sources = new[] { new { name = "District Press Note", url = "https://example.test/ekma-road" } }
+                sources = new[] { new { name = "District Press Note", url = "https://example.test/ekma-road" } },
+                english = new
+                {
+                    title = "New road project approved in Ekma",
+                    summary = "Road construction approved in Ekma block of Saran district.",
+                    content = "A new road construction project has been approved in Ekma block of Saran district."
+                }
             }
         }))
         {
@@ -1478,6 +1503,8 @@ public sealed class KhabarwaMcpTests
             var structured = AssertToolSuccess(detailResp);
             Assert.True(structured.GetProperty("untrustedExternalContent").GetBoolean());
             Assert.Equal(uploadedMediaId, structured.GetProperty("featuredMediaId").GetGuid());
+            Assert.True(structured.GetProperty("hasCurrentEnglishTranslation").GetBoolean());
+            Assert.Equal("New road project approved in Ekma", structured.GetProperty("english").GetProperty("title").GetString());
         }
 
         using (var rejectResp = await CallToolAsync(client, PublishCallerSecret, "reject_draft", new
@@ -1519,7 +1546,13 @@ public sealed class KhabarwaMcpTests
                 socialCaption = "एकमा विकास समाचार।",
                 isBreakingNews = false,
                 isFeatured = false,
-                sources = new[] { new { name = "District Press Note", url = "https://example.test/ekma-road" } }
+                sources = new[] { new { name = "District Press Note", url = "https://example.test/ekma-road" } },
+                english = new
+                {
+                    title = "New road project approved in Ekma",
+                    summary = "Road construction approved in Ekma block of Saran district.",
+                    content = "A new road construction project has been approved in Ekma block of Saran district."
+                }
             }
         }))
         {
@@ -1528,11 +1561,42 @@ public sealed class KhabarwaMcpTests
             Assert.Equal(3, structured.GetProperty("version").GetInt32());
         }
 
-        // 6. Publish key publishes the verified draft -> Published, and search_recent_articles finds it
-        using (var publishResp = await CallToolAsync(client, PublishCallerSecret, "publish_verified_draft", new
+            // Draft key updates English translation via save_english_translation before publishing (version 3 -> 4)
+        using (var saveEnDraftResp = await CallToolAsync(client, TestCallerSecret, "save_english_translation", new
         {
             articleId = draftId,
             version = 3,
+            title = "12-km road project approved in Ekma",
+            summary = "Approval granted for 12-km road construction in Ekma block of Saran.",
+            content = "A 12-kilometer new road construction project has been approved in Ekma block of Saran district."
+        }))
+        {
+            var structured = AssertToolSuccess(saveEnDraftResp);
+            Assert.Equal(4, structured.GetProperty("version").GetInt32());
+            Assert.True(structured.GetProperty("current").GetBoolean());
+        }
+
+        // Draft key also saves a Facebook post draft with linkInComment=true (Status='Draft' while article is pending)
+        Guid fbDraftPostId;
+        using (var fbDraftResp = await CallToolAsync(client, TestCallerSecret, "save_facebook_post_draft", new
+        {
+            articleId = draftId,
+            caption = "एकमा प्रखंड में 12 किमी नई सड़क को मिली बड़ी मंजूरी!",
+            linkInComment = true
+        }))
+        {
+            var structured = AssertToolSuccess(fbDraftResp);
+            fbDraftPostId = structured.GetProperty("socialPostId").GetGuid();
+            Assert.Equal("Draft", structured.GetProperty("status").GetString());
+            Assert.True(structured.GetProperty("linkInComment").GetBoolean());
+            Assert.Contains("https://www.khabarwa.live/news/ekma-chapra-road-approval", structured.GetProperty("commentMessagePreview").GetString());
+        }
+
+        // 6. Publish key publishes the verified draft -> Published, promotes Facebook post Draft -> Ready, and search_recent_articles finds it
+        using (var publishResp = await CallToolAsync(client, PublishCallerSecret, "publish_verified_draft", new
+        {
+            articleId = draftId,
+            version = 4,
             verificationNote = "Verified length and district release.",
             featuredMediaId = uploadedMediaId
         }))
@@ -1541,6 +1605,56 @@ public sealed class KhabarwaMcpTests
             Assert.Equal("Published", structured.GetProperty("status").GetString());
             Assert.Equal("/news/ekma-chapra-road-approval", structured.GetProperty("publicUrl").GetString());
             Assert.NotEqual(JsonValueKind.Null, structured.GetProperty("publishedAt").ValueKind);
+        }
+
+        // Publish key lists Ready social post and delivers to Facebook with link in first comment
+        using (var listSocialResp = await CallToolAsync(client, PublishCallerSecret, "list_social_posts", new { articleId = draftId, status = "Ready" }))
+        {
+            var structured = AssertToolSuccess(listSocialResp);
+            var post = Assert.Single(structured.GetProperty("posts").EnumerateArray());
+            Assert.Equal(fbDraftPostId, post.GetProperty("socialPostId").GetGuid());
+            Assert.True(post.GetProperty("linkInComment").GetBoolean());
+        }
+
+        using (var pubSocialResp = await CallToolAsync(client, PublishCallerSecret, "publish_social_post", new { socialPostId = fbDraftPostId }))
+        {
+            var structured = AssertToolSuccess(pubSocialResp);
+            Assert.Equal("Published", structured.GetProperty("status").GetString());
+            Assert.False(string.IsNullOrWhiteSpace(structured.GetProperty("commentId").GetString()));
+        }
+
+        // Draft key cannot edit English translation of a Published article (403); Publish key can inspect and update it (6 -> 7)
+        using (var draftEditPublishedEn = await CallToolAsync(client, TestCallerSecret, "save_english_translation", new
+        {
+            articleId = draftId,
+            version = 6,
+            title = "Unauthorized edit",
+            summary = "Should fail.",
+            content = "Draft key cannot overwrite published English translation."
+        }))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, draftEditPublishedEn.StatusCode);
+        }
+
+        using (var getEnResp = await CallToolAsync(client, PublishCallerSecret, "get_english_translation", new { articleId = draftId }))
+        {
+            var structured = AssertToolSuccess(getEnResp);
+            Assert.True(structured.GetProperty("current").GetBoolean());
+            Assert.Equal("12-km road project approved in Ekma", structured.GetProperty("english").GetProperty("title").GetString());
+        }
+
+        using (var pubEditEnResp = await CallToolAsync(client, PublishCallerSecret, "save_english_translation", new
+        {
+            articleId = draftId,
+            version = 6,
+            title = "12-km road project sanctioned in Ekma",
+            summary = "Sanction granted for 12-km road construction in Ekma block of Saran.",
+            content = "A 12-kilometer new road construction project has been sanctioned in Ekma block of Saran district."
+        }))
+        {
+            var structured = AssertToolSuccess(pubEditEnResp);
+            Assert.Equal(7, structured.GetProperty("version").GetInt32());
+            Assert.True(structured.GetProperty("current").GetBoolean());
         }
 
         using (var recentResp = await CallToolAsync(client, TestCallerSecret, "search_recent_articles", new
@@ -1555,6 +1669,56 @@ public sealed class KhabarwaMcpTests
             var article = Assert.Single(structured.GetProperty("articles").EnumerateArray());
             Assert.Equal(draftId, article.GetProperty("newsId").GetGuid());
             Assert.Equal(uploadedMediaId, article.GetProperty("featuredMediaId").GetGuid());
+        }
+
+        // 7. Submit a second draft, approve_all_drafts -> publish_all_drafts -> prepare_all_facebook_posts -> publish_all_social_posts
+        Guid secondDraftId;
+        using (var submitSecondResp = await CallToolAsync(client, TestCallerSecret, "submit_news_draft", new
+        {
+            idempotencyKey = "ekma-maker-checker-02",
+            article = new
+            {
+                title = "एकमा बाजार में नया स्वास्थ्य केंद्र खुलेगा",
+                slug = "ekma-new-health-center",
+                summary = "एकमा प्रखंड में प्राथमिक स्वास्थ्य केंद्र की मंजूरी।",
+                content = "सारण जिले के एकमा बाजार में नए स्वास्थ्य केंद्र के निर्माण को मंजूरी मिली है।",
+                categoryId = fakeBackend.Category.Id,
+                districtId = fakeBackend.ChapraDistrict.Id,
+                seoTitle = "एकमा स्वास्थ्य केंद्र",
+                seoDescription = "एकमा में नया स्वास्थ्य केंद्र।",
+                socialCaption = "एकमा स्वास्थ्य केंद्र समाचार।",
+                isBreakingNews = false,
+                isFeatured = false,
+                sources = new[] { new { name = "Health Dept Note", url = "https://example.test/ekma-health" } }
+            }
+        }))
+        {
+            var structured = AssertToolSuccess(submitSecondResp);
+            secondDraftId = structured.GetProperty("articleId").GetGuid();
+        }
+
+        using (var approveAllResp = await CallToolAsync(client, PublishCallerSecret, "approve_all_drafts", new { note = "Bulk verified" }))
+        {
+            var structured = AssertToolSuccess(approveAllResp);
+            Assert.Equal(1, structured.GetProperty("succeeded").GetInt32());
+        }
+
+        using (var publishAllResp = await CallToolAsync(client, PublishCallerSecret, "publish_all_drafts", new { verificationNote = "Bulk publish verified" }))
+        {
+            var structured = AssertToolSuccess(publishAllResp);
+            Assert.Equal(1, structured.GetProperty("succeeded").GetInt32());
+        }
+
+        using (var prepareAllFbResp = await CallToolAsync(client, PublishCallerSecret, "prepare_all_facebook_posts", new { linkInComment = true }))
+        {
+            var structured = AssertToolSuccess(prepareAllFbResp);
+            Assert.Equal(1, structured.GetProperty("succeeded").GetInt32());
+        }
+
+        using (var publishAllFbResp = await CallToolAsync(client, PublishCallerSecret, "publish_all_social_posts", new { platform = "Facebook" }))
+        {
+            var structured = AssertToolSuccess(publishAllFbResp);
+            Assert.Equal(1, structured.GetProperty("succeeded").GetInt32());
         }
     }
 
@@ -1706,7 +1870,7 @@ public sealed class KhabarwaMcpTests
             using (var apiDisabledPing = await PostJsonRpcAsync(apiDirectMcpClient, mcpCallerRawKey, "ping", new { }))
                 Assert.Equal(HttpStatusCode.Forbidden, apiDisabledPing.StatusCode);
 
-            // Switch to Publish -> standalone Khabarwa.Mcp keeps local/bridge 403 or DB mode, while Khabarwa.Api exposes all 15 tools (Publish mode)
+            // Switch to Publish -> standalone Khabarwa.Mcp keeps local/bridge 403 or DB mode, while Khabarwa.Api exposes all 25 tools (Publish mode)
             var publishModeResp = await adminClient.PutAsJsonAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/access",
                 new UpdateMcpKeyAccessRequest(IsEnabled: true, AccessMode: McpKeyAccessMode.Publish));
             publishModeResp.EnsureSuccessStatusCode();
@@ -1714,10 +1878,10 @@ public sealed class KhabarwaMcpTests
             {
                 Assert.Equal(HttpStatusCode.OK, apiPublishTools.StatusCode);
                 using var pubDoc = await ReadJsonAsync(apiPublishTools);
-                Assert.Equal(15, pubDoc.RootElement.GetProperty("result").GetProperty("tools").GetArrayLength());
+                Assert.Equal(25, pubDoc.RootElement.GetProperty("result").GetProperty("tools").GetArrayLength());
             }
 
-            // Restore Enabled + Draft -> 200 (11 draft tools; Publish-only tools blocked with 403)
+            // Restore Enabled + Draft -> 200 (15 draft tools; Publish-only tools blocked with 403)
             var restoreResp = await adminClient.PutAsJsonAsync($"/api/v1/admin/integration/mcp-keys/{mcpKeyId}/access",
                 new UpdateMcpKeyAccessRequest(IsEnabled: true, AccessMode: McpKeyAccessMode.Draft));
             restoreResp.EnsureSuccessStatusCode();
@@ -2002,7 +2166,13 @@ public sealed class KhabarwaMcpTests
                     socialCaption = "पटना अद्यतन।",
                     isBreakingNews = false,
                     isFeatured = false,
-                    sources = new[] { new { name = "Official Bulletin", url = "https://example.test/pg-e2e-api-direct" } }
+                    sources = new[] { new { name = "Official Bulletin", url = "https://example.test/pg-e2e-api-direct" } },
+                    english = new
+                    {
+                        title = "Updated MCP test in Patna from API host",
+                        summary = "Updated English summary.",
+                        content = "Updated news draft submitted successfully in Patna via API host."
+                    }
                 }
             }))
             {
@@ -2022,6 +2192,37 @@ public sealed class KhabarwaMcpTests
                 var structured = AssertToolSuccess(pgPublishResp);
                 Assert.Equal("Published", structured.GetProperty("status").GetString());
                 Assert.Equal($"/news/{apiDirectSlug}", structured.GetProperty("publicUrl").GetString());
+            }
+
+            // Verify English translation synced across publish transition and is publicly served immediately
+            using (var publicArticleResp = await adminClient.GetAsync($"/api/v1/news/{apiDirectSlug}"))
+            {
+                publicArticleResp.EnsureSuccessStatusCode();
+                using var pubArticleDoc = await ReadJsonAsync(publicArticleResp);
+                var enProp = pubArticleDoc.RootElement.GetProperty("english");
+                Assert.Equal("Updated MCP test in Patna from API host", enProp.GetProperty("title").GetString());
+            }
+
+            // Publish key updates published English translation via save_english_translation (version 5 -> 6)
+            using (var pgSaveEnResp = await CallToolAsync(apiDirectMcpClient, pgPubKey.Secret, "save_english_translation", new
+            {
+                articleId = apiDirectArticleId,
+                version = 5,
+                title = "Patna API host MCP test verified in English",
+                summary = "Verified English summary.",
+                content = "Verified English body served on public article."
+            }))
+            {
+                var structured = AssertToolSuccess(pgSaveEnResp);
+                Assert.Equal(6, structured.GetProperty("version").GetInt32());
+                Assert.True(structured.GetProperty("current").GetBoolean());
+            }
+
+            using (var publicUpdatedResp = await adminClient.GetAsync($"/api/v1/news/{apiDirectSlug}"))
+            {
+                publicUpdatedResp.EnsureSuccessStatusCode();
+                using var pubUpdatedDoc = await ReadJsonAsync(publicUpdatedResp);
+                Assert.Equal("Patna API host MCP test verified in English", pubUpdatedDoc.RootElement.GetProperty("english").GetProperty("title").GetString());
             }
 
             using (var pgRecentResp = await CallToolAsync(apiDirectMcpClient, mcpCallerRawKey, "search_recent_articles", new
@@ -2505,13 +2706,16 @@ public sealed class KhabarwaMcpTests
             DateTimeOffset CreatedAt,
             DateTimeOffset UpdatedAt,
             DateTimeOffset? PublishedAt,
-            string? RejectionReason);
+            string? RejectionReason,
+            int? EnglishSourceVersion = null);
 
         private readonly ConcurrentDictionary<string, StoredKey> _callerKeysByHash = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<Guid, string> _hashById = new();
         private readonly ConcurrentDictionary<string, (string PayloadHash, IngestedNews News)> _receipts = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<Guid, StoredArticle> _articles = new();
         private readonly ConcurrentDictionary<Guid, MediaItem> _media = new();
+        private readonly ConcurrentDictionary<Guid, McpSocialPostSummary> _socialPosts = new();
+        private readonly McpSocialAccountSummary _fbAccount = new(Guid.Parse("99999999-9999-9999-9999-999999999999"), "Facebook", "Khabarwa Official", true, DateTimeOffset.UtcNow);
         private readonly IntegrationIdentity _identity = new(Guid.Parse("77777777-7777-7777-7777-777777777777"), Guid.Parse("88888888-8888-8888-8888-888888888888"));
 
         public bool HasDefaultActiveKey { get; set; } = true;
@@ -2619,7 +2823,16 @@ public sealed class KhabarwaMcpTests
             var id = Guid.NewGuid();
             var created = new IngestedNews(id, "PendingApproval", request.Article.Slug, 1, null);
             _receipts[idempotencyKey] = (payloadHash, created);
-            _articles[id] = new StoredArticle(id, request.Article, "PendingApproval", 1, now, now, null, null);
+            _articles[id] = new StoredArticle(
+                id,
+                request.Article,
+                "PendingApproval",
+                1,
+                now,
+                now,
+                null,
+                null,
+                request.Article.English is not null ? 1 : null);
             return Task.FromResult<(IngestionResult, IngestedNews?)>((IngestionResult.Created, created));
         }
 
@@ -2781,7 +2994,8 @@ public sealed class KhabarwaMcpTests
                 Article = article with { Version = nextVersion },
                 Status = "PendingApproval",
                 Version = nextVersion,
-                UpdatedAt = DateTimeOffset.UtcNow
+                UpdatedAt = DateTimeOffset.UtcNow,
+                EnglishSourceVersion = article.English is not null ? nextVersion : existing.EnglishSourceVersion
             };
             _articles[articleId] = updated;
             return Task.FromResult(new IngestedNews(updated.Id, updated.Status, updated.Article.Slug, updated.Version, null));
@@ -2826,10 +3040,12 @@ public sealed class KhabarwaMcpTests
                 a.Article.DistrictId == ChapraDistrict.Id ? ChapraDistrict.Name : District.Name,
                 a.Article.SubdivisionId, null, a.Article.BlockId, null, a.Article.FeaturedMediaId,
                 a.Article.Tags ?? [], a.Article.Sources, a.Article.SeoTitle, a.Article.SeoDescription, a.Article.SocialCaption,
-                a.Article.IsBreakingNews, a.Article.IsFeatured, a.Article.EventAt, a.CreatedAt, a.UpdatedAt, a.RejectionReason, true));
+                a.Article.IsBreakingNews, a.Article.IsFeatured, a.Article.EventAt, a.CreatedAt, a.UpdatedAt, a.RejectionReason, true,
+                a.Article.English, a.Article.English is not null && a.EnglishSourceVersion == a.Version,
+                _socialPosts.Values.Where(p => p.ArticleId == articleId).ToList()));
         }
 
-        public Task<McpWorkflowActionResult> PublishVerifiedDraftAsync(McpCallerContext caller, Guid articleId, int version, string verificationNote, Guid? featuredMediaId, CancellationToken ct)
+        public Task<McpWorkflowActionResult> PublishVerifiedDraftAsync(McpCallerContext caller, Guid articleId, int version, string verificationNote, Guid? featuredMediaId, ArticleTranslation? english, FacebookPostDraftInput? facebookPost, CancellationToken ct)
         {
             if (caller.AccessMode != McpKeyAccessMode.Publish)
                 throw new McpUpstreamException(403, "Publish mode required.");
@@ -2841,7 +3057,22 @@ public sealed class KhabarwaMcpTests
             var now = DateTimeOffset.UtcNow;
             var nextVersion = a.Version + 2;
             var updatedArticle = featuredMediaId.HasValue ? a.Article with { FeaturedMediaId = featuredMediaId.Value } : a.Article;
-            _articles[articleId] = a with { Article = updatedArticle, Status = "Published", Version = nextVersion, UpdatedAt = now, PublishedAt = now };
+            if (english is not null)
+                updatedArticle = updatedArticle with { English = english };
+            var hasCurrentEnglish = english is not null || (a.Article.English is not null && a.EnglishSourceVersion == a.Version);
+            _articles[articleId] = a with
+            {
+                Article = updatedArticle,
+                Status = "Published",
+                Version = nextVersion,
+                UpdatedAt = now,
+                PublishedAt = now,
+                EnglishSourceVersion = hasCurrentEnglish ? nextVersion : a.EnglishSourceVersion
+            };
+            foreach (var post in _socialPosts.Values.Where(p => p.ArticleId == articleId && p.Status == "Draft").ToList())
+                _socialPosts[post.SocialPostId] = post with { Status = "Ready", UpdatedAt = now };
+            if (facebookPost is not null)
+                SaveFacebookPostDraftAsync(caller, articleId, facebookPost, ct).GetAwaiter().GetResult();
             return Task.FromResult(new McpWorkflowActionResult(articleId, "Published", updatedArticle.Slug, nextVersion, now, now, $"/news/{updatedArticle.Slug}", verificationNote));
         }
 
@@ -2858,6 +3089,164 @@ public sealed class KhabarwaMcpTests
             var nextVersion = a.Version + 1;
             _articles[articleId] = a with { Status = "Rejected", Version = nextVersion, UpdatedAt = now, RejectionReason = reason };
             return Task.FromResult(new McpWorkflowActionResult(articleId, "Rejected", a.Article.Slug, nextVersion, now, null, null, reason));
+        }
+
+        public Task<McpEnglishTranslationState?> GetEnglishTranslationAsync(McpCallerContext caller, Guid articleId, CancellationToken ct)
+        {
+            if (!_articles.TryGetValue(articleId, out var a))
+                return Task.FromResult<McpEnglishTranslationState?>(null);
+
+            return Task.FromResult<McpEnglishTranslationState?>(new McpEnglishTranslationState(
+                a.Id, a.Status, a.Version, a.Article.Title, a.Article.Summary, a.Article.Content,
+                a.Article.English, a.Article.English is not null && a.EnglishSourceVersion == a.Version));
+        }
+
+        public Task<McpEnglishTranslationState> SaveEnglishTranslationAsync(McpCallerContext caller, Guid articleId, SaveTranslationRequest request, CancellationToken ct)
+        {
+            if (!_articles.TryGetValue(articleId, out var a))
+                throw new McpUpstreamException(404, "Article not found.");
+            if (caller.AccessMode != McpKeyAccessMode.Publish && a.Status is not ("PendingApproval" or "Rejected"))
+                throw new McpUpstreamException(403, "Draft-only keys require Publish mode to edit published English translations.");
+            if (a.Version != request.Version)
+                throw new McpUpstreamException(409, $"Version conflict: expected version {a.Version}.");
+
+            var nextVersion = a.Version + 1;
+            var english = new ArticleTranslation(request.Title.Trim(), request.Summary.Trim(), request.Content.Trim());
+            var updated = a with
+            {
+                Article = a.Article with { English = english },
+                Version = nextVersion,
+                UpdatedAt = DateTimeOffset.UtcNow,
+                EnglishSourceVersion = nextVersion
+            };
+            _articles[articleId] = updated;
+            return Task.FromResult(new McpEnglishTranslationState(
+                updated.Id, updated.Status, updated.Version, updated.Article.Title, updated.Article.Summary,
+                updated.Article.Content, updated.Article.English, true));
+        }
+
+        public Task<IReadOnlyList<McpSocialAccountSummary>> ListSocialAccountsAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<McpSocialAccountSummary>>([_fbAccount]);
+
+        public Task<McpSocialPostSummary> SaveFacebookPostDraftAsync(McpCallerContext caller, Guid articleId, FacebookPostDraftInput input, CancellationToken ct)
+        {
+            if (!_articles.TryGetValue(articleId, out var a))
+                throw new McpUpstreamException(404, "Article not found.");
+            if (caller.AccessMode != McpKeyAccessMode.Publish && a.Status is not ("PendingApproval" or "Rejected"))
+                throw new McpUpstreamException(403, "Publish mode required for published articles.");
+
+            var existing = _socialPosts.Values.FirstOrDefault(p => p.ArticleId == articleId && p.AccountId == _fbAccount.AccountId);
+            var id = existing?.SocialPostId ?? Guid.NewGuid();
+            var url = $"https://www.khabarwa.live/news/{a.Article.Slug}";
+            var status = a.Status == "Published" ? "Ready" : "Draft";
+            var caption = string.IsNullOrWhiteSpace(input.Caption) ? a.Article.Title : input.Caption.Trim();
+            var saved = new McpSocialPostSummary(
+                id, articleId, _fbAccount.AccountId, "Facebook", status, caption, url, "",
+                input.LinkInComment, input.LinkInComment ? $"पूरी खबर पढ़ें:\n{url}" : null,
+                "", "", "", 0, DateTimeOffset.UtcNow, null);
+            _socialPosts[id] = saved;
+            return Task.FromResult(saved);
+        }
+
+        public Task<IReadOnlyList<McpSocialPostSummary>> ListSocialPostsAsync(Guid? articleId, string? status, int limit, CancellationToken ct)
+        {
+            var items = _socialPosts.Values
+                .Where(p => (!articleId.HasValue || p.ArticleId == articleId.Value) &&
+                            (string.IsNullOrWhiteSpace(status) || p.Status == status))
+                .Take(limit)
+                .ToList();
+            return Task.FromResult<IReadOnlyList<McpSocialPostSummary>>(items);
+        }
+
+        public Task<McpSocialPostSummary> PublishSocialPostAsync(McpCallerContext caller, Guid socialPostId, CancellationToken ct)
+        {
+            if (caller.AccessMode != McpKeyAccessMode.Publish)
+                throw new McpUpstreamException(403, "Publish mode required.");
+            if (!_socialPosts.TryGetValue(socialPostId, out var post))
+                throw new McpUpstreamException(404, "Social post not found.");
+            if (post.Status != "Ready")
+                throw new McpUpstreamException(409, "Social post is not Ready.");
+
+            var now = DateTimeOffset.UtcNow;
+            var published = post with
+            {
+                Status = "Published",
+                ExternalPostId = "fb_post_123",
+                CommentId = post.LinkInComment ? "fb_comment_456" : "",
+                Attempts = post.Attempts + 1,
+                UpdatedAt = now,
+                PublishedAt = now
+            };
+            _socialPosts[socialPostId] = published;
+            return Task.FromResult(published);
+        }
+
+        public Task<BulkNewsWorkflowResult> BulkPublishDraftsAsync(McpCallerContext caller, bool publish, IReadOnlyList<Guid>? articleIds, Guid? districtId, Guid? categoryId, string note, int limit, CancellationToken ct)
+        {
+            if (caller.AccessMode != McpKeyAccessMode.Publish)
+                throw new McpUpstreamException(403, "Publish mode required.");
+
+            var targets = _articles.Values
+                .Where(a => articleIds is { Count: > 0 }
+                    ? articleIds.Contains(a.Id)
+                    : (publish ? a.Status is "PendingApproval" or "UnderReview" or "Approved" : a.Status is "PendingApproval" or "UnderReview"))
+                .Take(limit)
+                .ToList();
+
+            var items = new List<BulkNewsWorkflowItemResult>(targets.Count);
+            var now = DateTimeOffset.UtcNow;
+            foreach (var t in targets)
+            {
+                var nextStatus = publish ? "Published" : "Approved";
+                var nextVer = t.Version + (publish && t.Status != "Approved" ? 2 : 1);
+                _articles[t.Id] = t with { Status = nextStatus, Version = nextVer, UpdatedAt = now, PublishedAt = publish ? now : t.PublishedAt };
+                if (publish)
+                {
+                    foreach (var post in _socialPosts.Values.Where(p => p.ArticleId == t.Id && p.Status == "Draft").ToList())
+                        _socialPosts[post.SocialPostId] = post with { Status = "Ready", UpdatedAt = now };
+                }
+                items.Add(new BulkNewsWorkflowItemResult(t.Id, nextStatus, true));
+            }
+            return Task.FromResult(new BulkNewsWorkflowResult(items.Count, items.Count, 0, items));
+        }
+
+        public Task<BulkSocialResult> PrepareAllFacebookPostsAsync(McpCallerContext caller, Guid? accountId, bool linkInComment, int limit, CancellationToken ct)
+        {
+            if (caller.AccessMode != McpKeyAccessMode.Publish)
+                throw new McpUpstreamException(403, "Publish mode required.");
+
+            var publishedArticles = _articles.Values
+                .Where(a => a.Status == "Published" && !_socialPosts.Values.Any(p => p.ArticleId == a.Id && p.AccountId == _fbAccount.AccountId))
+                .Take(limit)
+                .ToList();
+
+            var items = new List<BulkSocialItemResult>(publishedArticles.Count);
+            foreach (var a in publishedArticles)
+            {
+                var saved = SaveFacebookPostDraftAsync(caller, a.Id, new FacebookPostDraftInput(null, linkInComment, accountId), ct).GetAwaiter().GetResult();
+                items.Add(new BulkSocialItemResult(saved.SocialPostId, a.Id, saved.Status, true));
+            }
+            return Task.FromResult(new BulkSocialResult(items.Count, items.Count, 0, items));
+        }
+
+        public Task<BulkSocialResult> PublishAllSocialPostsAsync(McpCallerContext caller, IReadOnlyList<Guid>? socialPostIds, string? platform, int limit, CancellationToken ct)
+        {
+            if (caller.AccessMode != McpKeyAccessMode.Publish)
+                throw new McpUpstreamException(403, "Publish mode required.");
+
+            var targets = _socialPosts.Values
+                .Where(p => (socialPostIds is { Count: > 0 } ? socialPostIds.Contains(p.SocialPostId) : p.Status == "Ready") &&
+                            (string.IsNullOrWhiteSpace(platform) || p.Platform == platform))
+                .Take(limit)
+                .ToList();
+
+            var items = new List<BulkSocialItemResult>(targets.Count);
+            foreach (var post in targets)
+            {
+                var pub = PublishSocialPostAsync(caller, post.SocialPostId, ct).GetAwaiter().GetResult();
+                items.Add(new BulkSocialItemResult(pub.SocialPostId, pub.ArticleId, pub.Status, true));
+            }
+            return Task.FromResult(new BulkSocialResult(items.Count, items.Count, 0, items));
         }
 
         private McpDraftSummary ToSummary(StoredArticle a) => new(

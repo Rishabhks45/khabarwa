@@ -7,6 +7,7 @@ using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.Application.Contracts.Media;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Mcp;
 using Khabarwa.Application.Services;
 using Khabarwa.Domain.Entities;
@@ -26,7 +27,9 @@ public sealed class InProcessMcpGateway(
     INewsIntegrationService news,
     IMediaService media,
     IConfiguration configuration,
-    TimeProvider clock) : IMcpGateway
+    TimeProvider clock,
+    ISocialPublishingService? social = null,
+    INewsWorkflowService? workflow = null) : IMcpGateway
 {
     private string? GetIntegrationApiKey() => configuration["KhabarwaMcp:IntegrationApiKey"]?.Trim();
 
@@ -105,7 +108,18 @@ public sealed class InProcessMcpGateway(
         try
         {
             var identity = await AuthenticateIntegrationAsync(ct);
+            (SocialAccount Account, Uri UiOrigin, Uri? ApiOrigin)? fbTarget = null;
+            if (article.FacebookPost is { } fbDraft)
+                fbTarget = await ResolveFacebookTargetAsync(fbDraft.AccountId, ct);
+
             var (result, ingested) = await news.IngestAsync(identity, idempotencyKey, new IngestNewsRequest(article), ct);
+            if (result == IngestionResult.Created && ingested is not null && fbTarget is not null && article.FacebookPost is { } fbInput)
+            {
+                var savedArticle = await db.NewsArticles.SingleAsync(x => x.Id == ingested.NewsId, ct);
+                await UpsertFacebookPostDraftCoreAsync(savedArticle, identity.OwnerId, fbTarget.Value.Account, fbTarget.Value.UiOrigin, fbTarget.Value.ApiOrigin, fbInput, clock.GetUtcNow(), ct);
+                await db.SaveChangesAsync(ct);
+            }
+
             return result switch
             {
                 IngestionResult.Created when ingested is not null => (ingested, false),
@@ -396,6 +410,13 @@ public sealed class InProcessMcpGateway(
         if (article.FeaturedMediaId is Guid mediaId && !await db.MediaFiles.AnyAsync(x => x.Id == mediaId, ct))
             throw new McpUpstreamException(400, $"FeaturedMediaId '{mediaId:D}' does not exist.");
 
+        if (article.English is { } englishTranslation && !ArticleTranslationHelper.IsValid(englishTranslation))
+            throw new McpUpstreamException(400, "Invalid english translation fields.");
+
+        (SocialAccount Account, Uri UiOrigin, Uri? ApiOrigin)? fbTarget = null;
+        if (article.FacebookPost is not null)
+            fbTarget = await ResolveFacebookTargetAsync(article.FacebookPost.AccountId, ct);
+
         if (await db.NewsArticles.AnyAsync(x => x.Slug == article.Slug && x.Id != articleId, ct))
             throw new McpUpstreamException(409, $"Slug '{article.Slug}' is already in use.");
 
@@ -433,6 +454,8 @@ public sealed class InProcessMcpGateway(
         existing.EventAt = article.EventAt?.ToUniversalTime();
         existing.UpdatedAt = now;
         existing.Fingerprint = NewsArticleService.Fingerprint(existing.Title, existing.CategoryId, existing.DistrictId);
+        if (article.English is { } nextEnglish)
+            ArticleTranslationHelper.Apply(existing, nextEnglish);
 
         var previousSources = await db.NewsArticleSources.Where(x => x.ArticleId == articleId).ToListAsync(ct);
         var desiredSources = sources.ToDictionary(x => x.Url, StringComparer.Ordinal);
@@ -465,7 +488,7 @@ public sealed class InProcessMcpGateway(
             existing.Title, existing.Slug, existing.Summary, existing.Content, existing.CategoryId, existing.DistrictId,
             existing.SeoTitle, existing.SeoDescription, existing.SocialCaption, existing.IsBreakingNews, existing.IsFeatured,
             existing.EventAt, sources, existing.Version, tags.ToList(), additional, existing.FeaturedMediaId,
-            existing.SubdivisionId, existing.BlockId);
+            existing.SubdivisionId, existing.BlockId, article.English);
         db.NewsRevisions.Add(new NewsRevision
         {
             ArticleId = articleId,
@@ -477,6 +500,9 @@ public sealed class InProcessMcpGateway(
 
         try
         {
+            if (fbTarget is not null && article.FacebookPost is { } fbInput)
+                await UpsertFacebookPostDraftCoreAsync(existing, existing.AuthorId, fbTarget.Value.Account, fbTarget.Value.UiOrigin, fbTarget.Value.ApiOrigin, fbInput, now, ct);
+
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return new IngestedNews(existing.Id, existing.Status.ToString(), existing.Slug, existing.Version);
@@ -630,6 +656,13 @@ public sealed class InProcessMcpGateway(
             .Select(h => h.Note)
             .FirstOrDefaultAsync(ct);
 
+        var socialPosts = await (from p in db.SocialPosts.AsNoTracking()
+                                 join a in db.SocialAccounts.AsNoTracking() on p.AccountId equals a.Id
+                                 where p.ArticleId == articleId
+                                 orderby p.UpdatedAt descending
+                                 select ToMcpSocialPostSummary(p, a.Platform))
+            .ToListAsync(ct);
+
         var article = row.Article;
         return new McpDraftDetail(
             article.Id,
@@ -659,7 +692,10 @@ public sealed class InProcessMcpGateway(
             article.CreatedAt,
             article.UpdatedAt,
             rejectionReason,
-            UntrustedExternalContent: true);
+            UntrustedExternalContent: true,
+            English: ArticleTranslationHelper.Read(article),
+            HasCurrentEnglishTranslation: ArticleTranslationHelper.IsCurrent(article),
+            SocialPosts: socialPosts);
     }
 
     public async Task<McpWorkflowActionResult> PublishVerifiedDraftAsync(
@@ -668,6 +704,8 @@ public sealed class InProcessMcpGateway(
         int version,
         string verificationNote,
         Guid? featuredMediaId,
+        ArticleTranslation? english,
+        FacebookPostDraftInput? facebookPost,
         CancellationToken ct)
     {
         if (caller.AccessMode != McpKeyAccessMode.Publish)
@@ -676,6 +714,12 @@ public sealed class InProcessMcpGateway(
         var trimmedNote = verificationNote?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(trimmedNote) || trimmedNote.Length > 1500)
             throw new McpUpstreamException(400, "verificationNote is required and must be 1..1500 characters.");
+        if (english is not null && !ArticleTranslationHelper.IsValid(english))
+            throw new McpUpstreamException(400, "Invalid english translation fields.");
+
+        (SocialAccount Account, Uri UiOrigin, Uri? ApiOrigin)? fbTarget = null;
+        if (facebookPost is not null)
+            fbTarget = await ResolveFacebookTargetAsync(facebookPost.AccountId, ct);
 
         var actor = await db.Users.AsNoTracking()
             .Where(x => x.IsActive && x.Role == UserRole.SuperAdmin)
@@ -722,6 +766,7 @@ public sealed class InProcessMcpGateway(
 
         var now = clock.GetUtcNow();
         var previousStatus = article.Status;
+        var hadCurrentEnglish = ArticleTranslationHelper.IsCurrent(article);
         var keyLabel = caller.KeyName ?? caller.KeyId?.ToString("D") ?? "unknown";
         var note = $"[MCP Key: {keyLabel}] Cross-verified & published: {trimmedNote}";
 
@@ -741,6 +786,10 @@ public sealed class InProcessMcpGateway(
         article.Status = NewsStatus.Published;
         article.PublishedAt = now;
         article.UpdatedAt = now;
+        if (english is not null)
+            ArticleTranslationHelper.Apply(article, english);
+        else if (hadCurrentEnglish)
+            article.EnglishSourceVersion = article.Version;
         db.NewsApprovalHistory.Add(new NewsApprovalHistory
         {
             ArticleId = articleId,
@@ -754,6 +803,10 @@ public sealed class InProcessMcpGateway(
 
         try
         {
+            await PromoteDraftSocialPostsAsync(article, now, ct);
+            if (fbTarget is not null && facebookPost is not null)
+                await UpsertFacebookPostDraftCoreAsync(article, actor.Id, fbTarget.Value.Account, fbTarget.Value.UiOrigin, fbTarget.Value.ApiOrigin, facebookPost, now, ct);
+
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return new McpWorkflowActionResult(
@@ -855,6 +908,463 @@ public sealed class InProcessMcpGateway(
             throw new McpUpstreamException(409, "Conflict while recording rejection history.");
         }
     }
+
+    public async Task<McpEnglishTranslationState?> GetEnglishTranslationAsync(
+        McpCallerContext caller,
+        Guid articleId,
+        CancellationToken ct)
+    {
+        NewsArticle? article;
+        if (caller.AccessMode == McpKeyAccessMode.Publish)
+        {
+            article = await db.NewsArticles.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == articleId && x.Status != NewsStatus.Archived, ct);
+        }
+        else
+        {
+            var identity = await AuthenticateIntegrationAsync(ct);
+            var isOwned = await db.IngestionReceipts.AsNoTracking()
+                .AnyAsync(x => x.ApiKeyId == identity.KeyId && x.ArticleId == articleId, ct);
+            if (!isOwned)
+                return null;
+
+            article = await db.NewsArticles.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == articleId, ct);
+        }
+
+        return article is null ? null : ToEnglishState(article);
+    }
+
+    public async Task<McpEnglishTranslationState> SaveEnglishTranslationAsync(
+        McpCallerContext caller,
+        Guid articleId,
+        SaveTranslationRequest request,
+        CancellationToken ct)
+    {
+        var translation = new ArticleTranslation(request.Title, request.Summary, request.Content);
+        if (request.Version < 1 || request.Version == int.MaxValue || !ArticleTranslationHelper.IsValid(translation))
+            throw new McpUpstreamException(400, "Invalid english translation payload or version.");
+
+        if (caller.AccessMode != McpKeyAccessMode.Publish)
+        {
+            var identity = await AuthenticateIntegrationAsync(ct);
+            var isOwned = await db.IngestionReceipts.AsNoTracking()
+                .AnyAsync(x => x.ApiKeyId == identity.KeyId && x.ArticleId == articleId, ct);
+            if (!isOwned)
+                throw new McpUpstreamException(404, $"Requested draft '{articleId:D}' was not found.");
+        }
+
+        var article = await db.NewsArticles.SingleOrDefaultAsync(x => x.Id == articleId, ct);
+        if (article is null)
+            throw new McpUpstreamException(404, $"Requested article '{articleId:D}' was not found.");
+
+        if (caller.AccessMode != McpKeyAccessMode.Publish &&
+            article.Status is not (NewsStatus.PendingApproval or NewsStatus.Rejected))
+        {
+            throw new McpUpstreamException(
+                403,
+                "Draft-only MCP keys can only manage English translations on unapproved drafts owned by that key; managing published translations requires Publish access mode.");
+        }
+
+        if (article.Status == NewsStatus.Archived)
+            throw new McpUpstreamException(409, "Archived articles cannot be updated.");
+
+        if (article.Version != request.Version)
+            throw new McpUpstreamException(409, $"Version conflict: expected version {article.Version}.");
+
+        article.Version++;
+        ArticleTranslationHelper.Apply(article, translation);
+        article.UpdatedAt = clock.GetUtcNow();
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return ToEnglishState(article);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            throw new McpUpstreamException(409, "Concurrent modification detected while saving English translation.");
+        }
+    }
+
+    private static McpEnglishTranslationState ToEnglishState(NewsArticle article) => new(
+        article.Id,
+        article.Status.ToString(),
+        article.Version,
+        article.Title,
+        article.Summary,
+        article.Content,
+        ArticleTranslationHelper.Read(article),
+        ArticleTranslationHelper.IsCurrent(article));
+
+    public async Task<IReadOnlyList<McpSocialAccountSummary>> ListSocialAccountsAsync(CancellationToken ct) =>
+        await db.SocialAccounts.AsNoTracking()
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.Platform)
+            .ThenBy(x => x.Name)
+            .Select(x => new McpSocialAccountSummary(x.Id, x.Platform, x.Name, x.IsActive, x.CreatedAt))
+            .Take(100)
+            .ToListAsync(ct);
+
+    public async Task<McpSocialPostSummary> SaveFacebookPostDraftAsync(
+        McpCallerContext caller,
+        Guid articleId,
+        FacebookPostDraftInput input,
+        CancellationToken ct)
+    {
+        var fbTarget = await ResolveFacebookTargetAsync(input.AccountId, ct);
+        Guid actorId;
+        if (caller.AccessMode != McpKeyAccessMode.Publish)
+        {
+            var identity = await AuthenticateIntegrationAsync(ct);
+            var isOwned = await db.IngestionReceipts.AsNoTracking()
+                .AnyAsync(x => x.ApiKeyId == identity.KeyId && x.ArticleId == articleId, ct);
+            if (!isOwned)
+                throw new McpUpstreamException(404, $"Requested draft '{articleId:D}' was not found.");
+            actorId = identity.OwnerId;
+        }
+        else
+        {
+            var actor = await db.Users.AsNoTracking()
+                .Where(x => x.IsActive && x.Role == UserRole.SuperAdmin)
+                .OrderBy(x => x.CreatedAt)
+                .ThenBy(x => x.Id)
+                .FirstOrDefaultAsync(ct);
+            if (actor is null)
+                throw new McpUpstreamException(403, "No active SuperAdmin actor exists in the database.");
+            actorId = actor.Id;
+        }
+
+        var article = await db.NewsArticles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == articleId, ct);
+        if (article is null)
+            throw new McpUpstreamException(404, $"Requested article '{articleId:D}' was not found.");
+
+        if (caller.AccessMode != McpKeyAccessMode.Publish &&
+            article.Status is not (NewsStatus.PendingApproval or NewsStatus.Rejected))
+        {
+            throw new McpUpstreamException(
+                403,
+                "Draft-only MCP keys can only prepare Facebook post drafts for their own unapproved articles; managing social posts for published articles requires Publish access mode.");
+        }
+
+        if (article.Status == NewsStatus.Archived)
+            throw new McpUpstreamException(409, "Archived articles cannot have new social posts prepared.");
+
+        var now = clock.GetUtcNow();
+        var saved = await UpsertFacebookPostDraftCoreAsync(article, actorId, fbTarget.Account, fbTarget.UiOrigin, fbTarget.ApiOrigin, input, now, ct);
+        await db.SaveChangesAsync(ct);
+        return ToMcpSocialPostSummary(saved, fbTarget.Account.Platform);
+    }
+
+    public async Task<IReadOnlyList<McpSocialPostSummary>> ListSocialPostsAsync(
+        Guid? articleId,
+        string? status,
+        int limit,
+        CancellationToken ct)
+    {
+        var clampedLimit = Math.Clamp(limit, 1, 50);
+        var query = from p in db.SocialPosts.AsNoTracking()
+                    join a in db.SocialAccounts.AsNoTracking() on p.AccountId equals a.Id
+                    select new { Post = p, a.Platform };
+
+        if (articleId.HasValue)
+            query = query.Where(x => x.Post.ArticleId == articleId.Value);
+
+        if (!string.IsNullOrWhiteSpace(status))
+            query = query.Where(x => x.Post.Status == status);
+
+        return await query
+            .OrderByDescending(x => x.Post.UpdatedAt)
+            .ThenBy(x => x.Post.Id)
+            .Take(clampedLimit)
+            .Select(x => ToMcpSocialPostSummary(x.Post, x.Platform))
+            .ToListAsync(ct);
+    }
+
+    public async Task<McpSocialPostSummary> PublishSocialPostAsync(
+        McpCallerContext caller,
+        Guid socialPostId,
+        CancellationToken ct)
+    {
+        if (caller.AccessMode != McpKeyAccessMode.Publish)
+            throw new McpUpstreamException(403, "This MCP key has Draft-only access; publishing social posts requires Publish access mode.");
+
+        if (social is null)
+            throw new McpUpstreamException(503, "Social publishing service is not configured.");
+
+        var (result, item) = await social.DeliverAsync(socialPostId, ct);
+        return result switch
+        {
+            SocialResult.Success when item is not null => new McpSocialPostSummary(
+                item.Id,
+                item.ArticleId,
+                item.AccountId,
+                item.Platform,
+                item.Status,
+                item.Caption,
+                item.ArticleUrl,
+                item.ImageUrl,
+                item.LinkInComment,
+                item.LinkInComment && !string.IsNullOrWhiteSpace(item.ArticleUrl)
+                    ? SocialPublishingService.FormatLinkComment(item.ArticleUrl)
+                    : null,
+                item.ExternalPostId,
+                item.CommentId,
+                item.ErrorCode,
+                item.Attempts,
+                item.UpdatedAt,
+                item.PublishedAt),
+            SocialResult.NotFound => throw new McpUpstreamException(404, $"Social post '{socialPostId:D}' was not found."),
+            SocialResult.Conflict => throw new McpUpstreamException(409, $"Social post '{socialPostId:D}' is not in Ready state (current state: '{item?.Status ?? "unknown"}'). Publish the underlying news article first or inspect delivery status."),
+            SocialResult.Unavailable => throw new McpUpstreamException(503, "Meta Graph API version or social account configuration is unavailable."),
+            _ => throw new McpUpstreamException(400, "Social post cannot be delivered (verify article is Published and media is valid).")
+        };
+    }
+
+    public async Task<BulkNewsWorkflowResult> BulkPublishDraftsAsync(
+        McpCallerContext caller,
+        bool publish,
+        IReadOnlyList<Guid>? articleIds,
+        Guid? districtId,
+        Guid? categoryId,
+        string note,
+        int limit,
+        CancellationToken ct)
+    {
+        if (caller.AccessMode != McpKeyAccessMode.Publish)
+            throw new McpUpstreamException(403, "This MCP key has Draft-only access; bulk approve/publish requires Publish access mode.");
+
+        var trimmedNote = note?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(trimmedNote) || trimmedNote.Length > 1500)
+            throw new McpUpstreamException(400, "note/verificationNote is required and must be 1..1500 characters.");
+
+        if (workflow is null)
+            throw new McpUpstreamException(503, "Editorial workflow service is not configured.");
+
+        var actor = await db.Users.AsNoTracking()
+            .Where(x => x.IsActive && x.Role == UserRole.SuperAdmin)
+            .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new McpUpstreamException(403, "No active SuperAdmin actor exists in the database.");
+
+        var clampedLimit = Math.Clamp(limit, 1, 25);
+        List<Guid>? resolvedIds = articleIds is { Count: > 0 }
+            ? articleIds.Where(x => x != Guid.Empty).Distinct().Take(clampedLimit).ToList()
+            : null;
+
+        if (resolvedIds is null && (districtId.HasValue || categoryId.HasValue))
+        {
+            var statuses = publish
+                ? new[] { NewsStatus.PendingApproval, NewsStatus.UnderReview, NewsStatus.Approved }
+                : new[] { NewsStatus.PendingApproval, NewsStatus.UnderReview };
+
+            var query = db.NewsArticles.AsNoTracking().Where(x => statuses.Contains(x.Status));
+            if (districtId.HasValue)
+                query = query.Where(x => x.DistrictId == districtId.Value);
+            if (categoryId.HasValue)
+                query = query.Where(x => x.CategoryId == categoryId.Value);
+
+            resolvedIds = await query.OrderBy(x => x.UpdatedAt).ThenBy(x => x.Id).Take(clampedLimit).Select(x => x.Id).ToListAsync(ct);
+            if (resolvedIds.Count == 0)
+                return new(0, 0, 0, []);
+        }
+
+        var keyLabel = caller.KeyName ?? caller.KeyId?.ToString("D") ?? "unknown";
+        var taggedNote = $"[MCP Key: {keyLabel}] {trimmedNote}";
+        if (taggedNote.Length > 2000) taggedNote = taggedNote[..2000];
+
+        return await workflow.BulkTransitionAsync(
+            actor.Id,
+            publish ? NewsAction.Publish : NewsAction.Approve,
+            new BulkNewsWorkflowRequest(resolvedIds, null, taggedNote, clampedLimit),
+            ct);
+    }
+
+    public async Task<BulkSocialResult> PrepareAllFacebookPostsAsync(
+        McpCallerContext caller,
+        Guid? accountId,
+        bool linkInComment,
+        int limit,
+        CancellationToken ct)
+    {
+        if (caller.AccessMode != McpKeyAccessMode.Publish)
+            throw new McpUpstreamException(403, "This MCP key has Draft-only access; bulk social preparation requires Publish access mode.");
+
+        if (social is null)
+            throw new McpUpstreamException(503, "Social publishing service is not configured.");
+
+        var actor = await db.Users.AsNoTracking()
+            .Where(x => x.IsActive && x.Role == UserRole.SuperAdmin)
+            .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new McpUpstreamException(403, "No active SuperAdmin actor exists in the database.");
+
+        var fbTarget = await ResolveFacebookTargetAsync(accountId, ct);
+        var (res, bulk) = await social.PrepareAllAsync(actor.Id, new BulkPrepareSocialRequest(fbTarget.Account.Id, linkInComment, Math.Clamp(limit, 1, 25)), ct);
+        return res switch
+        {
+            SocialResult.Success when bulk is not null => bulk,
+            SocialResult.NotFound => throw new McpUpstreamException(404, "Facebook account was not found."),
+            SocialResult.Unavailable => throw new McpUpstreamException(503, "Configure Seo:PublicOrigin or Social:PublicUiOrigin before preparing posts."),
+            _ => throw new McpUpstreamException(400, "Could not prepare Facebook posts.")
+        };
+    }
+
+    public async Task<BulkSocialResult> PublishAllSocialPostsAsync(
+        McpCallerContext caller,
+        IReadOnlyList<Guid>? socialPostIds,
+        string? platform,
+        int limit,
+        CancellationToken ct)
+    {
+        if (caller.AccessMode != McpKeyAccessMode.Publish)
+            throw new McpUpstreamException(403, "This MCP key has Draft-only access; bulk social publishing requires Publish access mode.");
+
+        if (social is null)
+            throw new McpUpstreamException(503, "Social publishing service is not configured.");
+
+        var (res, bulk) = await social.DeliverAllReadyAsync(
+            new BulkDeliverSocialRequest(socialPostIds?.ToList(), string.IsNullOrWhiteSpace(platform) ? null : platform.Trim(), Math.Clamp(limit, 1, 25)),
+            ct);
+        return res == SocialResult.Success && bulk is not null
+            ? bulk
+            : throw new McpUpstreamException(400, "Could not deliver ready social posts.");
+    }
+
+    private async Task<(SocialAccount Account, Uri UiOrigin, Uri? ApiOrigin)> ResolveFacebookTargetAsync(Guid? requestedAccountId, CancellationToken ct)
+    {
+        var uiOrigin = SocialPublishingService.ResolveUiOrigin(configuration)
+            ?? throw new McpUpstreamException(400, "Configure Seo:PublicOrigin or Social:PublicUiOrigin to generate article URLs for social posts.");
+        var apiOrigin = SocialPublishingService.ResolveApiOrigin(configuration);
+
+        SocialAccount? account;
+        if (requestedAccountId is Guid accountId)
+        {
+            account = await db.SocialAccounts.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == accountId && x.IsActive && x.Platform == "Facebook", ct)
+                ?? throw new McpUpstreamException(400, $"Active Facebook account '{accountId:D}' was not found. Call list_social_accounts.");
+        }
+        else
+        {
+            var fbAccounts = await db.SocialAccounts.AsNoTracking()
+                .Where(x => x.IsActive && x.Platform == "Facebook")
+                .OrderBy(x => x.CreatedAt)
+                .Take(2)
+                .ToListAsync(ct);
+
+            if (fbAccounts.Count == 0)
+                throw new McpUpstreamException(400, "No active Facebook account is configured in /admin/social/accounts. Add a Facebook Page first.");
+            if (fbAccounts.Count > 1)
+                throw new McpUpstreamException(400, "Multiple active Facebook accounts exist; pass accountId from list_social_accounts.");
+
+            account = fbAccounts[0];
+        }
+
+        return (account, uiOrigin, apiOrigin);
+    }
+
+    private async Task<SocialPost> UpsertFacebookPostDraftCoreAsync(
+        NewsArticle article,
+        Guid actorId,
+        SocialAccount account,
+        Uri uiOrigin,
+        Uri? apiOrigin,
+        FacebookPostDraftInput input,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var articleUrl = new Uri(uiOrigin, "news/" + Uri.EscapeDataString(article.Slug)).AbsoluteUri;
+        var imageUrl = article.FeaturedMediaId is Guid media && apiOrigin is not null
+            ? new Uri(apiOrigin, $"api/v1/media/{media}/social.jpg").AbsoluteUri
+            : string.Empty;
+        var caption = !string.IsNullOrWhiteSpace(input.Caption)
+            ? input.Caption.Trim()
+            : (!string.IsNullOrWhiteSpace(article.SocialCaption)
+                ? article.SocialCaption.Trim()
+                : $"{article.Title}\n{article.Summary}".Trim());
+
+        if (caption.Length > 2200 || articleUrl.Length > 2048 || imageUrl.Length > 2048)
+            throw new McpUpstreamException(400, "Facebook post caption or URL exceeds maximum length.");
+
+        var targetStatus = article.Status == NewsStatus.Published ? "Ready" : "Draft";
+        var existing = await db.SocialPosts.SingleOrDefaultAsync(x => x.ArticleId == article.Id && x.AccountId == account.Id, ct);
+        if (existing is not null)
+        {
+            if (existing.Status is "Published" or "Sending" or "Unknown")
+                throw new McpUpstreamException(409, $"Facebook post '{existing.Id:D}' is in '{existing.Status}' state and cannot be modified.");
+
+            existing.Caption = caption;
+            existing.ArticleUrl = articleUrl;
+            existing.ImageUrl = imageUrl;
+            existing.LinkInComment = input.LinkInComment;
+            existing.Status = targetStatus;
+            existing.UpdatedAt = now;
+            return existing;
+        }
+
+        var created = new SocialPost
+        {
+            ArticleId = article.Id,
+            AccountId = account.Id,
+            CreatedBy = actorId,
+            Status = targetStatus,
+            Caption = caption,
+            ArticleUrl = articleUrl,
+            ImageUrl = imageUrl,
+            LinkInComment = input.LinkInComment,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        db.SocialPosts.Add(created);
+        return created;
+    }
+
+    private async Task PromoteDraftSocialPostsAsync(NewsArticle article, DateTimeOffset now, CancellationToken ct)
+    {
+        var draftPosts = await db.SocialPosts.Where(x => x.ArticleId == article.Id && x.Status == "Draft").ToListAsync(ct);
+        if (draftPosts.Count == 0)
+            return;
+
+        var uiOrigin = SocialPublishingService.ResolveUiOrigin(configuration);
+        var apiOrigin = SocialPublishingService.ResolveApiOrigin(configuration);
+        var articleUrl = uiOrigin is not null ? new Uri(uiOrigin, "news/" + Uri.EscapeDataString(article.Slug)).AbsoluteUri : null;
+        var imageUrl = article.FeaturedMediaId is Guid media && apiOrigin is not null
+            ? new Uri(apiOrigin, $"api/v1/media/{media}/social.jpg").AbsoluteUri
+            : null;
+
+        foreach (var post in draftPosts)
+        {
+            post.Status = "Ready";
+            if (!string.IsNullOrEmpty(articleUrl))
+                post.ArticleUrl = articleUrl;
+            if (!string.IsNullOrEmpty(imageUrl))
+                post.ImageUrl = imageUrl;
+            post.UpdatedAt = now;
+        }
+    }
+
+    private static McpSocialPostSummary ToMcpSocialPostSummary(SocialPost post, string platform) => new(
+        post.Id,
+        post.ArticleId,
+        post.AccountId,
+        platform,
+        post.Status,
+        post.Caption,
+        post.ArticleUrl,
+        post.ImageUrl,
+        post.LinkInComment,
+        platform == "Facebook" && post.LinkInComment && !string.IsNullOrWhiteSpace(post.ArticleUrl)
+            ? SocialPublishingService.FormatLinkComment(post.ArticleUrl)
+            : null,
+        post.ExternalPostId,
+        post.CommentId,
+        post.ErrorCode,
+        post.Attempts,
+        post.UpdatedAt,
+        post.PublishedAt);
 
     private async Task ValidateClassificationAndRegionsAsync(
         Guid categoryId,

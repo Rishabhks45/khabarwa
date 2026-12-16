@@ -1055,6 +1055,11 @@ namespace Khabarwa.Infrastructure.Data.Migrations
                         .HasMaxLength(2200)
                         .HasColumnType("character varying(2200)");
 
+                    b.Property<string>("CommentId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("ContainerId")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -1080,6 +1085,9 @@ namespace Khabarwa.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
+
+                    b.Property<bool>("LinkInComment")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset?>("PublishedAt")
                         .HasColumnType("timestamp with time zone");

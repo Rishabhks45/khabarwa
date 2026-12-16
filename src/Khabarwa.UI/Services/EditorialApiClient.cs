@@ -255,6 +255,42 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.SocialPostItem,ct) ?? throw new InvalidOperationException("Missing delivery outcome.");
     }
 
+    public async Task<BulkNewsWorkflowResult> BulkApproveNewsAsync(BulkNewsWorkflowRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, "api/v1/admin/news/bulk/approve", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.BulkNewsWorkflowRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.BulkNewsWorkflowResult, ct) ?? throw new InvalidOperationException("Missing bulk approve result.");
+    }
+
+    public async Task<BulkNewsWorkflowResult> BulkPublishNewsAsync(BulkNewsWorkflowRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, "api/v1/admin/news/bulk/publish", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.BulkNewsWorkflowRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.BulkNewsWorkflowResult, ct) ?? throw new InvalidOperationException("Missing bulk publish result.");
+    }
+
+    public async Task<BulkSocialResult> PrepareAllSocialPostsAsync(BulkPrepareSocialRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, "api/v1/admin/social/posts/prepare-all", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.BulkPrepareSocialRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.BulkSocialResult, ct) ?? throw new InvalidOperationException("Missing bulk prepare result.");
+    }
+
+    public async Task<BulkSocialResult> DeliverAllSocialPostsAsync(BulkDeliverSocialRequest value, CancellationToken ct)
+    {
+        using var request = await RequestAsync(HttpMethod.Post, "api/v1/admin/social/posts/deliver-all", ct);
+        request.Content = JsonContent.Create(value, ApiJsonContext.Default.BulkDeliverSocialRequest);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.BulkSocialResult, ct) ?? throw new InvalidOperationException("Missing bulk deliver result.");
+    }
+
     public Task<List<AdvertisementPlacementItem>> ListAdvertisementsAsync(CancellationToken ct) =>
         ReadAsync("api/v1/admin/advertisements/placements",ApiJsonContext.Default.ListAdvertisementPlacementItem,ct);
     public Task<AdvertisementSettings> GetAdvertisementSettingsAsync(CancellationToken ct) =>

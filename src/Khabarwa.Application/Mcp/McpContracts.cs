@@ -94,7 +94,45 @@ public sealed record McpDraftDetail(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string? RejectionReason,
-    bool UntrustedExternalContent = true);
+    bool UntrustedExternalContent = true,
+    ArticleTranslation? English = null,
+    bool HasCurrentEnglishTranslation = false,
+    IReadOnlyList<McpSocialPostSummary>? SocialPosts = null);
+
+public sealed record McpSocialAccountSummary(
+    Guid AccountId,
+    string Platform,
+    string Name,
+    bool IsActive,
+    DateTimeOffset CreatedAt);
+
+public sealed record McpSocialPostSummary(
+    Guid SocialPostId,
+    Guid ArticleId,
+    Guid AccountId,
+    string Platform,
+    string Status,
+    string Caption,
+    string ArticleUrl,
+    string ImageUrl,
+    bool LinkInComment,
+    string? CommentMessagePreview,
+    string ExternalPostId,
+    string CommentId,
+    string ErrorCode,
+    int Attempts,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? PublishedAt);
+
+public sealed record McpEnglishTranslationState(
+    Guid NewsId,
+    string Status,
+    int Version,
+    string OriginalTitle,
+    string OriginalSummary,
+    string OriginalContent,
+    ArticleTranslation? English,
+    bool Current);
 
 public sealed record McpRecentArticleSummary(
     Guid NewsId,

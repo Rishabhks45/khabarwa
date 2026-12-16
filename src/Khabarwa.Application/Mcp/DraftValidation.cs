@@ -370,6 +370,120 @@ public static partial class DraftValidation
         return false;
     }
 
+    public static bool TryParseOptionalEnglishTranslation(
+        JsonElement obj,
+        string propName,
+        out ArticleTranslation? translation,
+        out string error)
+    {
+        translation = null;
+        error = string.Empty;
+        if (!TryGetPropertyIgnoreCase(obj, propName, out var el) || el.ValueKind == JsonValueKind.Null || el.ValueKind == JsonValueKind.Undefined)
+            return true;
+
+        if (el.ValueKind != JsonValueKind.Object)
+        {
+            error = $"{propName} must be an object with title, summary, and content.";
+            return false;
+        }
+
+        return TryParseEnglishFields(el, $"{propName}.", out translation, out error);
+    }
+
+    public static bool TryParseEnglishFields(
+        JsonElement obj,
+        string prefix,
+        out ArticleTranslation? translation,
+        out string error)
+    {
+        translation = null;
+        if (!TryGetRequiredBoundedText(obj, "title", prefix, 300, out var title, out error)
+            || !TryGetRequiredBoundedText(obj, "summary", prefix, 1200, out var summary, out error)
+            || !TryGetRequiredBoundedText(obj, "content", prefix, 50000, out var content, out error))
+        {
+            return false;
+        }
+
+        translation = new ArticleTranslation(title, summary, content);
+        return true;
+    }
+
+    private static bool TryGetRequiredBoundedText(
+        JsonElement obj,
+        string propName,
+        string prefix,
+        int maxLength,
+        out string value,
+        out string error)
+    {
+        value = string.Empty;
+        if (!TryGetOptionalString(obj, propName, out var raw, out error))
+            return false;
+
+        if (string.IsNullOrWhiteSpace(raw) || raw.Trim().Length > maxLength || raw.Contains('\0'))
+        {
+            error = $"{prefix}{propName} is required, cannot contain null characters, and must be <= {maxLength} characters.";
+            return false;
+        }
+
+        value = raw.Trim();
+        return true;
+    }
+
+    public static bool TryParseOptionalFacebookPost(
+        JsonElement obj,
+        string propName,
+        out FacebookPostDraftInput? input,
+        out string error)
+    {
+        input = null;
+        error = string.Empty;
+        if (!TryGetPropertyIgnoreCase(obj, propName, out var el) || el.ValueKind == JsonValueKind.Null || el.ValueKind == JsonValueKind.Undefined)
+            return true;
+
+        if (el.ValueKind != JsonValueKind.Object)
+        {
+            error = $"{propName} must be an object with optional caption, linkInComment, and accountId.";
+            return false;
+        }
+
+        return TryParseFacebookPostFields(el, $"{propName}.", out input, out error);
+    }
+
+    public static bool TryParseFacebookPostFields(
+        JsonElement obj,
+        string prefix,
+        out FacebookPostDraftInput input,
+        out string error)
+    {
+        input = new FacebookPostDraftInput();
+        error = string.Empty;
+
+        if (!TryGetOptionalString(obj, "caption", out var rawCaption, out error))
+            return false;
+
+        string? caption = null;
+        if (!string.IsNullOrWhiteSpace(rawCaption))
+        {
+            var trimmed = rawCaption.Trim();
+            if (trimmed.Length > 1800 || rawCaption.Contains('\0'))
+            {
+                error = $"{prefix}caption cannot contain null characters and must be <= 1800 characters.";
+                return false;
+            }
+            caption = trimmed;
+        }
+
+        if (!TryGetOptionalBool(obj, "linkInComment", defaultValue: true, out var linkInComment, out error))
+            return false;
+
+        if (!TryGetOptionalGuid(obj, "accountId", out var accountId, out error))
+            return false;
+
+        input = new FacebookPostDraftInput(caption, linkInComment, accountId);
+        return true;
+    }
+
     public static bool TryGetOptionalString(JsonElement obj, string propName, out string? value, out string error)
     {
         value = null;

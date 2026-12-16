@@ -1,6 +1,7 @@
 using Khabarwa.Application.Contracts.Integration;
 using Khabarwa.Application.Contracts.Masters;
 using Khabarwa.Application.Contracts.News;
+using Khabarwa.Application.Contracts.Social;
 using Khabarwa.Application.Mcp;
 
 namespace Khabarwa.Mcp.Clients;
@@ -91,6 +92,8 @@ public sealed class HttpMcpGateway(KhabarwaIntegrationClient client) : IMcpGatew
         int version,
         string verificationNote,
         Guid? featuredMediaId,
+        ArticleTranslation? english,
+        FacebookPostDraftInput? facebookPost,
         CancellationToken ct) =>
         throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
 
@@ -99,6 +102,66 @@ public sealed class HttpMcpGateway(KhabarwaIntegrationClient client) : IMcpGatew
         Guid articleId,
         int version,
         string reason,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<McpEnglishTranslationState?> GetEnglishTranslationAsync(McpCallerContext caller, Guid articleId, CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<McpEnglishTranslationState> SaveEnglishTranslationAsync(
+        McpCallerContext caller,
+        Guid articleId,
+        SaveTranslationRequest request,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<IReadOnlyList<McpSocialAccountSummary>> ListSocialAccountsAsync(CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<McpSocialPostSummary> SaveFacebookPostDraftAsync(
+        McpCallerContext caller,
+        Guid articleId,
+        FacebookPostDraftInput input,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<IReadOnlyList<McpSocialPostSummary>> ListSocialPostsAsync(
+        Guid? articleId,
+        string? status,
+        int limit,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<McpSocialPostSummary> PublishSocialPostAsync(
+        McpCallerContext caller,
+        Guid socialPostId,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<BulkNewsWorkflowResult> BulkPublishDraftsAsync(
+        McpCallerContext caller,
+        bool publish,
+        IReadOnlyList<Guid>? articleIds,
+        Guid? districtId,
+        Guid? categoryId,
+        string note,
+        int limit,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<BulkSocialResult> PrepareAllFacebookPostsAsync(
+        McpCallerContext caller,
+        Guid? accountId,
+        bool linkInComment,
+        int limit,
+        CancellationToken ct) =>
+        throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
+
+    public Task<BulkSocialResult> PublishAllSocialPostsAsync(
+        McpCallerContext caller,
+        IReadOnlyList<Guid>? socialPostIds,
+        string? platform,
+        int limit,
         CancellationToken ct) =>
         throw new McpUpstreamException(StatusCodes.Status501NotImplemented, HostedOnlyMessage);
 
