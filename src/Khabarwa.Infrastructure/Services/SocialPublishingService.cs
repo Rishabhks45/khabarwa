@@ -59,12 +59,50 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
     }
     public async Task<bool> DisableAccountAsync(Guid id,CancellationToken ct)=>
         await db.SocialAccounts.Where(x=>x.Id==id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.IsActive,false),ct)==1;
-    public async Task<SocialPostPage> PostsAsync(int page,CancellationToken ct)
+    public Task<SocialPostPage> PostsAsync(int page,CancellationToken ct)=>PostsAsync(page,null,null,null,null,ct);
+    public async Task<SocialPostPage> PostsAsync(int page,string? search,string? status,Guid? accountId,string? sort,CancellationToken ct)
     {
         page=Math.Clamp(page,1,100000);
-        var query=from p in db.SocialPosts.AsNoTracking() join a in db.SocialAccounts.AsNoTracking() on p.AccountId equals a.Id select new{Post=p,a.Platform};
+        var query=from p in db.SocialPosts.AsNoTracking()
+                  join a in db.SocialAccounts.AsNoTracking() on p.AccountId equals a.Id
+                  join n in db.NewsArticles.AsNoTracking() on p.ArticleId equals n.Id
+                  select new{Post=p,a.Platform,AccountName=a.Name,ArticleTitle=n.Title,ArticleSlug=n.Slug};
+        if(accountId is Guid acc && acc!=Guid.Empty)
+            query=query.Where(x=>x.Post.AccountId==acc);
+        var normalizedStatus=status?.Trim();
+        if(!string.IsNullOrEmpty(normalizedStatus))
+        {
+            if(string.Equals(normalizedStatus,"NeedsAttention",StringComparison.OrdinalIgnoreCase))
+                query=query.Where(x=>x.Post.Status=="Unknown"||x.Post.Status=="Sending"||x.Post.Status=="Failed");
+            else
+                query=query.Where(x=>x.Post.Status==normalizedStatus);
+        }
+        var term=search?.Trim();
+        if(!string.IsNullOrEmpty(term))
+        {
+            var escaped=term.Replace("\\","\\\\").Replace("%","\\%").Replace("_","\\_");
+            var pattern=$"%{escaped}%";
+            query=query.Where(x=>
+                EF.Functions.ILike(x.Post.Caption,pattern,"\\")
+                ||EF.Functions.ILike(x.Post.ArticleUrl,pattern,"\\")
+                ||EF.Functions.ILike(x.Post.ErrorCode,pattern,"\\")
+                ||EF.Functions.ILike(x.AccountName,pattern,"\\")
+                ||EF.Functions.ILike(x.ArticleTitle,pattern,"\\")
+                ||EF.Functions.ILike(x.ArticleSlug,pattern,"\\"));
+        }
+        var ordered=sort?.Trim().ToLowerInvariant() switch
+        {
+            "oldest"=>query.OrderBy(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "ready_first"=>query.OrderBy(x=>x.Post.Status=="Ready"||x.Post.Status=="ContainerReady"?0:x.Post.Status=="Draft"?1:2)
+                .ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "errors_first"=>query.OrderBy(x=>x.Post.Status=="Unknown"||x.Post.Status=="Sending"||x.Post.Status=="Failed"||x.Post.ErrorCode!=""?0:1)
+                .ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "attempts_desc"=>query.OrderByDescending(x=>x.Post.Attempts).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            "status"=>query.OrderBy(x=>x.Post.Status).ThenByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id),
+            _=>query.OrderByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id)
+        };
         var total=await query.CountAsync(ct);
-        var rows=await query.OrderByDescending(x=>x.Post.UpdatedAt).ThenBy(x=>x.Post.Id).Skip((page-1)*20).Take(20).ToListAsync(ct);
+        var rows=await ordered.Skip((page-1)*20).Take(20).ToListAsync(ct);
         return new(rows.Select(x=>Post(x.Post,x.Platform)).ToList(),total,page,20);
     }
     public async Task<(SocialResult Result,SocialPostItem? Post)> CreatePostAsync(Guid actor,SocialPostRequest request,CancellationToken ct)

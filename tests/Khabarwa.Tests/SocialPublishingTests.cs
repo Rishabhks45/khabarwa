@@ -107,6 +107,9 @@ public sealed class SocialPublishingTests
             Assert.Equal("Published",published.Post!.Status);
             Assert.Equal(6,handler.Calls);
             Assert.Equal(3,(await service.PostsAsync(1,default)).Total);
+            Assert.Equal(1,(await service.PostsAsync(1,"social-test","Published",fb.Id,"newest",default)).Total);
+            Assert.Equal(2,(await service.PostsAsync(1,null,"Published",null,"oldest",default)).Total);
+            Assert.Equal(3,(await service.PostsAsync(1,null,null,null,"ready_first",default)).Total);
         }
         finally{await db.Database.EnsureDeletedAsync();}
     }

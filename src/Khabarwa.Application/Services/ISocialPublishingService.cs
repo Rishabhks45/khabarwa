@@ -7,6 +7,7 @@ public interface ISocialPublishingService
     Task<bool> RotateTokenAsync(Guid id,string token,CancellationToken ct);
     Task<bool> DisableAccountAsync(Guid id,CancellationToken ct);
     Task<SocialPostPage> PostsAsync(int page,CancellationToken ct);
+    Task<SocialPostPage> PostsAsync(int page,string? search,string? status,Guid? accountId,string? sort,CancellationToken ct);
     Task<(SocialResult Result,SocialPostItem? Post)> CreatePostAsync(Guid actor,SocialPostRequest request,CancellationToken ct);
     Task<(SocialResult Result,BulkSocialResult? Bulk)> PrepareAllAsync(Guid actor,BulkPrepareSocialRequest request,CancellationToken ct);
     Task<(SocialResult Result,SocialPostItem? Post)> DeliverAsync(Guid id,CancellationToken ct);

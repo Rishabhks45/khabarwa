@@ -222,7 +222,16 @@ public sealed class EditorialApiClient(HttpClient http, SessionAuthenticationSta
     public Task<List<SocialAccountItem>> ListSocialAccountsAsync(CancellationToken ct) =>
         ReadAsync("api/v1/admin/social/accounts",ApiJsonContext.Default.ListSocialAccountItem,ct);
     public Task<SocialPostPage> ListSocialPostsAsync(int page,CancellationToken ct) =>
-        ReadAsync($"api/v1/admin/social/posts?page={page}",ApiJsonContext.Default.SocialPostPage,ct);
+        ListSocialPostsAsync(page,null,null,null,null,ct);
+    public Task<SocialPostPage> ListSocialPostsAsync(int page,string? search,string? status,Guid? accountId,string? sort,CancellationToken ct)
+    {
+        var qs=$"api/v1/admin/social/posts?page={page}";
+        if(!string.IsNullOrWhiteSpace(search))qs+="&search="+Uri.EscapeDataString(search.Trim());
+        if(!string.IsNullOrWhiteSpace(status))qs+="&status="+Uri.EscapeDataString(status.Trim());
+        if(accountId is Guid acc && acc!=Guid.Empty)qs+=$"&accountId={acc:D}";
+        if(!string.IsNullOrWhiteSpace(sort))qs+="&sort="+Uri.EscapeDataString(sort.Trim());
+        return ReadAsync(qs,ApiJsonContext.Default.SocialPostPage,ct);
+    }
     public async Task<SocialAccountItem> AddSocialAccountAsync(SocialAccountRequest value,CancellationToken ct)
     {
         using var request=await RequestAsync(HttpMethod.Post,"api/v1/admin/social/accounts",ct);

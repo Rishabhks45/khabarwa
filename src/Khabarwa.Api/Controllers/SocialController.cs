@@ -19,7 +19,8 @@ public sealed class SocialController(ISocialPublishingService social) : Controll
         await social.RotateTokenAsync(id,request.AccessToken,ct)?NoContent():BadRequest();
     [HttpPost("accounts/{id:guid}/disable")]public async Task<IActionResult> Disable(Guid id,CancellationToken ct)=>
         await social.DisableAccountAsync(id,ct)?NoContent():NotFound();
-    [HttpGet("posts")]public Task<SocialPostPage> Posts([FromQuery]int page=1,CancellationToken ct=default)=>social.PostsAsync(page,ct);
+    [HttpGet("posts")]public Task<SocialPostPage> Posts([FromQuery]int page=1,[FromQuery]string? search=null,[FromQuery]string? status=null,[FromQuery]Guid? accountId=null,[FromQuery]string? sort=null,CancellationToken ct=default)=>
+        social.PostsAsync(page,search,status,accountId,sort,ct);
     [HttpPost("posts")]public async Task<IActionResult> Create(SocialPostRequest request,CancellationToken ct)=>
         Respond(await social.CreatePostAsync(Guid.Parse(User.FindFirst("sub")!.Value),request,ct),true);
     [HttpPost("posts/prepare-all")]public async Task<IActionResult> PrepareAll(BulkPrepareSocialRequest request,CancellationToken ct)
