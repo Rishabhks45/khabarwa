@@ -1281,11 +1281,7 @@ public sealed class InProcessMcpGateway(
         var imageUrl = article.FeaturedMediaId is Guid media && apiOrigin is not null
             ? new Uri(apiOrigin, $"api/v1/media/{media}/social.jpg").AbsoluteUri
             : string.Empty;
-        var caption = !string.IsNullOrWhiteSpace(input.Caption)
-            ? input.Caption.Trim()
-            : (!string.IsNullOrWhiteSpace(article.SocialCaption)
-                ? article.SocialCaption.Trim()
-                : $"{article.Title}\n{article.Summary}".Trim());
+        var caption = SocialPublishingService.BuildCaption(article, account.Platform, input.Caption, articleUrl, input.LinkInComment);
 
         if (caption.Length > 2200 || articleUrl.Length > 2048 || imageUrl.Length > 2048)
             throw new McpUpstreamException(400, "Facebook post caption or URL exceeds maximum length.");

@@ -19,7 +19,27 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
     private static Uri? Origin(string? value)=>Uri.TryCreate(value,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.UserInfo==""&&u.Query==""&&u.Fragment==""&&u.AbsolutePath=="/"?u:null;
     internal static Uri? ResolveUiOrigin(IConfiguration configuration)=>Origin(configuration["Social:PublicUiOrigin"])??Origin(configuration["Seo:PublicOrigin"]);
     internal static Uri? ResolveApiOrigin(IConfiguration configuration)=>Origin(configuration["Social:PublicApiOrigin"]);
+    internal const string FacebookCommentCta="👇 पूरी खबर और विस्तृत जानकारी के लिए कमेंट में दिए गए लिंक पर जाएं।";
     internal static string FormatLinkComment(string articleUrl)=>$"पूरी खबर पढ़ें:\n{articleUrl}";
+    public static string BuildCaption(NewsArticle article,string platform,string? customCaption,string articleUrl,bool linkInComment)
+    {
+        if(platform=="Instagram")
+        {
+            var igBase=string.IsNullOrWhiteSpace(customCaption)
+                ?(string.IsNullOrWhiteSpace(article.SocialCaption)?article.Title+"\n"+article.Summary:article.SocialCaption.Trim())
+                :customCaption.Trim();
+            return igBase+"\n\n"+articleUrl;
+        }
+        var hook=!string.IsNullOrWhiteSpace(customCaption)
+            ?customCaption.Trim()
+            :(!string.IsNullOrWhiteSpace(article.SocialCaption)
+                ?article.SocialCaption.Trim()
+                :(linkInComment?$"{article.Title.Trim()}…":$"{article.Title.Trim()}\n{article.Summary.Trim()}"));
+        if(!linkInComment)return hook;
+        if(hook.Contains("कमेंट",StringComparison.Ordinal)||hook.Contains("comment",StringComparison.OrdinalIgnoreCase))return hook;
+        var withCta=$"{hook}\n\n{FacebookCommentCta}";
+        return withCta.Length<=2200?withCta:hook;
+    }
     public async Task<IReadOnlyList<SocialAccountItem>> AccountsAsync(CancellationToken ct)=>
         await db.SocialAccounts.AsNoTracking().OrderBy(x=>x.Name).Select(x=>new SocialAccountItem(x.Id,x.Platform,x.ExternalId,x.Name,x.IsActive,x.CreatedAt)).Take(200).ToListAsync(ct);
     public async Task<SocialAccountItem?> AddAccountAsync(SocialAccountRequest request,CancellationToken ct)
@@ -69,8 +89,7 @@ public sealed class SocialPublishingService(AppDbContext db,IPublicNewsService p
             image=new Uri(api,$"api/v1/media/{fbMedia}/social.jpg").AbsoluteUri;
         }
         var linkInComment=account.Platform=="Facebook"&&request.LinkInComment;
-        var text=string.IsNullOrWhiteSpace(request.Caption)?(string.IsNullOrWhiteSpace(article.SocialCaption)?article.Title+"\n"+article.Summary:article.SocialCaption):request.Caption.Trim();
-        var caption=account.Platform=="Instagram"?text+"\n\n"+url:text;
+        var caption=BuildCaption(article,account.Platform,request.Caption,url,linkInComment);
         if(caption.Length>2200||url.Length>2048||image.Length>2048)return(SocialResult.Invalid,null);
         var now=clock.GetUtcNow();
         var row=new SocialPost{ArticleId=article.Id,AccountId=account.Id,CreatedBy=actor,Status="Ready",Caption=caption,ArticleUrl=url,ImageUrl=image,LinkInComment=linkInComment,CreatedAt=now,UpdatedAt=now};

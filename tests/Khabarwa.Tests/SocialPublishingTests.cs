@@ -28,6 +28,24 @@ public sealed class SocialPublishingTests
     }
 
     [Fact]
+    public void Facebook_link_in_comment_caption_uses_teaser_hook_with_comment_cta()
+    {
+        var article = new NewsArticle
+        {
+            Title = "बिहारशरीफ सदर अस्पताल में विशेष अभ्यास",
+            Summary = "सदर अस्पताल में प्रसव और नवजात की आपात देखभाल का प्रशिक्षण पूरा हुआ।"
+        };
+
+        var teaser = SocialPublishingService.BuildCaption(
+            article, "Facebook", customCaption: null, "https://www.khabarwa.live/news/test", linkInComment: true);
+
+        Assert.Contains("बिहारशरीफ सदर अस्पताल में विशेष अभ्यास", teaser);
+        Assert.Contains("कमेंट में दिए गए लिंक पर जाएं", teaser);
+        Assert.DoesNotContain(article.Summary, teaser);
+        Assert.DoesNotContain("https://www.khabarwa.live/news/test", teaser);
+    }
+
+    [Fact]
     [Trait("Category","PostgreSql")]
     public async Task Published_articles_support_guarded_social_delivery()
     {
@@ -68,6 +86,8 @@ public sealed class SocialPublishingTests
             var created=await service.CreatePostAsync(user.Id,new(article.Id,fb.Id),default);
             Assert.Equal(SocialResult.Success,created.Result);
             Assert.True(created.Post!.LinkInComment);
+            Assert.Contains("कमेंट में दिए गए लिंक पर जाएं",created.Post.Caption);
+            Assert.DoesNotContain(article.Summary,created.Post.Caption);
             Assert.Equal(SocialResult.Conflict,(await service.CreatePostAsync(user.Id,new(article.Id,fb.Id),default)).Result);
             var posted=await service.DeliverAsync(created.Post.Id,default);
             Assert.Equal("Published",posted.Post!.Status);

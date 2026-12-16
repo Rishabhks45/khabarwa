@@ -36,7 +36,7 @@
         {
             <div class="mt-4 rounded-lg border p-3"><p class="font-semibold">@selectedArticle.Article.Title</p>@if(articleImage is not null){<img src="@articleImage" alt="Featured image preview" class="mt-2 aspect-video w-full rounded object-contain bg-slate-100"/>}<p class="mt-2 text-xs text-slate-500">Instagram requires a featured image; its final rendition is square.</p></div>
         }
-        <label class="mt-3 block text-sm">Custom caption (optional)<textarea @bind="caption" @bind:event="oninput" maxlength="1800" rows="5" class="kw-auth-input mt-1"></textarea></label><p class="mt-1 text-xs text-slate-500">@caption.Length / 1800 · Leave blank to use the saved article caption or headline and summary.</p>
+        <label class="mt-3 block text-sm">Custom teaser caption (optional)<textarea @bind="caption" @bind:event="oninput" maxlength="1800" rows="5" class="kw-auth-input mt-1"></textarea></label><p class="mt-1 text-xs text-slate-500">@caption.Length / 1800 · Leave blank to auto-build a curiosity hook with comment-link CTA (when link-in-comment is enabled).</p>
         @if(accounts.FirstOrDefault(x=>x.Id==accountId)?.Platform=="Facebook")
         {
             <label class="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"><input type="checkbox" @bind="linkInComment" disabled="@busy"/> Post article link in first comment (recommended for Facebook reach)</label>

@@ -29,7 +29,7 @@
                 @foreach (var item in data.Items)
                 {
                     <tr @key="item.Id" class="border-t border-slate-100 hover:bg-slate-50">
-                        <td class="min-w-56 p-4"><p lang="hi" class="font-semibold">@item.Title</p><p class="mt-1 text-xs text-slate-500">@item.Slug · @item.Origin · v@item.Version</p>
+                        <td class="min-w-56 p-4"><p lang="hi" class="font-semibold">@item.Title</p><p class="mt-1 text-xs text-slate-500">@item.Slug · @item.Origin · v@(item.Version)</p>
                             @if (item.IsBreakingNews) { <span class="mr-2 text-xs font-semibold text-red-700">Breaking</span> }
                             @if (item.IsFeatured) { <span class="text-xs text-slate-600">Featured</span> }
                         </td>

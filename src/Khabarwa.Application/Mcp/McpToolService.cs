@@ -1025,7 +1025,7 @@ public sealed class McpToolService(IMcpGateway gateway)
             districtId = new { type = new[] { "string", "null" }, format = "uuid" },
             seoTitle = new { type = "string", maxLength = 160 },
             seoDescription = new { type = "string", maxLength = 320 },
-            socialCaption = new { type = "string", maxLength = 2200 },
+            socialCaption = new { type = "string", maxLength = 2200, description = "Teaser-only Hindi/Hinglish social hook (do NOT reveal the full story or paste the article URL) ending with CTA directing readers to the first comment link (e.g. 'पूरी खबर और विस्तृत जानकारी के लिए कमेंट में दिए गए लिंक पर जाएं।')." },
             isBreakingNews = new { type = "boolean" },
             isFeatured = new { type = "boolean" },
             eventAt = new { type = new[] { "string", "null" }, format = "date-time" },
@@ -1063,10 +1063,10 @@ public sealed class McpToolService(IMcpGateway gateway)
     {
         type = nullable ? new[] { "object", "null" } : (object)"object",
         additionalProperties = false,
-        description = "Optional Facebook post draft configuration. Prepares a local Facebook post draft (Status='Draft' while article is pending, or 'Ready' once published) with the article URL posted in the first comment by default.",
+        description = "Optional Facebook post draft configuration. Prepares a teaser-style local Facebook post (Status='Draft' while article is pending, or 'Ready' once published) WITHOUT the full story or URL in the main caption, directing readers to the article link posted in the first comment.",
         properties = new
         {
-            caption = new { type = new[] { "string", "null" }, maxLength = 1800 },
+            caption = new { type = new[] { "string", "null" }, maxLength = 1800, description = "Curiosity/teaser hook without full details or article URL; automatically appends comment-link CTA if not already present." },
             linkInComment = new { type = "boolean", @default = true },
             accountId = new { type = new[] { "string", "null" }, format = "uuid" }
         }
@@ -1364,7 +1364,7 @@ public sealed class McpToolService(IMcpGateway gateway)
         new
         {
             name = "save_facebook_post_draft",
-            description = "Create or update a local Facebook post draft (never auto-published) for a draft or published article, defaulting to posting the article link in the first comment instead of the main post body.",
+            description = "Create or update a teaser-style Facebook post draft (never auto-published, never full story in caption) for a draft or published article, appending the comment-link CTA and posting the article URL in the first comment by default.",
             inputSchema = new
             {
                 type = "object",
