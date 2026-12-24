@@ -3,8 +3,8 @@
 @inject ApiClient Api
 @implements IDisposable
 <PageTitle>शिकायत और सुधार | खबरवा</PageTitle>
-<section class="mx-auto max-w-3xl space-y-4">
-    <h1 class="border-l-4 border-red-700 pl-3 text-2xl font-bold">शिकायत और सुधार</h1>
+<section class="kwp-info-page space-y-4">
+    <h1 class="kwp-info-title">शिकायत और सुधार</h1>
     <p class="text-sm leading-7 text-slate-600">समाचार में गलती या संपादकीय शिकायत की जानकारी दें।</p>
     <div class="flex flex-wrap gap-2"><button type="button" class="kw-secondary-button" aria-pressed="@(!tracking)" disabled="@busy" @onclick="()=>Switch(false)">शिकायत दर्ज करें</button><button type="button" class="kw-secondary-button" aria-pressed="@tracking" disabled="@busy" @onclick="()=>Switch(true)">स्थिति देखें</button></div>
     @if(error is not null){<p role="alert" class="kw-auth-alert">@error</p>}

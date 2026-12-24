@@ -1,19 +1,26 @@
 @using Khabarwa.Application.Contracts.News
 @inject ApiClient Api
-<article class="group min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white transition duration-200 hover:border-slate-300 hover:shadow-md">
-    <a href="@($"news/{Item.Slug}")" class="flex h-full flex-col">
+<article class="@($"kwp-card {(Lead?"kwp-card-lead":Featured?"kwp-card-feature":"")} {(Item.FeaturedMediaId.HasValue?"":"kwp-card-noimage")}")">
+    <a href="@($"news/{Item.Slug}")" class="kwp-card-link">
         @if(Item.FeaturedMediaId is Guid id)
         {
-            <div class="relative overflow-hidden bg-slate-100">
-                <img src="@(Lead?Api.PublicImageUrl(id):Api.PublicThumbnailUrl(id))" alt="@(Item.ImageAlt ?? "")" loading="@(Lead?"eager":"lazy")" decoding="async" fetchpriority="@(Lead?"high":"auto")" width="480" height="270" class="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-[1.025]" />
-                @if(Item.IsBreakingNews){<span class="absolute left-3 top-3 rounded-md bg-red-700 px-2.5 py-1 text-xs font-bold text-white">ब्रेकिंग</span>}
+            <div class="kwp-card-image">
+                <img src="@(Lead?Api.PublicImageUrl(id):Api.PublicThumbnailUrl(id))" alt="@(Item.ImageAlt??"")" loading="@(Lead?"eager":"lazy")" decoding="async" fetchpriority="@(Lead?"high":"auto")" width="480" height="270" />
+                @if(Illustrative){<span class="kwp-image-credit">प्रतीकात्मक चित्र</span>}
             </div>
         }
-        <div class="flex min-w-0 flex-1 flex-col p-4 sm:p-5">
-            <div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-red-700"><span class="rounded bg-red-50 px-2 py-1">@Item.Category</span>@if(Item.District is not null){<span class="text-slate-500">@Item.District</span>}</div>
-            <h2 class="@(Lead?"mt-3 text-2xl font-bold leading-snug sm:text-3xl":"mt-3 line-clamp-3 text-lg font-bold leading-snug") break-words group-hover:text-red-700">@Item.Title</h2>
-            @if(ShowSummary){<p class="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-600">@Item.Summary</p>}
-            <div class="mt-auto flex items-center justify-between gap-2 pt-4 text-xs text-slate-500"><time datetime="@Item.PublishedAt.ToString("O")">@Item.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd/MM/yyyy HH:mm") IST</time><span class="font-semibold text-red-700" aria-hidden="true">→</span></div>
+        <div class="kwp-card-content">
+            <div class="kwp-card-label">
+                @if(Item.IsBreakingNews){<span class="kwp-card-breaking">ब्रेकिंग</span>}
+                <span>@Item.Category</span>
+                @if(Lead&&Item.District is not null){<span> · @Item.District</span>}
+            </div>
+            <h2>@Item.Title</h2>
+            @if(ShowSummary){<p class="kwp-card-summary">@Item.Summary</p>}
+            <div class="kwp-card-meta">
+                @if(!string.IsNullOrWhiteSpace(Item.District)){<strong>@Item.District</strong><span aria-hidden="true">·</span>}
+                <time datetime="@Item.PublishedAt.ToString("O")">@Item.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM, HH:mm") IST</time>
+            </div>
         </div>
     </a>
 </article>
@@ -21,4 +28,6 @@
     [Parameter,EditorRequired]public PublicNewsItem Item{get;set;}=default!;
     [Parameter]public bool ShowSummary{get;set;}=true;
     [Parameter]public bool Lead{get;set;}
+    [Parameter]public bool Featured{get;set;}
+    private bool Illustrative=>Item.ImageAlt is { } alt&&(alt.Contains("प्रतीकात्मक",StringComparison.Ordinal)||alt.Contains("सांकेतिक",StringComparison.Ordinal)||alt.Contains("AI",StringComparison.OrdinalIgnoreCase));
 }

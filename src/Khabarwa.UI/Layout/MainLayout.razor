@@ -8,14 +8,11 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<div class="kw-public min-h-screen bg-white text-slate-950">
+<div class="kw-public kwp-shell">
     <a href="#main-content" class="sr-only focus:not-sr-only">मुख्य सामग्री पर जाएँ</a>
-    <header class="relative border-b border-slate-200 bg-white">
-        <div class="kw-public-top-strip bg-slate-950 text-white">
-            <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6"><span>बिहार की स्थानीय खबरें</span><div class="flex items-center gap-3"><ThemeSwitcher Hindi="true" OnDarkSurface="true"/><a href="login" class="text-slate-200 hover:text-white">संपादकीय लॉगिन</a></div></div>
-        </div>
-        <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-5">
-            <a href="/" aria-label="@($"{profile.BrandName} होम")" class="kw-public-brand flex min-w-0 max-w-full items-center gap-3">
+    <header class="kwp-mast">
+        <div class="@($"kwp-wrap kwp-mast-inner {(searchOpen?"kwp-mast-search-open":"")}")">
+            <a href="/" aria-label="@($"{profile.BrandName} होम")" class="kw-public-brand kwp-brand">
                 @if (profile.BrandName == SiteProfile.Default.BrandName)
                 {
                     <BrandLogo />
@@ -23,40 +20,45 @@
                 else
                 {
                     <BrandLogo MarkOnly="true" />
-                    <span class="min-w-0 break-words text-2xl font-black text-slate-950">@profile.BrandName</span>
+                    <span class="kwp-brand-custom">@profile.BrandName</span>
                 }
+                <span class="kwp-edition"><strong>@profile.Tagline</strong><span>@DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) · IST</span></span>
             </a>
-            <form role="search" class="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-1 sm:max-w-sm" @onsubmit="Search" @onsubmit:preventDefault><div class="relative min-w-0 flex-1"><svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input type="search" aria-label="खबर खोजें" maxlength="200" @bind="search" placeholder="खबर खोजें..." class="w-full min-w-0 rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm focus:bg-white"/></div><button type="submit" class="min-h-10 shrink-0 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-700">खोजें</button></form>
-        </div>
-        <nav class="border-t border-slate-200 bg-red-700 text-white" aria-label="मुख्य नेविगेशन">
-            <div class="kw-category-strip mx-auto flex max-w-7xl items-center gap-5 overflow-x-auto whitespace-nowrap px-4 py-3 text-sm font-semibold sm:px-6"><NavLink href="/" Match="NavLinkMatch.All" class="kw-nav-link">होम</NavLink><NavLink href="latest" class="kw-nav-link">ताज़ा खबरें</NavLink><NavLink href="breaking" class="kw-nav-link">ब्रेकिंग</NavLink><NavLink href="trending" class="kw-nav-link">चर्चित खबरें</NavLink><NavLink href="local-news" class="kw-nav-link">स्थानीय खबरें</NavLink>@foreach(var state in states){<NavLink href="@($"state/{state.Slug}")" class="kw-nav-link">@state.NameHindi</NavLink>}@foreach(var category in categories){<NavLink href="@($"category/{category.Slug}")" class="kw-nav-link">@category.NameHindi</NavLink>}</div>
-        </nav>
-        <div class="border-t border-slate-200 bg-slate-50/80">
-            <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6">
-                <div class="flex items-center gap-2.5">
-                    <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-red-700 ring-1 ring-slate-200"><svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span>
-                    <div><label for="public-district" class="block text-sm font-bold text-slate-900">अपना जिला</label><p class="text-[11px] text-slate-500">अपने इलाके की ताज़ा खबरें</p></div>
-                </div>
-                <div class="min-w-0 flex-1 sm:max-w-64">
-                    @if(districtLoading){<div role="status" aria-label="जिले लोड हो रहे हैं" class="h-[42px] animate-pulse rounded-[10px] border border-slate-200 bg-slate-200/70"></div>}
+            <div class="kwp-tools">
+                <div class="kwp-district" aria-label="अपना जिला">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                    @if(districtLoading){<div role="status" aria-label="जिले लोड हो रहे हैं" class="kwp-district-skeleton animate-pulse"></div>}
                     else
                     {
-                        <CustomSelect TValue="string" Label="जिला चुनें" Id="public-district" Value="@SelectedDistrict" ValueChanged="DistrictChanged" Options="@(districts.OrderBy(x=>x.NameHindi).Select(x=>new SelectChoice<string>(x.Slug,x.NameHindi,x.Name)))" Placeholder="जिला चुनें" AllowClear="false" Disabled="@(districts.Count==0)" Class="w-full" SearchPlaceholder="हिंदी या English में खोजें" EmptyText="इस नाम का जिला नहीं मिला" UnavailableText="जिले उपलब्ध नहीं हैं" />
+                        <CustomSelect TValue="string" Label="जिला चुनें" Id="public-district" Value="@SelectedDistrict" ValueChanged="DistrictChanged" Options="@(districts.OrderBy(x=>x.NameHindi).Select(x=>new SelectChoice<string>(x.Slug,x.NameHindi,x.Name)))" Placeholder="जिला चुनें" AllowClear="false" Disabled="@(districts.Count==0)" Class="kwp-district-choice" SearchPlaceholder="हिंदी या English में खोजें" EmptyText="इस नाम का जिला नहीं मिला" UnavailableText="जिले उपलब्ध नहीं हैं" />
                     }
                 </div>
-                @if(districtFailed){<div role="alert" class="flex flex-wrap items-center gap-2 text-xs text-red-800"><span>जिले लोड नहीं हो सके।</span><button type="button" @onclick="LoadDistrictsAsync" class="font-semibold underline">फिर कोशिश करें</button></div>}
-                else if(!districtLoading&&districts.Count==0){<p class="text-xs text-slate-500">अभी कोई जिला उपलब्ध नहीं है।</p>}
-                @if (SelectedDistrict.Length > 0)
-                {
-                    <button type="button" class="min-h-10 text-xs font-semibold text-red-700 underline" @onclick="ShowStatewideAsync">बिहार की सभी खबरें</button>
-                }
-                <a href="local-news" class="hidden items-center gap-1.5 text-xs font-semibold text-red-700 hover:underline sm:ml-auto sm:inline-flex">सभी स्थानीय खबरें <span aria-hidden="true">→</span></a>
+                <button type="button" class="kwp-search-toggle" aria-label="खबर खोजें" aria-expanded="@searchOpen.ToString().ToLowerInvariant()" aria-controls="public-search" @onclick="ToggleSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
+                <form id="public-search" role="search" class="@($"kwp-search {(searchOpen?"kwp-search-open":"")}")" @onsubmit="Search" @onsubmit:preventDefault>
+                    <button type="submit" aria-label="खोजें"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
+                    <input type="search" aria-label="खबर खोजें" maxlength="200" @bind="search" placeholder="खबरें खोजें..." />
+                </form>
+                <ThemeSwitcher Hindi="true"/>
             </div>
         </div>
+        @if(districtFailed){<div role="alert" class="kwp-wrap kwp-district-notice"><span>जिले लोड नहीं हो सके।</span> <button type="button" @onclick="LoadDistrictsAsync" class="font-semibold underline">फिर कोशिश करें</button></div>}
+        else if(!districtLoading&&districts.Count==0){<p class="kwp-wrap kwp-district-notice">अभी कोई जिला उपलब्ध नहीं है।</p>}
+        @if(SelectedDistrict.Length>0){<div class="kwp-wrap kwp-edition-switch"><button type="button" @onclick="ShowStatewideAsync">बिहार की सभी खबरें →</button></div>}
+        <nav class="kwp-nav" aria-label="मुख्य नेविगेशन">
+            <div class="kw-category-strip kwp-wrap kwp-nav-inner">
+                <NavLink href="/" Match="NavLinkMatch.All" class="kw-nav-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg>होम</NavLink>
+                <NavLink href="latest" class="kw-nav-link">ताज़ा</NavLink>
+                @foreach(var state in states){<NavLink href="@($"state/{state.Slug}")" class="kw-nav-link">@state.NameHindi</NavLink>}
+                <NavLink href="local-news" class="kw-nav-link">स्थानीय</NavLink>
+                @foreach(var category in categories){<NavLink href="@($"category/{category.Slug}")" class="kw-nav-link">@category.NameHindi</NavLink>}
+                <NavLink href="breaking" class="kw-nav-link">ब्रेकिंग</NavLink>
+                <NavLink href="trending" class="kw-nav-link">चर्चित</NavLink>
+            </div>
+        </nav>
     </header>
-    <main id="main-content" class="mx-auto min-h-[45vh] max-w-7xl px-4 py-6 sm:px-6">@Body</main>
-    <PublicFooter Profile="@profile" PublishedPolicyKeys="@policies" />
-    <nav aria-label="मोबाइल नेविगेशन" class="kw-mobile-nav sm:hidden">
+    <main id="main-content" class="kwp-wrap kwp-main">@Body</main>
+    <PublicFooter Profile="@profile" PublishedPolicyKeys="@policies" States="@states" Districts="@districts" />
+    <nav aria-label="मोबाइल नेविगेशन" class="kw-mobile-nav">
         <NavLink href="/" Match="NavLinkMatch.All"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg><span>होम</span></NavLink>
         <NavLink href="latest"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/></svg><span>ताज़ा</span></NavLink>
         <NavLink href="trending"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 7-7 4 4 7-8m-6 0h6v6"/></svg><span>चर्चित</span></NavLink>
@@ -71,6 +73,8 @@
     private SiteProfile profile=SiteProfile.Default;
     private IReadOnlyList<string> policies=[];
     private string search="";
+    private bool searchOpen;
+    private void ToggleSearch()=>searchOpen=!searchOpen;
     private const string StatewidePreference = "__statewide__";
     private bool districtLoading = true, districtFailed, preferenceChecked, disposed;
     private int navigationVersion;
@@ -99,7 +103,7 @@
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or ObjectDisposedException) { }
         await districtTask;
     }
-    private void Search(){if(!string.IsNullOrWhiteSpace(search))Navigation.NavigateTo("search?q="+Uri.EscapeDataString(search.Trim()));}
+    private void Search(){if(!string.IsNullOrWhiteSpace(search)){searchOpen=false;Navigation.NavigateTo("search?q="+Uri.EscapeDataString(search.Trim()));}}
     private async Task LoadDistrictsAsync()
     {
         if (!TryGetToken(out var ct)) return;

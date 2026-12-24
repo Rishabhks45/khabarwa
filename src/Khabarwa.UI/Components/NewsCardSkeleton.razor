@@ -1,2 +1,11 @@
-<div class="overflow-hidden rounded-xl border border-slate-200 bg-white" aria-hidden="true"><div class="aspect-video animate-pulse bg-slate-200/80"></div><div class="space-y-3 p-4 sm:p-5"><div class="h-5 w-24 animate-pulse rounded bg-slate-200"></div><div class="@(Lead?"h-7":"h-5") w-full animate-pulse rounded bg-slate-200"></div><div class="h-5 w-3/4 animate-pulse rounded bg-slate-200"></div><div class="h-3 w-full animate-pulse rounded bg-slate-100"></div><div class="h-3 w-2/3 animate-pulse rounded bg-slate-100"></div><div class="h-3 w-32 animate-pulse rounded bg-slate-100"></div></div></div>
-@code{[Parameter]public bool Lead{get;set;}}
+<div class="@($"kwp-card kwp-card-skeleton {(Lead?"kwp-card-lead":"")} {(Featured?"kwp-card-feature":"")}")" aria-hidden="true">
+    <div class="kwp-skeleton-image animate-pulse"></div>
+    <div class="kwp-card-content">
+        <div class="kwp-skeleton-line kwp-skeleton-short animate-pulse"></div>
+        <div class="kwp-skeleton-line kwp-skeleton-heading animate-pulse"></div>
+        <div class="kwp-skeleton-line kwp-skeleton-mid animate-pulse"></div>
+        @if(!Featured){<div class="kwp-skeleton-line animate-pulse"></div>}
+        <div class="kwp-skeleton-line kwp-skeleton-short animate-pulse"></div>
+    </div>
+</div>
+@code{[Parameter]public bool Lead{get;set;}[Parameter]public bool Featured{get;set;}}

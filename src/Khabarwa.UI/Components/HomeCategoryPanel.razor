@@ -1,0 +1,11 @@
+@using Khabarwa.Application.Contracts.News
+<section class="kwp-category-panel">
+    <div class="kwp-category-head"><h2><UiIcon Name="@Icon"/>@Title</h2><a href="@($"category/{Slug}")">सभी देखें →</a></div>
+    <div class="kwp-panel-body">@foreach(var item in Items){<CompactNewsItem @key="item.Slug" Item="item"/>}</div>
+</section>
+@code{
+    [Parameter,EditorRequired]public string Title{get;set;}="";
+    [Parameter,EditorRequired]public string Slug{get;set;}="";
+    [Parameter]public string Icon{get;set;}="news";
+    [Parameter,EditorRequired]public IReadOnlyList<PublicNewsItem> Items{get;set;}=[];
+}

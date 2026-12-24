@@ -9,8 +9,8 @@
 <PageTitle>@(policy?.Title??"नीति") | खबरवा</PageTitle>
 @if(loading){<div role="status" class="h-40 animate-pulse rounded bg-slate-100"></div>}
 else if(error){<p role="alert">नीति लोड नहीं हो सकी। <button class="underline" @onclick="LoadAsync">फिर कोशिश करें</button></p>}
-else if(policy is null){<h1 class="text-2xl font-bold">नीति उपलब्ध नहीं है।</h1>}
-else{<section class="mx-auto max-w-3xl space-y-5 py-6"><h1 class="border-l-4 border-red-700 pl-4 text-3xl font-bold">@policy.Title</h1><p class="whitespace-pre-wrap break-words leading-8 text-slate-700">@policy.Body</p><a href="contact" class="text-red-700 underline">संपर्क</a></section>}
+else if(policy is null){<section class="kwp-info-page"><h1>नीति उपलब्ध नहीं है।</h1><a href="contact">संपर्क करें →</a></section>}
+else{<section class="kwp-info-page space-y-4"><h1 class="kwp-info-title">@policy.Title</h1><p class="whitespace-pre-wrap break-words leading-8 text-slate-700">@policy.Body</p><a href="contact" class="text-red-700 underline">संपर्क</a></section>}
 @code{
     private readonly CancellationTokenSource stop=new();
     private PolicyItem? policy;

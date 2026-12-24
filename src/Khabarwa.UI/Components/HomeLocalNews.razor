@@ -1,0 +1,59 @@
+@using Khabarwa.Application.Contracts.News
+@using Khabarwa.Application.Contracts.Masters
+@inject ApiClient Api
+@implements IDisposable
+<section class="kwp-panel">
+    <div class="kwp-panel-head">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg> आपके इलाके से</h2>
+        <p>जिलेवार खबरों का अपना संस्करण चुनें</p>
+    </div>
+    @if(districts.Count>0)
+    {
+        <div class="kwp-chips" aria-label="स्थानीय जिले">
+        @foreach(var item in districts)
+        {
+            <button type="button" class="@($"kwp-chip {(selected==item.Slug?"kwp-chip-active":"")}")" aria-pressed="@((selected==item.Slug).ToString().ToLowerInvariant())" @onclick="()=>SelectAsync(item.Slug)">@item.NameHindi</button>
+        }
+        </div>
+    }
+    <div class="kwp-panel-body">
+        @if(loading){<div role="status" aria-label="स्थानीय खबरें लोड हो रही हैं" class="kwp-rail-skeleton">@for(var i=0;i<3;i++){<div class="kwp-skeleton-line animate-pulse"></div><div class="kwp-skeleton-line kwp-skeleton-mid animate-pulse"></div>}</div>}
+        else if(failed){<p role="alert" class="kwp-muted">स्थानीय खबरें लोड नहीं हो सकीं। <button type="button" @onclick="ReloadAsync" class="kwp-text-button">फिर कोशिश करें</button></p>}
+        else if(stories.Count==0){<p class="kwp-muted">अभी इस इलाके की कोई खबर नहीं है।</p>}
+        else{@foreach(var story in stories){<CompactNewsItem @key="story.Slug" Item="story"/>}}
+    </div>
+    <a class="kwp-panel-footer" href="@(selected is not null?$"district/{selected}":"local-news")">जिले की सभी खबरें →</a>
+</section>
+@code{
+    [Parameter]public IReadOnlyList<PublicNewsItem> Latest{get;set;}=[];
+    private readonly CancellationTokenSource stop=new();
+    private CancellationTokenSource? request;
+    private List<RegionItem> districts=[];
+    private IReadOnlyList<PublicNewsItem> stories=[];
+    private string? selected;
+    private bool loading=true,failed;
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var all=await Api.GetPublicDistrictsAsync(stop.Token);
+            var recent=Latest.Select(x=>x.DistrictSlug).Where(x=>x is not null).ToHashSet();
+            var preferred=new[]{"saran","patna","nalanda","bhagalpur","begusarai","samastipur"};
+            int Rank(RegionItem region){var index=Array.IndexOf(preferred,region.Slug);return index>=0?index:recent.Contains(region.Slug)?10:20;}
+            districts=all.Where(x=>x.IsActive).OrderBy(Rank).ThenBy(x=>x.NameHindi).Take(6).ToList();
+            if(districts.FirstOrDefault() is { } first){await SelectAsync(first.Slug);return;}
+            loading=false;
+        }
+        catch(Exception ex)when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){if(!stop.IsCancellationRequested){failed=true;loading=false;}}
+    }
+    private Task ReloadAsync()=>selected is not null?SelectAsync(selected):OnInitializedAsync();
+    private async Task SelectAsync(string slug)
+    {
+        request?.Cancel();request?.Dispose();request=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        var ct=request.Token;selected=slug;loading=true;failed=false;stories=[];
+        try{var result=await Api.GetNewsFeedAsync("api/v1/news/district/"+Uri.EscapeDataString(slug),1,ct);if(!ct.IsCancellationRequested){stories=result?.Items.Take(4).ToArray()??[];failed=result is null;}}
+        catch(Exception ex)when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){if(!ct.IsCancellationRequested)failed=true;}
+        finally{if(!ct.IsCancellationRequested)loading=false;}
+    }
+    public void Dispose(){stop.Cancel();request?.Dispose();stop.Dispose();}
+}

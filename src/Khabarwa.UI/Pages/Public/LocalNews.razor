@@ -4,13 +4,12 @@
 @inject NavigationManager Navigation
 @implements IDisposable
 <PageTitle>स्थानीय खबरें | खबरवा</PageTitle>
-<h1 class="border-l-4 border-red-700 pl-3 text-2xl font-bold">अपने इलाके की खबरें</h1>
-<p class="mt-2 text-sm text-slate-600">जिला, अनुमंडल और प्रखंड चुनें।</p>
-<div class="mt-5 grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-3">
+<header class="kwp-page-title"><div><a href="/">← होम</a><h1>अपने इलाके की खबरें</h1><p>जिला, अनुमंडल और प्रखंड चुनें।</p></div></header>
+<div class="kwp-local-form">
     <div class="min-w-0"><label for="local-district" class="kw-field-label">जिला</label><CustomSelect TValue="Guid?" Id="local-district" Label="जिला" @bind-Value="district" @bind-Value:after="DistrictChangedAsync" Disabled="@busy" Options="@(districts.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi,x.Name)))" Placeholder="जिला चुनें" Class="mt-2" SearchPlaceholder="खोजें…" EmptyText="कोई विकल्प नहीं मिला" UnavailableText="विकल्प उपलब्ध नहीं हैं" /></div>
     <div class="min-w-0"><label for="local-subdivision" class="kw-field-label">अनुमंडल</label><CustomSelect TValue="Guid?" Id="local-subdivision" Label="अनुमंडल" @bind-Value="subdivision" @bind-Value:after="SubdivisionChangedAsync" Disabled="@(busy||!district.HasValue)" Options="@(subdivisions.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi,x.Name)))" Placeholder="सभी अनुमंडल" Class="mt-2" SearchPlaceholder="खोजें…" EmptyText="कोई विकल्प नहीं मिला" UnavailableText="विकल्प उपलब्ध नहीं हैं" /></div>
     <div class="min-w-0"><label for="local-block" class="kw-field-label">प्रखंड</label><CustomSelect TValue="Guid?" Id="local-block" Label="प्रखंड" @bind-Value="block" Disabled="@(busy||!subdivision.HasValue)" Options="@(blocks.Select(x=>new SelectChoice<Guid?>(x.Id,x.NameHindi,x.Name)))" Placeholder="सभी प्रखंड" Class="mt-2" SearchPlaceholder="खोजें…" EmptyText="कोई विकल्प नहीं मिला" UnavailableText="विकल्प उपलब्ध नहीं हैं" /></div>
-    <button type="button" disabled="@(busy||!district.HasValue||error)" @onclick="OpenFeed" class="rounded bg-red-700 px-4 py-2 text-white disabled:opacity-40">खबरें देखें</button>
+    <button type="button" disabled="@(busy||!district.HasValue||error)" @onclick="OpenFeed" class="kwp-button kwp-button-primary">खबरें देखें</button>
 </div>
 @if(busy){<p role="status" class="mt-4 text-sm text-slate-500">इलाके लोड हो रहे हैं…</p>}
 @if(error){<div role="alert" class="kw-auth-alert mt-4">इलाके लोड नहीं हो सके। <button type="button" disabled="@busy" @onclick="RetryAsync" class="font-semibold underline">फिर कोशिश करें</button></div>}
