@@ -510,7 +510,8 @@ for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:144
       }
       await page.goto('/admin/categories');await page.getByRole('button',{name:'Add category'}).click();
       const drawer=page.getByRole('dialog',{name:'Add category'});await expect(drawer).toBeVisible();await expect(drawer.getByRole('button',{name:'Save',exact:true})).toBeVisible();
-      expect(await drawer.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;})).toBe(true);
+      // The drawer slides into view; assert its final bounds, not an intermediate frame.
+      await expect.poll(()=>drawer.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;})).toBe(true);
       await page.screenshot({path:info.outputPath(`category-drawer-${viewport.width}-${theme}.png`),animations:'disabled'});
       await drawer.getByRole('button',{name:'Close dialog'}).click();await expect(drawer).not.toBeVisible();
     }

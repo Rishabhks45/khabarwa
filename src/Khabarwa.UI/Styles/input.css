@@ -323,3 +323,21 @@ html[data-theme="dark"] .kwp-shell{--kp-bg:#161315;--kp-paper:#211b1e;--kp-ink:#
 .kwp-shell .kwp-footer{margin-top:24px;padding:18px 0 14px}.kwp-footer-grid{grid-template-columns:1fr 1fr;gap:11px 14px;padding-bottom:12px}.kwp-footer-brand{grid-column:1/-1}.kwp-footer-brand .kw-brand-logo:not(.kw-brand-logo--mark){width:150px}.kwp-footer-brand strong{font-size:14px;margin:4px 0 3px}.kwp-footer-brand p{font-size:11px;margin:2px 0 5px;max-width:none}.kwp-footer-more{font-size:11px}.kwp-footer .kw-footer-group h2:not(.sr-only){font-size:12px;margin:0 0 4px;padding-bottom:5px}.kwp-footer .kw-footer-group a{font-size:11px;min-height:24px;padding:2px 0}.kwp-footer-connect{grid-column:1/-1;display:block}.kwp-footer-connect ul{display:flex;gap:4px 13px;flex-wrap:wrap}.kwp-footer-connect .kw-footer-join ul{gap:4px 13px}.kwp-footer-bottom{font-size:10px;padding-top:8px}.kwp-footer-bottom div{gap:8px}.kwp-shell .kw-mobile-nav{background:var(--kp-paper);border-color:var(--kp-border)}.kwp-shell .kw-mobile-nav a{color:var(--kp-muted)}.kwp-shell .kw-mobile-nav a.active{color:var(--kp-maroon);background:var(--kp-soft)}
 }
 @media(max-width:360px){.kwp-wrap{padding-inline:10px}.kwp-brand .kw-brand-logo:not(.kw-brand-logo--mark){width:118px}.kwp-district{min-width:89px;max-width:99px}.kwp-tools .kw-theme-toggle,.kwp-search-toggle{width:30px}}
+
+/* Compact mobile footer: keep every unique destination, eliminate duplicate CTA
+   and pack the brand into one row instead of vertically stacking the logo. */
+@media (max-width:650px) {
+  .kwp-shell .kwp-footer { padding:12px 0 10px; }
+  .kwp-footer-grid { gap:8px 14px; padding-bottom:8px; }
+  .kwp-footer-brand { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; column-gap:10px; row-gap:3px; }
+  .kwp-footer-brand > a:first-child { line-height:0; }
+  .kwp-footer-brand .kw-brand-logo:not(.kw-brand-logo--mark) { width:124px; }
+  .kwp-footer-brand strong { margin:0; line-height:1.35; }
+  .kwp-footer-brand p { grid-column:1/-1; margin:1px 0 0; line-height:1.45; }
+  .kwp-footer-brand .kwp-footer-more { display:none; } /* About remains in the named navigation. */
+  .kwp-footer .kw-footer-group ul { margin:0; padding:0; list-style:none; }
+  .kwp-footer .kw-footer-group h2:not(.sr-only) { margin:0 0 3px; padding-bottom:3px; }
+  .kwp-footer-connect .kw-footer-group:first-child ul { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px; }
+  .kwp-footer-connect .kw-footer-join ul { gap:0 13px; }
+  .kwp-footer-bottom { padding-top:6px; }
+}
