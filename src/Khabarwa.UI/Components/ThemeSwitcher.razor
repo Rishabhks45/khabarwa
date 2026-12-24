@@ -1,4 +1,5 @@
 @using Microsoft.JSInterop
+@implements IAsyncDisposable
 @inject IJSRuntime JS
 <button type="button"
         class="@($"kw-theme-toggle {(OnDarkSurface ? "kw-theme-on-dark" : "")}")"
@@ -26,6 +27,8 @@
     [Parameter] public bool OnDarkSurface { get; set; }
     private string resolved = "light";
     private bool ready;
+    private DotNetObjectReference<ThemeSwitcher>? selfReference;
+    private int subscriptionId;
     private bool isDark => resolved == "dark";
     private string ToggleLabel => Hindi
         ? (isDark ? "लाइट मोड चालू करें" : "डार्क मोड चालू करें")
@@ -37,10 +40,20 @@
         try
         {
             resolved = await JS.InvokeAsync<string>("khabarwaTheme.resolved");
+            selfReference = DotNetObjectReference.Create(this);
+            subscriptionId = await JS.InvokeAsync<int>("khabarwaTheme.subscribe", selfReference);
             ready = true;
             StateHasChanged();
         }
         catch (JSException) { }
+    }
+
+    [JSInvokable]
+    public void OnThemeChanged(string value)
+    {
+        if (resolved == value) return;
+        resolved = value;
+        _ = InvokeAsync(StateHasChanged);
     }
 
     private async Task ToggleAsync()
@@ -50,5 +63,16 @@
             resolved = await JS.InvokeAsync<string>("khabarwaTheme.toggle");
         }
         catch (JSException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (subscriptionId > 0)
+        {
+            try { await JS.InvokeVoidAsync("khabarwaTheme.unsubscribe", subscriptionId); }
+            catch (JSDisconnectedException) { }
+            catch (JSException) { }
+        }
+        selfReference?.Dispose();
     }
 }

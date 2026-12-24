@@ -8,7 +8,7 @@ test('published production package boots WASM and authenticates with real API', 
   page.on('pageerror',error=>errors.push(error.name));
   const document=await page.goto('/');
   expect(document?.headers()['permissions-policy']).toContain('geolocation=(self)');
-  await expect(page.getByRole('button',{name:'रंग थीम'})).toBeEnabled({timeout:60_000});
+  await expect(page.getByRole('button',{name:/डार्क मोड चालू करें|लाइट मोड चालू करें/})).toBeEnabled({timeout:60_000});
   await expect(page.getByText('अभी कोई खबर प्रकाशित नहीं हुई है।',{exact:true})).toBeVisible({timeout:20_000});
   await page.screenshot({path:info.outputPath('public-home.png'),animations:'disabled'});
   await page.goto('/login');
