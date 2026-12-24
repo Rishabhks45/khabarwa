@@ -6,11 +6,7 @@ test('public homepage renders published news with Tailwind', async ({ page }) =>
   await page.route('**/api/v1/masters/regions/District', route => route.fulfill({ json: [] }));
   await page.route('**/api/v1/homepage', route => route.fulfill({ json: { featured: [news], breaking: [news], latest: [news] } }));
   await page.goto('/');
-<<<<<<< HEAD
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('खबरवा', { timeout: 15_000 });
-=======
   await expect(page.getByRole('heading', {level: 1})).toHaveText('आज की बड़ी खबरें');
->>>>>>> origin/feature/public-v3-compact
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '30px');
   await expect(page.getByRole('heading', { name: news.title }).first()).toBeVisible();
 });
@@ -415,7 +411,6 @@ test('media library shows authenticated thumbnails, crop presets and protected d
 });
 
 
-<<<<<<< HEAD
 function themeToggle(page: import('@playwright/test').Page, hindi = false) {
   return page.getByRole('button', {
     name: hindi ? /डार्क मोड चालू करें|लाइट मोड चालू करें/ : /Switch to (dark|light) mode/
@@ -465,15 +460,6 @@ async function stubPublicHome(page: import('@playwright/test').Page, newsItem?: 
     json: { featured: newsItem ? [newsItem] : [], breaking: [], latest: newsItem ? [newsItem] : [] }
   }));
   await page.route('**/api/v1/advertisements/active', route => route.fulfill({ json: [] }));
-=======
-async function setTheme(page: import('@playwright/test').Page, theme: string) {
-  const root=page.locator('html');
-  const toggle=page.locator('button.kw-theme-toggle');
-  await expect(toggle).toBeEnabled();
-  if(await root.getAttribute('data-theme')!==theme) await toggle.click();
-  await expect(root).toHaveAttribute('data-theme',theme);
-  await expect(toggle).toHaveAttribute('aria-pressed',theme==='dark'?'true':'false');
->>>>>>> origin/feature/public-v3-compact
 }
 
 test('theme preference persists across public, login and system changes', async ({ page }) => {
@@ -483,7 +469,6 @@ test('theme preference persists across public, login and system changes', async 
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/login');
   const root = page.locator('html');
-<<<<<<< HEAD
   const picker = themeToggle(page, false);
   await expect(picker).toBeEnabled();
   await expect(picker).toHaveAccessibleName('Switch to dark mode');
@@ -509,17 +494,6 @@ test('theme preference persists across public, login and system changes', async 
   await expect(root).toHaveAttribute('data-theme', 'dark');
   await publicPicker.focus();
   await page.keyboard.press('Space');
-=======
-  await expect(root).toHaveAttribute('data-theme','light');
-  await setTheme(page,'dark');
-  await expect(page.locator('.kw-auth-main')).toHaveCSS('background-color','rgb(11, 18, 32)');
-  await page.reload();
-  await expect(page.locator('button.kw-theme-toggle')).toHaveAttribute('aria-pressed','true');
-  await page.getByRole('link',{name:'Back to news'}).click();
-  await expect(page.locator('button.kw-theme-toggle')).toHaveAttribute('aria-pressed','true');
-  // The current UI exposes light/dark toggle; system preference remains supported by the theme service.
-  await page.evaluate(()=> (window as unknown as {khabarwaTheme:{set:(value:string)=>void}}).khabarwaTheme.set('system'));
->>>>>>> origin/feature/public-v3-compact
   await expect(root).toHaveAttribute('data-theme', 'light');
   await expect(publicPicker).toHaveAccessibleName('डार्क मोड चालू करें');
   await expect(publicPicker).toHaveAttribute('aria-pressed', 'false');
@@ -529,17 +503,12 @@ test('theme preference persists across public, login and system changes', async 
   await expect(publicPicker).toHaveAttribute('aria-pressed', 'false');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(root).toHaveAttribute('data-theme', 'dark');
-<<<<<<< HEAD
   await expect(publicPicker).toHaveAccessibleName('लाइट मोड चालू करें');
   await expect(publicPicker).toHaveAttribute('aria-pressed', 'true');
   await publicPicker.click();
   await expect(root).toHaveAttribute('data-theme', 'light');
   expect(await page.evaluate(() => localStorage.getItem('khabarwa.theme'))).toBe('light');
   expect(errors).toEqual([]);
-=======
-  await page.reload();
-  await setTheme(page,'light');
->>>>>>> origin/feature/public-v3-compact
 });
 
 
@@ -557,7 +526,6 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 768, height: 1024 
     await page.route('**/api/v1/advertisements/active', r => r.fulfill({ json: [] }));
     for (const theme of ['light', 'dark'] as const) {
       await page.goto('/latest');
-<<<<<<< HEAD
       await setThemeViaToggle(page, theme, true);
       await expect(page.getByRole('heading', { name: news.title, exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
@@ -604,13 +572,8 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 768, height: 1024 
     const routes = [
       ['/admin/dashboard', 'Admin dashboard', 'Article views'], ['/editorial/news', 'News articles', 'No news articles found.'], ['/admin/news-approval', 'Approval queue', 'No articles in this stage.'], ['/editorial/media', 'Media library', 'No images found'], ['/admin/users', 'Staff users', 'Audit Admin'], ['/admin/regions', 'Regions', 'Bihar'], ['/admin/categories', 'News categories', 'Politics'], ['/admin/social/accounts', 'Social accounts', 'Audit Facebook page'], ['/admin/social/posts', 'Social publishing', 'No social posts prepared.'], ['/admin/advertisements', 'Advertisements', 'Homepage top'], ['/admin/analytics', 'Analytics & reports', 'Daily article views'], ['/admin/integration', 'News integration', 'No integration keys issued.'], ['/admin/settings', 'Website settings', 'Brand preview'], ['/account/profile', 'My profile', 'Personal information']
     ];
-<<<<<<< HEAD
     for (const theme of ['light', 'dark'] as const) {
       await setThemeViaToggle(page, theme, false);
-=======
-    for(const theme of ['light','dark']){
-      await setTheme(page,theme);
->>>>>>> origin/feature/public-v3-compact
       for (const [path, heading, marker] of routes) {
         await page.goto(path); const main = page.locator('#editorial-content');
         await expect(main.getByRole('heading', { name: heading, exact: true })).toBeVisible({ timeout: 15_000 });
@@ -622,10 +585,7 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 768, height: 1024 
       }
       await page.goto('/admin/categories'); await page.getByRole('button', { name: 'Add category' }).click();
       const drawer = page.getByRole('dialog', { name: 'Add category' }); await expect(drawer).toBeVisible(); await expect(drawer.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
-<<<<<<< HEAD
-=======
       // The drawer slides into view; assert its final bounds, not an intermediate frame.
->>>>>>> origin/feature/public-v3-compact
       await expect.poll(() => drawer.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; })).toBe(true);
       await page.screenshot({ path: info.outputPath(`category-drawer-${viewport.width}-${theme}.png`), animations: 'disabled' });
       await drawer.getByRole('button', { name: 'Close dialog' }).click(); await expect(drawer).not.toBeVisible();
@@ -650,22 +610,14 @@ test('approved branding loads in public light/dark themes, footer, and login', a
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   const header = page.locator('.kw-public-brand');
-<<<<<<< HEAD
   await setThemeViaToggle(page, 'light', true);
-=======
-  await setTheme(page,'light');
->>>>>>> origin/feature/public-v3-compact
   const light = header.locator('img.kw-brand-logo__light');
   await expect(light).toBeVisible();
   await expect.poll(() => light.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   expect((await light.boundingBox())?.width).toBeLessThan(240);
-<<<<<<< HEAD
   await expect(header.locator('img.kw-brand-logo__dark')).toBeHidden();
   await expect(page.locator('footer img.kw-brand-logo__dark')).toBeVisible();
   await setThemeViaToggle(page, 'dark', true);
-=======
-  await setTheme(page,'dark');
->>>>>>> origin/feature/public-v3-compact
   const dark = header.locator('img.kw-brand-logo__dark');
   await expect(light).toBeHidden();
   await expect(dark).toBeVisible();
@@ -702,11 +654,7 @@ test('district geolocation selects automatically on the first mobile home visit'
   await stubLocalDistrictFeeds(page);
   let boundariesRequests = 0;
   page.on('request', request => {
-<<<<<<< HEAD
     if (isDistrictBoundariesUrl(request.url())) boundariesRequests++;
-=======
-    if (new URL(request.url()).pathname.endsWith('/geo/bihar-districts.json')) boundariesRequests++;
->>>>>>> origin/feature/public-v3-compact
   });
   const districtRequest = page.waitForRequest('**/api/v1/news/district/patna**');
   await page.goto('/');
@@ -774,11 +722,7 @@ for (const position of [
     const { name, ...coordinates } = position;
     await context.setGeolocation(coordinates);
     await stubLocalDistrictFeeds(page);
-<<<<<<< HEAD
     const response = page.waitForResponse(r => isDistrictBoundariesUrl(r.url()));
-=======
-    const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/geo/bihar-districts.json'));
->>>>>>> origin/feature/public-v3-compact
     await page.goto('/');
     expect((await response).ok()).toBeTruthy();
     const selector = page.getByRole('button', { name: 'जिला चुनें', exact: true });
@@ -805,11 +749,7 @@ test('manual district choice wins over a pending automatic location lookup', asy
   await page.getByRole('button', { name: 'जिला चुनें', exact: true }).click();
   await page.locator('[role="option"][data-option-value="saran"]').click();
   await expect(page).toHaveURL('/district/saran');
-<<<<<<< HEAD
   const response = page.waitForResponse(r => isDistrictBoundariesUrl(r.url()));
-=======
-  const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/geo/bihar-districts.json'));
->>>>>>> origin/feature/public-v3-compact
   await page.evaluate(() => (window as Window & { finishDistrictLookup?: () => void }).finishDistrictLookup?.());
   expect((await response).ok()).toBeTruthy();
   await expect(page).toHaveURL('/district/saran');
@@ -821,11 +761,7 @@ test('district geolocation does not run on a shared district link', async ({ pag
   await context.setGeolocation({ latitude: 25.5941, longitude: 85.1376, accuracy: 30 });
   await stubLocalDistrictFeeds(page);
   let boundaryRequests = 0;
-<<<<<<< HEAD
   page.on('request', r => { if (isDistrictBoundariesUrl(r.url())) boundaryRequests++; });
-=======
-  page.on('request', r=>{ if(new URL(r.url()).pathname.endsWith('/geo/bihar-districts.json')) boundaryRequests++; });
->>>>>>> origin/feature/public-v3-compact
   await page.goto('/district/saran');
   await expect(page.getByRole('button', { name: 'जिला चुनें', exact: true })).toContainText('सारण');
   await expect(page).toHaveURL('/district/saran');
@@ -1084,3 +1020,47 @@ for (const view of [{ width: 390, height: 844, theme: 'light' }, { width: 1440, 
     }
   });
 }
+
+test('public header search shows dynamic live suggestions and updates /search route', async ({ page }) => {
+  await stubPublicHome(page);
+  const now = new Date().toISOString();
+  const patnaNews = { slug: 'patna-metro-update', title: 'पटना मेट्रो के नए स्टेशन का काम तेज़', summary: 'सारांश', category: 'बिहार', categorySlug: 'bihar', district: 'पटना', districtSlug: 'patna', featuredMediaId: null, imageAlt: null, publishedAt: now, isBreakingNews: false, isFeatured: true };
+  const saranNews = { slug: 'saran-highway-news', title: 'सारण में नई सड़क परियोजना को मंजूरी', summary: 'सारांश', category: 'विकास', categorySlug: 'development', district: 'सारण', districtSlug: 'saran', featuredMediaId: null, imageAlt: null, publishedAt: now, isBreakingNews: false, isFeatured: false };
+  await page.route('**/api/v1/news/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/patna-metro-update')) {
+      return route.fulfill({ json: { news: patnaNews, content: 'विस्तृत रिपोर्ट।', seoTitle: '', seoDescription: '', eventAt: null, updatedAt: now, imageCredit: null, tags: [], sources: [], related: [], corrections: [] } });
+    }
+    if (url.pathname.endsWith('/view')) return route.fulfill({ json: {} });
+    const q = (url.searchParams.get('q') ?? '').trim();
+    const items = q.includes('सारण') ? [saranNews] : q.includes('पटना') ? [patnaNews] : [];
+    return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: Number(url.searchParams.get('pageSize') ?? '20') } });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const input = page.locator('#public-search input[type="search"]');
+  await input.fill('पटना');
+  const results = page.locator('#public-search-results');
+  await expect(results).toBeVisible();
+  await expect(results.getByRole('link', { name: /पटना मेट्रो/ })).toBeVisible();
+  await expect(results.getByRole('button', { name: /सभी 1 नतीजे देखें/ })).toBeVisible();
+  await results.getByRole('link', { name: /पटना मेट्रो/ }).click();
+  await expect(page).toHaveURL('/news/patna-metro-update');
+  await expect(results).toBeHidden();
+
+  await page.goto('/search?q=' + encodeURIComponent('पटना'));
+  await expect(page.getByRole('heading', { name: patnaNews.title })).toBeVisible();
+  await input.fill('सारण');
+  await expect(page).toHaveURL(/\/search\?q=/);
+  await expect(page.getByRole('heading', { name: saranNews.title })).toBeVisible();
+  await expect(results).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.locator('.kwp-search-toggle').click();
+  await expect(input).toBeVisible();
+  await input.fill('पटना');
+  await expect(results.getByRole('link', { name: /पटना मेट्रो/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});

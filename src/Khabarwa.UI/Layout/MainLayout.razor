@@ -1,5 +1,6 @@
 @inherits LayoutComponentBase
 @using Khabarwa.Application.Contracts.Masters
+@using Khabarwa.Application.Contracts.News
 @using Khabarwa.Application.Contracts.Settings
 @using Microsoft.AspNetCore.Components.Routing
 @using Microsoft.JSInterop
@@ -34,9 +35,48 @@
                     }
                 </div>
                 <button type="button" class="kwp-search-toggle" aria-label="खबर खोजें" aria-expanded="@searchOpen.ToString().ToLowerInvariant()" aria-controls="public-search" @onclick="ToggleSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
-                <form id="public-search" role="search" class="@($"kwp-search {(searchOpen?"kwp-search-open":"")}")" @onsubmit="Search" @onsubmit:preventDefault>
+                @if(showSuggestions){<div class="kwp-search-backdrop" @onclick="CloseSuggestions" aria-hidden="true"></div>}
+                <form id="public-search" role="search" class="@($"kwp-search {(searchOpen?"kwp-search-open":"")} {(showSuggestions?"kwp-search-results-open":"")}")" @onsubmit="Search" @onsubmit:preventDefault>
                     <button type="submit" aria-label="खोजें"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
-                    <input type="search" aria-label="खबर खोजें" maxlength="200" @bind="search" placeholder="खबरें खोजें..." />
+                    <input type="search" aria-label="खबर खोजें" aria-autocomplete="list" aria-expanded="@showSuggestions.ToString().ToLowerInvariant()" aria-controls="public-search-results" maxlength="200" value="@search" @oninput="OnSearchInputAsync" @onkeydown="OnSearchKeyDownAsync" @onfocus="OnSearchFocus" placeholder="खबरें खोजें..." />
+                    @if(showSuggestions)
+                    {
+                        <div id="public-search-results" class="kwp-search-results" role="region" aria-label="खोज सुझाव">
+                            @if(searchBusy)
+                            {
+                                <p role="status" class="kwp-search-state">खबरें खोज रहे हैं...</p>
+                            }
+                            else if(searchError)
+                            {
+                                <p role="status" class="kwp-search-state">खोज लोड नहीं हो सकी।</p>
+                            }
+                            else if(searchResults is { Count: > 0 })
+                            {
+                                <ul class="kwp-search-list">
+                                    @foreach(var item in searchResults)
+                                    {
+                                        <li>
+                                            <a href="@($"news/{item.Slug}")" @onclick="CloseSuggestions" class="kwp-search-item">
+                                                @if(item.FeaturedMediaId.HasValue)
+                                                {
+                                                    <img src="@Api.PublicThumbnailUrl(item.FeaturedMediaId.Value)" alt="@(item.ImageAlt ?? item.Title)" loading="lazy" />
+                                                }
+                                                <span class="kwp-search-copy">
+                                                    <span class="kwp-search-meta">@item.Category@(string.IsNullOrWhiteSpace(item.District) ? "" : " · " + item.District)</span>
+                                                    <strong>@item.Title</strong>
+                                                </span>
+                                            </a>
+                                        </li>
+                                    }
+                                </ul>
+                                <button type="button" @onclick="Search" class="kwp-search-all">सभी @searchTotal नतीजे देखें →</button>
+                            }
+                            else
+                            {
+                                <p role="status" class="kwp-search-state">“@search.Trim()” से जुड़ी कोई खबर नहीं मिली।</p>
+                            }
+                        </div>
+                    }
                 </form>
                 <ThemeSwitcher Hindi="true"/>
             </div>
@@ -73,7 +113,10 @@
     private SiteProfile profile=SiteProfile.Default;
     private IReadOnlyList<string> policies=[];
     private string search="";
-    private bool searchOpen;
+    private bool searchOpen, showSuggestions, searchBusy, searchError;
+    private IReadOnlyList<PublicNewsItem>? searchResults;
+    private int searchTotal;
+    private CancellationTokenSource? searchDebounce, searchRequest;
     private void ToggleSearch()=>searchOpen=!searchOpen;
     private const string StatewidePreference = "__statewide__";
     private bool districtLoading = true, districtFailed, preferenceChecked, disposed;
@@ -90,6 +133,7 @@
     protected override async Task OnInitializedAsync()
     {
         if (!TryGetToken(out var ct)) return;
+        SyncSearchFromUri();
         canRestorePreference = Navigation.ToBaseRelativePath(Navigation.Uri).Length == 0;
         Navigation.LocationChanged += LocationChanged;
         var districtTask = LoadDistrictsAsync();
@@ -103,7 +147,135 @@
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or ObjectDisposedException) { }
         await districtTask;
     }
-    private void Search(){if(!string.IsNullOrWhiteSpace(search)){searchOpen=false;Navigation.NavigateTo("search?q="+Uri.EscapeDataString(search.Trim()));}}
+    private void Search()
+    {
+        CancelPendingSearch();
+        showSuggestions = false;
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            searchOpen = false;
+            Navigation.NavigateTo("search?q=" + Uri.EscapeDataString(search.Trim()));
+        }
+    }
+
+    private void CloseSuggestions() => showSuggestions = false;
+
+    private void OnSearchFocus()
+    {
+        if (!IsSearchRoute() && search.Trim().Length >= 2 && (searchBusy || searchResults is not null || searchError))
+            showSuggestions = true;
+    }
+
+    private void OnSearchKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            showSuggestions = false;
+    }
+
+    private async Task OnSearchInputAsync(ChangeEventArgs e)
+    {
+        search = e.Value?.ToString() ?? string.Empty;
+        CancelPendingSearch();
+        var trimmed = search.Trim();
+        if (trimmed.Length < 2)
+        {
+            searchResults = null;
+            searchTotal = 0;
+            searchBusy = false;
+            searchError = false;
+            showSuggestions = false;
+            if (IsSearchRoute() && trimmed.Length == 0 && !string.IsNullOrEmpty(ReadSearchQuery(Navigation.Uri)))
+                Navigation.NavigateTo("search", replace: true);
+            return;
+        }
+
+        searchDebounce = new CancellationTokenSource();
+        var token = searchDebounce.Token;
+        try
+        {
+            await Task.Delay(280, token);
+            if (token.IsCancellationRequested || disposed) return;
+            if (IsSearchRoute())
+            {
+                showSuggestions = false;
+                Navigation.NavigateTo("search?q=" + Uri.EscapeDataString(trimmed), replace: true);
+                return;
+            }
+            await LoadLiveSearchAsync(trimmed);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task LoadLiveSearchAsync(string query)
+    {
+        if (!TryGetToken(out var stopToken)) return;
+        searchRequest?.Cancel();
+        searchRequest?.Dispose();
+        searchRequest = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
+        var ct = searchRequest.Token;
+        showSuggestions = true;
+        searchBusy = true;
+        searchError = false;
+        StateHasChanged();
+
+        try
+        {
+            var result = await Api.GetNewsFeedAsync("api/v1/news/search?q=" + Uri.EscapeDataString(query), 1, ct, 6);
+            if (ct.IsCancellationRequested || disposed || search.Trim() != query) return;
+            searchResults = result?.Items ?? [];
+            searchTotal = result?.Total ?? 0;
+            searchError = result is null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException or ObjectDisposedException)
+        {
+            if (!ct.IsCancellationRequested && !disposed && search.Trim() == query)
+            {
+                searchResults = [];
+                searchTotal = 0;
+                searchError = true;
+            }
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested && !disposed && search.Trim() == query)
+                searchBusy = false;
+        }
+    }
+
+    private void CancelPendingSearch()
+    {
+        searchDebounce?.Cancel();
+        searchDebounce?.Dispose();
+        searchDebounce = null;
+        searchRequest?.Cancel();
+        searchRequest?.Dispose();
+        searchRequest = null;
+    }
+
+    private bool IsSearchRoute()
+    {
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+        return string.Equals(path, "search", StringComparison.Ordinal);
+    }
+
+    private void SyncSearchFromUri()
+    {
+        if (IsSearchRoute())
+            search = ReadSearchQuery(Navigation.Uri);
+    }
+
+    private static string ReadSearchQuery(string uri)
+    {
+        var qIndex = uri.IndexOf('?');
+        if (qIndex < 0) return string.Empty;
+        var queryPart = uri[(qIndex + 1)..].Split('#')[0];
+        foreach (var pair in queryPart.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (pair.StartsWith("q=", StringComparison.OrdinalIgnoreCase))
+                return Uri.UnescapeDataString(pair[2..].Replace('+', ' '));
+        }
+        return string.Empty;
+    }
     private async Task LoadDistrictsAsync()
     {
         if (!TryGetToken(out var ct)) return;
@@ -192,6 +364,9 @@
     private void LocationChanged(object? sender, LocationChangedEventArgs e)
     {
         navigationVersion++;
+        showSuggestions = false;
+        searchOpen = false;
+        SyncSearchFromUri();
         _ = InvokeAsync(StateHasChanged);
     }
 
@@ -199,6 +374,7 @@
     {
         disposed = true;
         Navigation.LocationChanged -= LocationChanged;
+        CancelPendingSearch();
         stop.Cancel();
         stop.Dispose();
     }

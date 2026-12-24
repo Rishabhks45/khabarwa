@@ -53,8 +53,8 @@ public sealed class ApiClient(HttpClient httpClient)
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync(ApiJsonContext.Default.PublicArticle,ct);
     }
-    public Task<PublicNewsPage?> GetNewsFeedAsync(string path,int page,CancellationToken ct) =>
-        httpClient.GetFromJsonAsync(path+(path.Contains('?')?"&":"?")+$"page={page}&pageSize=20",ApiJsonContext.Default.PublicNewsPage,ct);
+    public Task<PublicNewsPage?> GetNewsFeedAsync(string path, int page, CancellationToken ct, int pageSize = 20) =>
+        httpClient.GetFromJsonAsync(path + (path.Contains('?') ? "&" : "?") + $"page={page}&pageSize={Math.Clamp(pageSize, 1, 50)}", ApiJsonContext.Default.PublicNewsPage, ct);
     public async Task RecordViewAsync(string slug,CancellationToken ct)
     {
         using var response=await httpClient.PostAsync("api/v1/news/"+Uri.EscapeDataString(slug)+"/view",null,ct);
