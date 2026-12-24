@@ -118,7 +118,10 @@ public sealed class SocialPublishingTests
             Assert.Equal(6,handler.Calls);
             Assert.Equal(3,(await service.PostsAsync(1,default)).Total);
             Assert.Equal(1,(await service.PostsAsync(1,"social-test","Published",fb.Id,"newest",default)).Total);
-            Assert.Equal(2,(await service.PostsAsync(1,null,"Published",null,"oldest",default)).Total);
+            var allPublished=await service.PostsAsync(1,null,"Published",null,"oldest",default);
+            Assert.Equal(3,allPublished.Total);
+            Assert.All(allPublished.Items, item=>Assert.Equal("Published",item.Status));
+            Assert.Equal(new[]{created.Post.Id,classicCreated.Post.Id,instagram.Post.Id}.OrderBy(id=>id),allPublished.Items.Select(item=>item.Id).OrderBy(id=>id));
             Assert.Equal(3,(await service.PostsAsync(1,null,null,null,"ready_first",default)).Total);
             var secondArticle=new NewsArticle{AuthorId=user.Id,CategoryId=category.Id,Title="Second queued post",Slug="social-queued-test",Summary="Summary 2",Content="Body 2",Fingerprint="social-queued-test",Status=NewsStatus.Published,PublishedAt=DateTimeOffset.UtcNow,CreatedAt=DateTimeOffset.UtcNow,UpdatedAt=DateTimeOffset.UtcNow,FeaturedMediaId=media.Id};
             db.NewsArticles.Add(secondArticle);await db.SaveChangesAsync();
