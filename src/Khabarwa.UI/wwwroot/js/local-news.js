@@ -6,13 +6,12 @@
 
     function findDistrict(latitude, longitude, accuracy, data) {
         if (![latitude, longitude, accuracy].every(Number.isFinite) ||
-            accuracy < 0 || accuracy > 100000 || latitude < 23.5 || latitude > 31.5 ||
+            accuracy < 0 || accuracy > 5000 || latitude < 23.5 || latitude > 31.5 ||
             longitude < 77 || longitude > 89) return "";
 
         const qx = longitude * 10000, qy = latitude * 10000;
         const xScale = 11.132 * Math.cos(latitude * Math.PI / 180), yScale = 11.132;
         let match = "";
-        let nearestSlug = "";
         let nearestDistSq = 25000 ** 2;
 
         for (const [slug, polygons] of Object.entries(data)) {
@@ -33,7 +32,6 @@
                                 const distSq = (x0 + t * dx) ** 2 + (y0 + t * dy) ** 2;
                                 if (distSq < nearestDistSq) {
                                     nearestDistSq = distSq;
-                                    nearestSlug = slug;
                                 }
                             }
                         }
@@ -41,12 +39,13 @@
                     }
                 }
                 if (inside) {
-                    if (match && match !== slug) return nearestSlug || "";
+                    if (match && match !== slug) return "";
                     match = slug;
                 }
             }
         }
-        return match || nearestSlug;
+        // Only select a district when the reported position and accuracy circle fit inside it.
+        return match && nearestDistSq > Math.max(accuracy, 50) ** 2 ? match : "";
     }
 
     function getPosition() {

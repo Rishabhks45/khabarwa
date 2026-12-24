@@ -6,7 +6,7 @@ test('public homepage renders published news with Tailwind', async ({ page }) =>
   await page.route('**/api/v1/masters/regions/District', route => route.fulfill({json: []}));
   await page.route('**/api/v1/homepage', route => route.fulfill({json: {featured: [news], breaking: [news], latest: [news]}}));
   await page.goto('/');
-  await expect(page.getByRole('heading', {level: 1})).toContainText('खबरवा');
+  await expect(page.getByRole('heading', {level: 1})).toHaveText('आज की बड़ी खबरें');
   await expect(page.getByRole('heading', {level: 1})).toHaveCSS('font-size', '30px');
   await expect(page.getByRole('heading', {name: news.title}).first()).toBeVisible();
 });
@@ -409,30 +409,33 @@ test('media library shows authenticated thumbnails, crop presets and protected d
 });
 
 
+async function setTheme(page: import('@playwright/test').Page, theme: string) {
+  const root=page.locator('html');
+  const toggle=page.locator('button.kw-theme-toggle');
+  await expect(toggle).toBeEnabled();
+  if(await root.getAttribute('data-theme')!==theme) await toggle.click();
+  await expect(root).toHaveAttribute('data-theme',theme);
+  await expect(toggle).toHaveAttribute('aria-pressed',theme==='dark'?'true':'false');
+}
+
 test('theme preference persists across public, login and system changes', async ({page})=>{
   await page.emulateMedia({colorScheme:'light'});
   await page.goto('/login');
   const root=page.locator('html');
-  const picker=page.getByRole('button',{name:'Color theme'});
-  await expect(picker).toBeEnabled();
   await expect(root).toHaveAttribute('data-theme','light');
-  await picker.click();
-  await page.locator('[data-selector-panel] [role="option"][data-option-value="dark"]').click();
-  await expect(root).toHaveAttribute('data-theme','dark');
+  await setTheme(page,'dark');
   await expect(page.locator('.kw-auth-main')).toHaveCSS('background-color','rgb(11, 18, 32)');
   await page.reload();
-  await expect(picker).toHaveText('Dark');
+  await expect(page.locator('button.kw-theme-toggle')).toHaveAttribute('aria-pressed','true');
   await page.getByRole('link',{name:'Back to news'}).click();
-  const publicPicker=page.getByRole('button',{name:'रंग थीम'});
-  await expect(publicPicker).toHaveText('डार्क');
-  await publicPicker.click();
-  await page.locator('[data-selector-panel] [role="option"][data-option-value="system"]').click();
+  await expect(page.locator('button.kw-theme-toggle')).toHaveAttribute('aria-pressed','true');
+  // The current UI exposes light/dark toggle; system preference remains supported by the theme service.
+  await page.evaluate(()=> (window as unknown as {khabarwaTheme:{set:(value:string)=>void}}).khabarwaTheme.set('system'));
   await expect(root).toHaveAttribute('data-theme','light');
   await page.emulateMedia({colorScheme:'dark'});
   await expect(root).toHaveAttribute('data-theme','dark');
-  await publicPicker.click();
-  await page.locator('[data-selector-panel] [role="option"][data-option-value="light"]').click();
-  await expect(root).toHaveAttribute('data-theme','light');
+  await page.reload();
+  await setTheme(page,'light');
 });
 
 
@@ -448,14 +451,12 @@ for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:144
     await page.route('**/api/v1/advertisements/active',r=>r.fulfill({json:[]}));
     for(const theme of ['light','dark']){
       await page.goto('/latest');
-      const picker=page.getByRole('button',{name:'रंग थीम'});
-      await expect(picker).toBeEnabled();await picker.click();
-      await page.locator(`[data-selector-panel] [role="option"][data-option-value="${theme}"]`).click();
+      await setTheme(page,theme);
       await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
       await expect(page.getByRole('heading',{name:news.title,exact:true})).toBeVisible();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
       const card=page.locator('main article').first();
-      await expect(card).toHaveCSS('background-color',theme==='dark'?'rgb(23, 32, 51)':'rgb(255, 255, 255)');
+      await expect(card).toHaveCSS('background-color',theme==='dark'?'rgb(33, 27, 30)':'rgb(255, 255, 255)');
       await page.screenshot({path:info.outputPath(`feed-${viewport.width}-${theme}.png`),fullPage:true,animations:'disabled'});
       await page.goto('/local-news');await expect(page.getByRole('heading',{name:'अपने इलाके की खबरें'})).toBeVisible();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
@@ -497,8 +498,7 @@ for(const viewport of [{width:360,height:800},{width:768,height:1024},{width:144
       ['/admin/dashboard','Admin dashboard','Article views'],['/editorial/news','News articles','No news articles found.'],['/admin/news-approval','Approval queue','No articles in this stage.'],['/editorial/media','Media library','No images found'],['/admin/users','Staff users','Audit Admin'],['/admin/regions','Regions','Bihar'],['/admin/categories','News categories','Politics'],['/admin/social/accounts','Social accounts','Audit Facebook page'],['/admin/social/posts','Social publishing','No social posts prepared.'],['/admin/advertisements','Advertisements','Homepage top'],['/admin/analytics','Analytics & reports','Daily article views'],['/admin/integration','News integration','No integration keys issued.'],['/admin/settings','Website settings','Brand preview'],['/account/profile','My profile','Personal information']
     ];
     for(const theme of ['light','dark']){
-      const picker=page.getByRole('button',{name:'Color theme'});await expect(picker).toBeEnabled();await picker.click();
-      await page.locator(`[data-selector-panel] [role="option"][data-option-value="${theme}"]`).click();
+      await setTheme(page,theme);
       for(const [path,heading,marker] of routes){
         await page.goto(path);const main=page.locator('#editorial-content');
         await expect(main.getByRole('heading',{name:heading,exact:true})).toBeVisible();
@@ -531,15 +531,12 @@ test('approved branding loads in public light/dark themes, footer, and login', a
   await page.setViewportSize({width:375,height:812});
   await page.goto('/');
   const header=page.locator('.kw-public-brand');
-  const picker=page.getByRole('button',{name:'रंग थीम'});
-  await picker.click();
-  await page.locator('[data-selector-panel] [role="option"][data-option-value="light"]').click();
+  await setTheme(page,'light');
   const light=header.locator('img.kw-brand-logo__light');
   await expect(light).toBeVisible();
   await expect.poll(()=>light.evaluate((image: HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
   expect((await light.boundingBox())?.width).toBeLessThan(240);
-  await picker.click();
-  await page.locator('[data-selector-panel] [role="option"][data-option-value="dark"]').click();
+  await setTheme(page,'dark');
   const dark=header.locator('img.kw-brand-logo__dark');
   await expect(light).toBeHidden();
   await expect(dark).toBeVisible();
@@ -572,7 +569,7 @@ test('district geolocation selects automatically on the first mobile home visit'
   await stubLocalDistrictFeeds(page);
   let boundariesRequests = 0;
   page.on('request', request => {
-    if (request.url().endsWith('/geo/bihar-districts.json')) boundariesRequests++;
+    if (new URL(request.url()).pathname.endsWith('/geo/bihar-districts.json')) boundariesRequests++;
   });
   const districtRequest = page.waitForRequest('**/api/v1/news/district/patna**');
   await page.goto('/');
@@ -638,7 +635,7 @@ for (const position of [
     const {name, ...coordinates} = position;
     await context.setGeolocation(coordinates);
     await stubLocalDistrictFeeds(page);
-    const response=page.waitForResponse('**/geo/bihar-districts.json');
+    const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/geo/bihar-districts.json'));
     await page.goto('/');
     expect((await response).ok()).toBeTruthy();
     const selector=page.getByRole('button',{name:'जिला चुनें',exact:true});
@@ -663,7 +660,7 @@ test('manual district choice wins over a pending automatic location lookup', asy
   await page.getByRole('button',{name:'जिला चुनें',exact:true}).click();
   await page.locator('[role="option"][data-option-value="saran"]').click();
   await expect(page).toHaveURL('/district/saran');
-  const response=page.waitForResponse('**/geo/bihar-districts.json');
+  const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/geo/bihar-districts.json'));
   await page.evaluate(()=>(window as Window & {finishDistrictLookup?:()=>void}).finishDistrictLookup?.());
   expect((await response).ok()).toBeTruthy();
   await expect(page).toHaveURL('/district/saran');
@@ -675,7 +672,7 @@ test('district geolocation does not run on a shared district link', async ({page
   await context.setGeolocation({latitude:25.5941,longitude:85.1376,accuracy:30});
   await stubLocalDistrictFeeds(page);
   let boundaryRequests=0;
-  page.on('request', r=>{ if(r.url().endsWith('/geo/bihar-districts.json')) boundaryRequests++; });
+  page.on('request', r=>{ if(new URL(r.url()).pathname.endsWith('/geo/bihar-districts.json')) boundaryRequests++; });
   await page.goto('/district/saran');
   await expect(page.getByRole('button',{name:'जिला चुनें',exact:true})).toContainText('सारण');
   await expect(page).toHaveURL('/district/saran');
@@ -712,7 +709,7 @@ for (const view of [
     await expect(joinGroup.getByRole('link',{name:'Facebook'})).toBeVisible();
     await expect(joinGroup.getByRole('link',{name:'Instagram'})).toBeVisible();
     const left=await newsGroup.boundingBox();
-    const right=await infoGroup.boundingBox();
+    const right=await footer.getByRole('navigation',{name:'प्रदेश और जिले'}).boundingBox();
     expect(Math.abs(left!.y-right!.y)).toBeLessThan(2);
     expect(right!.x).toBeGreaterThan(left!.x+80);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
@@ -814,6 +811,47 @@ for (const variant of [
       await expect(guide.locator('footer').getByRole('button',{name:'Close',exact:true})).toBeVisible();
       await guide.getByRole('button',{name:'Close dialog'}).click();
       await expect(guide).toBeHidden();
+    }
+  });
+}
+
+// The compact public presentation is shared across every public route template.
+// Mock public API data only; no production credentials or writes.
+for (const view of [{width:390,height:844,theme:'light'},{width:1440,height:900,theme:'dark'}]) {
+  test(`V3 compact public route audit ${view.width}px ${view.theme}`, async ({page},info)=>{
+    test.setTimeout(180000);
+    await page.setViewportSize({width:view.width,height:view.height});
+    await page.addInitScript(theme=>{
+      localStorage.setItem('khabarwa.theme',theme);
+      localStorage.setItem('khabarwa.local-district','__statewide__');
+    },view.theme);
+    const now=new Date().toISOString();
+    const region={id:'00000000-0000-4000-3000-000000000001',parentId:null,name:'Patna',nameHindi:'पटना',slug:'patna',isActive:true};
+    const state={...region,id:'00000000-0000-4000-1000-000000000001',name:'Bihar',nameHindi:'बिहार',slug:'bihar'};
+    const cat={id:'00000000-0000-4000-7000-000000000003',name:'Education',nameHindi:'शिक्षा',slug:'education',isActive:true,sortOrder:1};
+    const article={slug:'v3-audit',title:'बिहार का परीक्षण समाचार',summary:'समाचार का सारांश',category:'शिक्षा',categorySlug:'education',district:'पटना',districtSlug:'patna',featuredMediaId:null,imageAlt:null,publishedAt:now,isBreakingNews:true,isFeatured:true};
+    const article2={...article,slug:'v3-career',title:'रोजगार की मुख्य खबर',category:'रोजगार',categorySlug:'jobs',isFeatured:false};
+    const article3={...article,slug:'v3-local',title:'स्थानीय विकास की खबर',category:'जनसमस्याएं',categorySlug:'civic-affairs',isFeatured:false};
+    const stories=[article,article2,article3];
+    await page.route('**/api/v1/masters/**',r=>{
+      const url=new URL(r.request().url());return r.fulfill({json:url.pathname.endsWith('/District')?[region]:url.pathname.endsWith('/State')?[state]:url.pathname.endsWith('/categories')?[cat]:[]});
+    });
+    await page.route('**/api/v1/site/settings',r=>r.fulfill({json:{profile:{brandName:'खबरवा',tagline:'अपनी मिट्टी, अपनी खबर।',publisherName:'',contactEmail:'',grievanceEmail:'',grievanceOfficer:'',officeAddress:'',facebookUrl:'',instagramUrl:'',version:0},publishedPolicyKeys:['privacy-policy','terms','corrections-policy','grievance-policy']}}));
+    await page.route('**/api/v1/site/policies/**',r=>r.fulfill({json:{key:new URL(r.request().url()).pathname.split('/').pop(),title:'परीक्षण नीति',body:'नीति की जानकारी।',isPublished:true,version:1,updatedAt:now}}));
+    await page.route('**/api/v1/grievances/availability',r=>r.fulfill({json:{enabled:false}}));
+    await page.route('**/api/v1/advertisements/active',r=>r.fulfill({json:[]}));
+    await page.route('**/api/v1/homepage',r=>r.fulfill({json:{featured:stories,latest:stories,breaking:[article],trending:stories}}));
+    await page.route('**/api/v1/news/**',r=>{const path=new URL(r.request().url()).pathname;return r.fulfill({json:path.endsWith('/v3-audit')?{news:article,content:'बिहार की एक परीक्षण खबर।',seoTitle:'',seoDescription:'',eventAt:null,updatedAt:now,imageCredit:null,tags:[],sources:[],related:[article2],corrections:[]}:path.endsWith('/view')?{}:{items:stories,total:3,page:1,pageSize:20}})});
+    const routes=['/','/latest','/breaking','/trending','/category/education','/state/bihar','/district/patna','/subdivision/00000000-0000-4000-3000-000000000001','/block/00000000-0000-4000-3000-000000000001','/search?q=Bihar','/news/v3-audit','/local-news','/about','/contact','/editorial-policy','/grievances','/privacy-policy','/terms','/corrections-policy','/grievance-policy'];
+    for(const path of routes) {
+      await page.goto(path);
+      await expect(page.locator('main h1')).toBeVisible();
+      await expect(page.locator('.kwp-mast')).toBeVisible();
+      await expect(page.locator('footer.kwp-footer')).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('data-theme',view.theme);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+      if(['/','/latest','/news/v3-audit','/local-news','/grievances'].includes(path))
+        await page.screenshot({path:info.outputPath('v3-'+view.width+'-'+(path==='/'?'home':path.replaceAll('/','-'))+'.png'),fullPage:true,animations:'disabled'});
     }
   });
 }

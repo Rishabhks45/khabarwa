@@ -4,60 +4,106 @@
 @implements IDisposable
 
 <PageTitle>खबरवा | बिहार की ताज़ा खबरें</PageTitle>
-<div class="flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-4">
-    <h1 class="text-3xl font-bold">खबरवा — बिहार की खबरें</h1>
-    <span class="text-xs font-medium text-slate-500">@DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy",System.Globalization.CultureInfo.InvariantCulture) · IST</span>
-</div>
 
 @if(loading)
 {
-    <div class="mt-6 grid gap-5 lg:grid-cols-[2fr_1fr]" role="status" aria-label="खबरें लोड हो रही हैं"><div><div class="mb-3 h-6 w-28 animate-pulse rounded bg-slate-200"></div><NewsCardSkeleton Lead="true"/></div><div><div class="mb-3 h-6 w-28 animate-pulse rounded bg-slate-200"></div><div class="divide-y rounded-xl border border-slate-200 bg-white">@for(var i=0;i<6;i++){<div class="space-y-2 p-4"><div class="h-3 w-20 animate-pulse rounded bg-slate-200"></div><div class="h-4 w-full animate-pulse rounded bg-slate-200"></div><div class="h-4 w-2/3 animate-pulse rounded bg-slate-200"></div></div>}</div></div></div>
-    <div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@for(var i=0;i<6;i++){<NewsCardSkeleton/>}</div>
+    <div class="kwp-flash kwp-skeleton-line animate-pulse" aria-hidden="true"></div>
+    <div class="kwp-home-heading"><div><span class="kwp-kicker">बिहार संस्करण</span><h1>आज की बड़ी खबरें</h1></div></div>
+    <div class="kwp-hero-grid" role="status" aria-label="खबरें लोड हो रही हैं">
+        <NewsCardSkeleton Lead="true"/>
+        <div class="kwp-feature-stack"><NewsCardSkeleton Featured="true"/><NewsCardSkeleton Featured="true"/></div>
+        <div class="kwp-timeline kwp-rail-skeleton">@for(var i=0;i<5;i++){<div class="kwp-skeleton-line animate-pulse"></div><div class="kwp-skeleton-line kwp-skeleton-mid animate-pulse"></div>}</div>
+    </div>
+    <div class="kwp-feed-grid kwp-section">@for(var i=0;i<6;i++){<NewsCardSkeleton/>}</div>
 }
 else if(failed)
 {
-    <div role="alert" class="mt-5 rounded-lg border border-red-200 bg-red-50 p-4 text-red-800">खबरें लोड नहीं हो सकीं। <button @onclick="LoadAsync" class="font-semibold underline">दोबारा कोशिश करें</button></div>
+    <div class="kwp-home-heading"><h1>आज की बड़ी खबरें</h1></div>
+    <div role="alert" class="kwp-empty">खबरें लोड नहीं हो सकीं। <button type="button" @onclick="LoadAsync" class="kwp-text-button">दोबारा कोशिश करें</button></div>
 }
 else if(data is not null)
 {
-    @if(data.Latest.Count>0){<AdSlot Placement="home-top" />}
-    @if(data.Breaking.Count>0)
+    @if(Ticker.Any())
     {
-        var tickerDuration = $"{Math.Max(18, data.Breaking.Count * 9)}s";
-        <div class="mt-5 flex items-center overflow-hidden rounded-lg border border-red-200"><a href="breaking" class="relative z-10 shrink-0 bg-red-700 px-3 py-3 text-sm font-bold text-white">ब्रेकिंग</a><div class="kw-ticker-viewport min-w-0 flex-1 overflow-hidden"><div class="kw-ticker-track flex items-center whitespace-nowrap text-sm font-medium" style="@($"--kw-ticker-duration:{tickerDuration}")"><div class="kw-ticker-group flex shrink-0 items-center gap-8 whitespace-nowrap px-4">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")" class="kw-ticker-item inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap hover:text-red-700 hover:underline">@item.Title</a>}</div><div class="kw-ticker-group flex shrink-0 items-center gap-8 whitespace-nowrap px-4" aria-hidden="true">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")" tabindex="-1" class="kw-ticker-item inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap hover:text-red-700 hover:underline">@item.Title</a>}</div></div></div></div>
-    }
-    @if(Lead is not null)
-    {
-        <section class="mt-6 grid gap-5 lg:grid-cols-[2fr_1fr]">
-            <div class="min-w-0"><NewsSectionHeader Title="प्रमुख खबर"/><div class="mt-4"><PublicNewsCard Item="@Lead" Lead="true" /></div></div>
-            <div class="min-w-0"><NewsSectionHeader Title="मुख्य सुर्खियाँ" Href="latest"/><div class="mt-1 divide-y divide-slate-200">@foreach(var item in Headlines){<CompactNewsItem @key="item.Slug" Item="@item"/>}</div></div>
-        </section>
-    }
-    @if(data.Trending is { Count: > 0 } trending)
-    {
-        <section class="mt-8 border-t border-slate-200 pt-4">
-            <NewsSectionHeader Title="चर्चित खबरें" Href="trending"/>
-            <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                @for(var i=0;i<trending.Count;i++)
+        <div class="kwp-flash">
+            <a href="@(data.Breaking.Count>0?"breaking":"latest")" class="kwp-flash-mark"><span class="kwp-dot"></span>@(data.Breaking.Count>0?"ब्रेकिंग":"ताज़ा अपडेट")</a>
+            <div class="kw-ticker-viewport kwp-ticker">
+                @if(data.Breaking.Count>1)
                 {
-                    var item=trending[i];
-                    <a href="@($"news/{item.Slug}")" class="flex min-w-0 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 hover:border-red-200 hover:text-red-700"><span class="shrink-0 text-3xl font-black text-red-700/80">@((i+1).ToString("00"))</span><span class="min-w-0 break-words text-sm font-semibold leading-relaxed">@item.Title</span></a>
+                    var tickerDuration=$"{Math.Max(18,data.Breaking.Count*9)}s";
+                    <div class="kw-ticker-track" style="@($"--kw-ticker-duration:{tickerDuration}")">
+                        <div class="kw-ticker-group">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")" class="kw-ticker-item">@item.Title</a>}</div>
+                        <div class="kw-ticker-group" aria-hidden="true">@foreach(var item in data.Breaking){<a href="@($"news/{item.Slug}")" tabindex="-1" class="kw-ticker-item">@item.Title</a>}</div>
+                    </div>
+                }
+                else
+                {
+                    var item=Ticker.First();
+                    <a class="kwp-flashline" href="@($"news/{item.Slug}")">@item.Title</a>
                 }
             </div>
+            <a class="kwp-more" href="latest">सभी अपडेट →</a>
+        </div>
+    }
+    <div class="kwp-home-heading"><div><span class="kwp-kicker">बिहार संस्करण</span><h1>आज की बड़ी खबरें</h1></div>
+        @if(data.Latest.FirstOrDefault() is { } latest){<span class="kwp-update-stamp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>अपडेट <time datetime="@latest.PublishedAt.ToString("O")">@latest.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM yyyy · HH:mm") IST</time></span>}</div>
+    @if(Lead is { } lead)
+    {
+        <section class="kwp-hero-grid" aria-label="प्रमुख खबरें">
+            <PublicNewsCard Item="lead" Lead="true"/>
+            @if(Features.Count>0){<div class="kwp-feature-stack">@foreach(var feature in Features){<PublicNewsCard @key="feature.Slug" Item="feature" Featured="true" ShowSummary="false"/>}</div>}
+            <aside class="kwp-timeline"><div class="kwp-rail-head"><h2><span class="kwp-dot"></span>ताज़ा अपडेट</h2><a class="kwp-more" href="latest">सभी →</a></div>
+                @foreach(var item in Updates)
+                {
+                    <a class="kwp-update" href="@($"news/{item.Slug}")"><time datetime="@item.PublishedAt.ToString("O")">@item.PublishedAt.ToOffset(TimeSpan.FromMinutes(330)).ToString("dd MMM, HH:mm") IST</time><strong>@item.Title</strong></a>
+                }
+                <a class="kwp-rail-footer" href="latest">सभी ताज़ा खबरें →</a>
+            </aside>
         </section>
     }
-    @if(data.Latest.Count>0){<AdSlot Placement="home-between-sections" />}
-    <section class="mt-8"><NewsSectionHeader Title="ताज़ा खबरें" Href="latest"/>
-        @if(data.Latest.Count==0){<div class="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-12 text-center"><svg class="mx-auto mb-3 size-8 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/></svg><p class="font-semibold text-slate-700">अभी कोई खबर प्रकाशित नहीं हुई है।</p><p class="mt-2 text-sm text-slate-500">नई खबरों के लिए फिर से देखें।</p></div>}
-        else {<div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">@foreach(var item in data.Latest){<PublicNewsCard @key="item.Slug" Item="@item" />}</div>}
+    @if(data.Trending is {Count:>0} trending)
+    {
+        <section class="kwp-trending" aria-label="चर्चित खबरें"><a class="kwp-trend-title" href="trending"><strong>↗ चर्चित</strong><small>खबरों पर एक नज़र</small></a><div class="kwp-trend-grid">
+            @foreach(var (item,index) in trending.Take(4).Select((item,index)=>(item,index))){<a class="kwp-trend-item" href="@($"news/{item.Slug}")"><span>@((index+1).ToString("00"))</span><strong>@item.Title</strong></a>}
+        </div></section>
+    }
+    @if(data.Latest.Count>0){<AdSlot Placement="home-top"/>}
+    <section class="kwp-section kwp-home-content">
+        <div>
+            <NewsSectionHeader Title="ताज़ा खबरें" Href="latest"/>
+            @if(data.Latest.Count==0){<div class="kwp-empty"><UiIcon Name="news"/><p>अभी कोई खबर प्रकाशित नहीं हुई है।</p></div>}
+            else{<div class="kwp-latest-grid">@foreach(var item in Latest){<PublicNewsCard @key="item.Slug" Item="item" ShowSummary="false"/>}</div>}
+        </div>
+        <aside class="kwp-home-aside">
+            <HomeLocalNews Latest="data.Latest"/>
+            @if(Useful.Count>0){<section class="kwp-panel"><div class="kwp-panel-head"><h2>काम की खबरें</h2><p>परीक्षा, आवेदन और भर्ती की महत्वपूर्ण जानकारी</p></div><div class="kwp-panel-body">@foreach(var item in Useful){<CompactNewsItem @key="item.Slug" Item="item"/>}</div><a class="kwp-panel-footer" href="category/jobs">रोजगार की सभी खबरें →</a></section>}
+        </aside>
     </section>
+    @if(data.Latest.Count>0){<AdSlot Placement="home-between-sections"/>}
+    @foreach(var group in Groups)
+    {
+        var panels=group.Categories.Select(c=>(Category:c,Items:CategoryItems(c.Slug))).Where(c=>c.Items.Count>0).ToArray();
+        @if(panels.Length>0){<section class="kwp-section"><NewsSectionHeader Title="@group.Title"/><div class="kwp-category-grid">@foreach(var panel in panels){<HomeCategoryPanel @key="panel.Category.Slug" Title="@panel.Category.Label" Slug="@panel.Category.Slug" Icon="@panel.Category.Icon" Items="@panel.Items"/>}</div></section>}
+    }
 }
 @code {
     private readonly CancellationTokenSource stop=new();
     private PublicHome? data;
     private bool loading=true,failed;
     private PublicNewsItem? Lead=>data?.Featured.FirstOrDefault()??data?.Latest.FirstOrDefault();
-    private IEnumerable<PublicNewsItem> Headlines=>(data?.Featured??[]).Concat(data?.Latest??[]).DistinctBy(x=>x.Slug).Where(x=>x.Slug!=Lead?.Slug).Take(6);
+    private IReadOnlyList<PublicNewsItem> Features=> (data?.Featured??[]).Concat(data?.Latest??[]).DistinctBy(x=>x.Slug).Where(x=>x.Slug!=Lead?.Slug).Take(2).ToArray();
+    private IEnumerable<PublicNewsItem> Ticker=>data is {Breaking.Count:>0} current?current.Breaking:data?.Latest.Take(1)??[];
+    private IEnumerable<PublicNewsItem> Updates=>(data?.Latest??[]).OrderByDescending(x=>x.PublishedAt).Take(5);
+    private IEnumerable<PublicNewsItem> Latest=>(data?.Latest??[]).Take(6);
+    private IReadOnlyList<PublicNewsItem> Useful=>(data?.Latest??[]).Where(x=>x.CategorySlug is "education" or "jobs").Take(3).ToArray();
+    private IReadOnlyList<PublicNewsItem> CategoryItems(string slug)=>(data?.Latest??[]).Where(x=>x.CategorySlug==slug).Take(3).ToArray();
+    private sealed record CategoryGroup(string Title,CategorySpec[] Categories);
+    private sealed record CategorySpec(string Slug,string Label,string Icon);
+    private static readonly CategoryGroup[] Groups=[
+        new("शिक्षा और करियर",[new("education","शिक्षा","news"),new("jobs","नौकरियां","users")]),
+        new("गांव, शहर और प्रदेश",[new("civic-affairs","जनसमस्याएं","map"),new("agriculture","कृषि","globe")]),
+        new("राजनीति और खेल",[new("politics","राजनीति","news"),new("sports","खेल","chart")])
+    ];
     protected override Task OnInitializedAsync()=>LoadAsync();
     private async Task LoadAsync(){loading=true;failed=false;try{data=await Api.GetHomeAsync(stop.Token);failed=data is null;}catch(Exception ex) when(ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException){failed=true;}finally{loading=false;}}
     public void Dispose(){stop.Cancel();stop.Dispose();}
